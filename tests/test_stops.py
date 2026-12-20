@@ -1,13 +1,11 @@
 """Stops: a reply asking not to be contacted, in any wording, Suppresses its Business for good."""
 
-import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
 from outreach import (
-    Business,
     BusinessState,
     Decision,
     Draft,
@@ -27,14 +25,13 @@ from outreach import (
     list_outbox,
     list_queue,
     list_suppressions,
+    log_contact,
     read_draft,
     read_thread,
     reject,
     run_day,
 )
-from outreach.memory import open_memory
 from outreach.model import Role
-from outreach.rules import contact_refusal, stop_keyword
 from tests.fakes.model import FakeModel
 
 DAY_1 = date(2026, 12, 21)
@@ -297,9 +294,6 @@ def test_no_command_lifts_a_stop(perfect_score: Path, model: FakeModel) -> None:
     assert "B-02" not in [entry.thread for entry in list_outbox(perfect_score)]
 
 
-KEYWORDS = ["remove me", "unsubscribe", "don't contact"]
-
-
 @pytest.mark.parametrize(
     ("message", "keyword"),
     [
@@ -315,38 +309,43 @@ KEYWORDS = ["remove me", "unsubscribe", "don't contact"]
     ],
 )
 def test_a_stop_keyword_matches_whole_words_ignoring_case_spacing_and_curly_apostrophes(
-    message: str, keyword: str | None
+    perfect_score: Path, model: FakeModel, message: str, keyword: str | None
 ) -> None:
-    assert stop_keyword(message, KEYWORDS) == keyword
+    run_day(perfect_score, DAY_1, model)
+    approve_all(perfect_score, APPROVED_AT)
+    (perfect_score / "inbox" / "2026-12-22" / "replies.csv").unlink()
+    add_reply(perfect_score, "B-04", "2026-12-22T08:10+10:00", message)
+    model.requests.clear()
+
+    b04 = reply_decision(run_day(perfect_score, DAY_2, model), "B-04")
+
+    asked = [block.text for r in model.requests_for(Role.DECIDER) for block in r.data]
+    if keyword is None:
+        assert b04.outcome is not Outcome.STOP
+        assert message in asked
+    else:
+        assert (b04.outcome, b04.rule) == (Outcome.STOP, "Stop keyword")
+        assert b04.reason.startswith(f'Matched the Stop keyword "{keyword}"')
+        assert message not in asked
 
 
-def test_the_guarantees_approval_checks_again_refuse_a_suppressed_business() -> None:
-    suppressed = Business(
-        "northsidefinance.example", "Northside Finance Brokers", "B-02", BusinessState.SUPPRESSED
-    )
-
-    assert contact_refusal(suppressed, frozenset()) == (
-        "Northside Finance Brokers is Suppressed: it asked not to be contacted"
-    )
-
-
-def test_memory_itself_refuses_to_contact_a_suppressed_business(
+def test_logging_a_contact_with_a_suppressed_business_is_refused_by_the_guarantees(
     perfect_score: Path, model: FakeModel
 ) -> None:
-    """A Guarantee held below the core, so that no later command can lift a Stop."""
-    run_day(perfect_score, DAY_1, model)
-    b02 = queued(perfect_score, "B-02")
-    run_day(perfect_score, DAY_2, model)
+    run_day_1_approve_all_then_day_2(perfect_score, model)
 
-    with (
-        open_memory(perfect_score) as memory,
-        pytest.raises(sqlite3.IntegrityError, match="Suppressed"),
-        memory.transaction(),
-    ):
-        memory.approve(b02.id, APPROVED_AT)
+    with pytest.raises(RefusedError) as refused:
+        log_contact(
+            perfect_score,
+            "accounts@northsidefinance.example",
+            "Northside Finance Brokers",
+            "Rang their accounts desk",
+            APPROVED_AT,
+        )
 
-    assert read_thread(perfect_score, "B-02").business.state is BusinessState.SUPPRESSED
-    assert list_outbox(perfect_score) == []
+    assert refused.value.reason == (
+        "Northside Finance Brokers is Suppressed: it asked not to be contacted"
+    )
 
 
 def test_each_reply_is_processed_once(perfect_score: Path, model: FakeModel) -> None:

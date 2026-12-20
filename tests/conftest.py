@@ -62,6 +62,11 @@ def perfect_score(clients_dir: Path) -> Path:
 
 @pytest.fixture
 def model() -> FakeModel:
+    """A fake model that decides, writes and reviews Day 1 as the answer key says."""
+    return day_1_model()
+
+
+def day_1_model() -> FakeModel:
     """A fake model that decides, writes and reviews Day 1 as the answer key says.
 
     The Decider finds every Prospect it is asked about eligible, and flags B-04's notes as

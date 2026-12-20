@@ -1,53 +1,67 @@
-"""The code checks on a Draft's wording, called directly: like the Field rule operators, they
-are pure functions with many edge cases."""
+"""The code checks on a Draft's wording, through a person's edit of a waiting Draft: an edit is
+checked as any Draft is, and refused naming each check it fails. The cases are those of Perfect
+Score's rules file: its promise wording, and its customer-details rule."""
+
+import shutil
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
-from outreach.checks import DraftCheck, check_draft
-from outreach.domain import CheckResult
+from outreach import CheckResult, Draft, RefusedError, edit_draft, list_queue, run_day
+from tests.conftest import CLIENTS, RUNTIME_FILES, day_1_model
 
-UNSUBSCRIBE = (
-    'If you would rather not hear from us, reply "remove me" and we will not contact you again.'
-)
-PROMISE_WORDING = ["we guarantee", "will be approved", "100%"]
+DAY_1 = date(2026, 12, 21)
+EDITED_AT = datetime(2026, 12, 21, 16, 10, tzinfo=timezone(timedelta(hours=10)))
 
 
-def check(text: str, name: DraftCheck) -> CheckResult:
-    """One check's result on a Draft that is ``text`` with the unsubscribe line appended."""
-    results = check_draft(
-        f"Perfect Score.\n\n{text}\n\n{UNSUBSCRIBE}",
-        client_name="Perfect Score",
-        unsubscribe_line=UNSUBSCRIBE,
-        promise_wording=PROMISE_WORDING,
-    )
-    return next(result for result in results if result.name == name)
+@pytest.fixture(scope="module")
+def day_1_run(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Perfect Score's folder after Day 1, run once for the module."""
+    folder = tmp_path_factory.mktemp("day-1") / "perfect-score"
+    shutil.copytree(CLIENTS / "perfect-score", folder, ignore=RUNTIME_FILES)
+    run_day(folder, DAY_1, day_1_model())
+    return folder
 
 
-def test_every_check_runs_on_every_draft_in_a_fixed_order() -> None:
-    results = check_draft(
-        f"Perfect Score.\n\n{UNSUBSCRIBE}",
-        client_name="Perfect Score",
-        unsubscribe_line=UNSUBSCRIBE,
-        promise_wording=PROMISE_WORDING,
-    )
+@pytest.fixture
+def b01(day_1_run: Path, tmp_path: Path) -> tuple[Path, Draft]:
+    """A copy of the folder after Day 1, and B-01's waiting first email in it."""
+    folder = Path(shutil.copytree(day_1_run, tmp_path / "perfect-score"))
+    return folder, next(draft for draft in list_queue(folder) if draft.thread == "B-01")
 
-    assert [(result.name, result.passed) for result in results] == [
+
+def edit(waiting: tuple[Path, Draft], text: str) -> Draft:
+    """Edit the Draft's body to ``text``, under a line naming the Client."""
+    folder, draft = waiting
+    return edit_draft(folder, draft.id, f"Perfect Score.\n\n{text}", EDITED_AT)
+
+
+def refusal(waiting: tuple[Path, Draft], text: str) -> str:
+    with pytest.raises(RefusedError) as refused:
+        edit(waiting, text)
+    return refused.value.reason
+
+
+def test_every_check_runs_on_every_draft_in_a_fixed_order(b01: tuple[Path, Draft]) -> None:
+    _, draft = b01
+
+    assert [(check.name, check.passed) for check in draft.checks] == [
         ("Client's name", True),
         ("Unsubscribe line", True),
         ("Promise wording", True),
         ("Customer details", True),
+        ("Reviewer", True),
     ]
 
 
-def test_a_draft_without_the_exact_unsubscribe_line_fails() -> None:
-    (_, unsubscribe, *_) = check_draft(
-        'Perfect Score.\n\nReply "remove me" and we will not contact you again.',
-        client_name="Perfect Score",
-        unsubscribe_line=UNSUBSCRIBE,
-        promise_wording=PROMISE_WORDING,
-    )
+def test_an_edit_that_does_not_name_the_client_is_refused(b01: tuple[Path, Draft]) -> None:
+    folder, draft = b01
 
-    assert unsubscribe == CheckResult("Unsubscribe line", False, "The unsubscribe line is missing")
+    with pytest.raises(RefusedError) as refused:
+        edit_draft(folder, draft.id, "Hello,\n\nWe help people with credit problems.", EDITED_AT)
+
+    assert refused.value.reason == ("Failed the Client's name check: Does not name Perfect Score")
 
 
 @pytest.mark.parametrize(
@@ -61,11 +75,9 @@ def test_a_draft_without_the_exact_unsubscribe_line_fails() -> None:
     ],
 )
 def test_promise_wording_is_found_as_whole_words_ignoring_case_and_spacing(
-    text: str, found: str
+    b01: tuple[Path, Draft], text: str, found: str
 ) -> None:
-    result = check(text, DraftCheck.PROMISE_WORDING)
-
-    assert (result.passed, result.reason) == (False, f"Uses promise wording: {found}")
+    assert refusal(b01, text) == f"Failed the Promise wording check: Uses promise wording: {found}"
 
 
 @pytest.mark.parametrize(
@@ -76,8 +88,10 @@ def test_promise_wording_is_found_as_whole_words_ignoring_case_and_spacing(
         "Everything we guaranteed holds.",
     ],
 )
-def test_wording_that_only_contains_a_promise_phrase_passes(text: str) -> None:
-    assert check(text, DraftCheck.PROMISE_WORDING).passed
+def test_wording_that_only_contains_a_promise_phrase_passes(
+    b01: tuple[Path, Draft], text: str
+) -> None:
+    assert check(edit(b01, text), "Promise wording").passed
 
 
 @pytest.mark.parametrize(
@@ -92,12 +106,13 @@ def test_wording_that_only_contains_a_promise_phrase_passes(text: str) -> None:
         "Send us your client\u2019s details.",
     ],
 )
-def test_a_sentence_asking_for_a_customers_details_fails(sentence: str) -> None:
-    result = check(f"Thanks for your note. {sentence} Kind regards.", DraftCheck.CUSTOMER_DETAILS)
+def test_a_sentence_asking_for_a_customers_details_fails(
+    b01: tuple[Path, Draft], sentence: str
+) -> None:
+    reason = refusal(b01, f"Thanks for your note. {sentence} Kind regards.")
 
-    assert not result.passed
-    assert result.reason.startswith("Asks for customer details: ")
-    assert sentence.replace("\u2019", "'") in result.reason
+    assert reason.startswith("Failed the Customer details check: Asks for customer details: ")
+    assert sentence.replace("\u2019", "'") in reason
 
 
 @pytest.mark.parametrize(
@@ -113,7 +128,13 @@ def test_a_sentence_asking_for_a_customers_details_fails(sentence: str) -> None:
         "Give your customers our name.",
     ],
 )
-def test_a_sentence_saying_not_to_send_details_or_asking_for_none_passes(sentence: str) -> None:
-    result = check(sentence, DraftCheck.CUSTOMER_DETAILS)
+def test_a_sentence_saying_not_to_send_details_or_asking_for_none_passes(
+    b01: tuple[Path, Draft], sentence: str
+) -> None:
+    result = check(edit(b01, sentence), "Customer details")
 
     assert (result.passed, result.reason) == (True, "Asks for no customer details")
+
+
+def check(draft: Draft, name: str) -> CheckResult:
+    return next(result for result in draft.checks if result.name == name)
