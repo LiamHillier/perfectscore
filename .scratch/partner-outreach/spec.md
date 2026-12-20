@@ -323,7 +323,7 @@ Three screens: Threads, Runs and Setup. The top bar of each shows the latest run
 - For the run picked: one row per Prospect, reply or Fact change with its outcome, rule and one-line reason, filterable by outcome, where a Business name opens its Thread; and the calls, tokens and cost by role with the model used.
 - A stopped run shows its alert and the path of the alert file. A run with deferred items shows which item and why.
 
-**Setup** shows what the pipeline works from, read-only.
+**Setup** shows what the pipeline works from, read-only. (Replaced on 2026-12-21: `.scratch/client-setup/spec.md` makes it editable.)
 
 - It shows the identity, the Skill, the Field rules, Judgement rules and Guarantees, the Hand-off topics, Stop keywords and promise wording, the Fact sheet in force with each change applied to it, and the never-contact list (the do-not-contact list and the Suppressions together). It is read from the Client's folder each time it is asked for.
 - No endpoint changes a rule, the Skill, the Fact sheet or any setting; the Client's files stay the only place those change. No secret is ever returned or shown.
@@ -421,7 +421,7 @@ Run 3 (2026-12-22 again, Fact sheet removed): stops with an alert and the error 
 - Correction emails when a Fact changes after an email was approved; the decision log flags them for a person.
 - Acting on a Hand-off closed with a note only; what the person does next is outside the system.
 - An email written wholly by hand. Every email starts as a Writer's Draft; a person steers the Writer with Guidance and can edit a waiting Draft's text.
-- Changing a rule, the Skill, the Fact sheet or any setting from the dashboard. The setup screen is read-only.
+- ~~Changing a rule, the Skill, the Fact sheet or any setting from the dashboard. The setup screen is read-only.~~ Replaced on 2026-12-21 by `.scratch/client-setup/spec.md`: the dashboard makes new Clients and edits every part of a Client's setup, still saved to the Client's files.
 - Logins, roles, or hosting; the dashboard runs locally for one person.
 - A run date taken from the clock, from the dashboard or anywhere else: the simulation runs the Client's inbox dates in order.
 - A way to add new Field rule operators without code.

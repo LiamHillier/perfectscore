@@ -88,3 +88,12 @@ The role that writes a Draft from the Fact sheet, the Thread and the business ru
 
 **Reviewer**:
 The role that checks a Draft against the Fact sheet, and any Guidance it was written from, for claims neither supports. A Draft that fails goes to a person instead of the approval queue.
+
+**Brief reader**:
+The role that reads a Brief and proposes a new Client's rules, identity and Skill for a person to check before the Client is created. It never supplies the data: the Brief's CSV blocks are copied by code.
+
+### Making a Client
+
+**Brief**:
+A business's description in the owner's brief shape: its business rules as prose, and its data as CSV blocks (business lists, Fact sheet, do-not-contact list, Fact changes, replies) under headings naming each day. Pasted whole to make a new Client, or in part to add later days.
+_Avoid_: Config, onboarding document
