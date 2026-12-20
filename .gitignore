@@ -1,5 +1,8 @@
 .env
 
+# Agent worktrees
+.claude/worktrees/
+
 # Python
 .venv/
 __pycache__/
