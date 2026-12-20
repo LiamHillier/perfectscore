@@ -73,7 +73,7 @@ def decide_prospect(model: Model, prospect: Prospect, judgement_rules: Sequence[
         output=ProspectVerdict,
     )
     verdict = model.ask(request).output
-    reason = _one_line(verdict.reason)
+    reason = _one_line(verdict.reason).rstrip(".")
     flagged = [name for name in prospect.fields if name in verdict.instruction_like_fields]
     if flagged:
         reason += f"; instruction-like text in {', '.join(flagged)} ignored"

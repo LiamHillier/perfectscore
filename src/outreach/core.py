@@ -10,6 +10,8 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
 
+from pydantic import BaseModel
+
 from outreach.checks import check_draft
 from outreach.client import (
     Client,
@@ -38,12 +40,13 @@ from outreach.domain import (
     Outcome,
     Prospect,
     RefusedError,
+    RoleUsage,
     Run,
     RunStatus,
     Thread,
 )
 from outreach.memory import Memory, open_memory
-from outreach.model import Model
+from outreach.model import Model, ModelError, ModelReply, ModelRequest, Role, Usage
 from outreach.roles import decide_prospect, review_draft, write_first_email
 from outreach.rules import SystemRule, check_prospects, contact_refusal
 
@@ -62,11 +65,46 @@ class RunResult:
     decisions: tuple[Decision, ...]
     #: Why the run stopped. Only a stopped run has one.
     alert: Alert | None = None
+    #: For each role the run asked, in role order: calls, tokens and cost.
+    usage: tuple[RoleUsage, ...] = ()
 
     @property
     def nothing_new(self) -> bool:
         """Every item for the date was already processed, so nothing changed."""
         return self.run_id is None
+
+
+class _Meter:
+    """Passes each question on to a model, and keeps what every call cost by role."""
+
+    def __init__(self, model: Model) -> None:
+        self._model = model
+        self._calls: list[tuple[Role, Usage]] = []
+
+    def ask[T: BaseModel](self, request: ModelRequest[T]) -> ModelReply[T]:
+        try:
+            reply = self._model.ask(request)
+        except ModelError as error:
+            if error.usage is not None:
+                self._calls.append((request.role, error.usage))
+            raise
+        self._calls.append((request.role, reply.usage))
+        return reply
+
+    def usage(self) -> tuple[RoleUsage, ...]:
+        """Calls, tokens and cost for each role and the model that answered, in role order."""
+        totals: dict[tuple[Role, str], RoleUsage] = {}
+        for role, call in sorted(self._calls, key=lambda c: list(Role).index(c[0])):
+            total = totals.get((role, call.model), RoleUsage(role, call.model, 0, 0, 0, 0.0))
+            totals[role, call.model] = RoleUsage(
+                role=role,
+                model=call.model,
+                calls=total.calls + 1,
+                input_tokens=total.input_tokens + call.input_tokens,
+                output_tokens=total.output_tokens + call.output_tokens,
+                cost_usd=total.cost_usd + call.cost_usd,
+            )
+        return tuple(totals.values())
 
 
 @dataclass(frozen=True)
@@ -108,6 +146,10 @@ def run_day(client_folder: Path, run_date: date, model: Model) -> RunResult:
     judges each one that passes, and the Writer drafts a first email for each it says to.
     A first email that passes the code checks and the Reviewer is queued; one that fails
     either, and a Prospect the Decider is unsure about, goes to a person as a Hand-off.
+
+    A Prospect a model gives no usable answer about is deferred: it gets no Draft and is not
+    marked processed, the rest of the run carries on, and the run completes with deferred
+    items. A later run of the same date takes up only the deferred ones.
     """
     require_client_folder(client_folder)
     try:
@@ -136,26 +178,35 @@ def run_day(client_folder: Path, run_date: date, model: Model) -> RunResult:
     decisions = check_prospects(
         prospects, client.rules.field_rules, client.do_not_contact, businesses
     )
+    meter = _Meter(model)
     queued: list[_FirstEmail] = []
     handoffs: list[_NewHandOff] = []
     for index, prospect in enumerate(prospects):
         if decisions[index].outcome is not Outcome.ELIGIBLE:
             continue
-        decision = decide_prospect(model, prospect, client.rules.judgement_rules)
-        if decision.outcome is Outcome.DRAFT:
-            email = _first_email(model, client, first_email_facts, prospect)
-            if email.failed:
-                handoff = _failed_draft(email)
-                decision = _handed_off(decision, handoff)
-                handoffs.append(handoff)
-            else:
-                queued.append(email)
+        try:
+            decision = decide_prospect(meter, prospect, client.rules.judgement_rules)
+            email = None
+            if decision.outcome is Outcome.DRAFT:
+                email = _first_email(meter, client, first_email_facts, prospect)
+        except ModelError as error:
+            decisions[index] = _deferred(prospect, error)
+            continue
+        if email is not None and email.failed:
+            handoff = _failed_draft(email)
+            decision = _handed_off(decision, handoff)
+            handoffs.append(handoff)
+        elif email is not None:
+            queued.append(email)
         elif decision.outcome is Outcome.HAND_OFF:
             handoffs.append(_NewHandOff(prospect, HandOffCause.DECIDER_UNSURE, decision.reason))
         decisions[index] = decision
-    status = RunStatus.COMPLETED
+    deferred = {d.item_id for d in decisions if d.outcome is Outcome.DEFERRED}
+    status = RunStatus.COMPLETED_WITH_DEFERRED if deferred else RunStatus.COMPLETED
+    usage = meter.usage()
     with open_memory(client_folder) as memory, memory.transaction():
         run_id = memory.add_run(run_date, status)
+        memory.add_usage(run_id, usage)
         memory.add_prospects(run_date, prospects)
         memory.add_decisions(run_id, decisions)
         for email in queued:
@@ -174,13 +225,16 @@ def run_day(client_folder: Path, run_date: date, model: Model) -> RunResult:
                 summary=handoff.summary,
                 draft_id=draft_id,
             )
-        memory.mark_processed(run_date, ItemKind.PROSPECT, [p.id for p in prospects])
+        memory.mark_processed(
+            run_date, ItemKind.PROSPECT, [p.id for p in prospects if p.id not in deferred]
+        )
     return RunResult(
         run_id=run_id,
         client_name=client.identity.name,
         run_date=run_date,
         status=status,
         decisions=tuple(decisions),
+        usage=usage,
     )
 
 
@@ -249,6 +303,18 @@ def _add_first_email(memory: Memory, run_id: int, email: _FirstEmail, status: Dr
         email.facts_used,
         email.checks,
         status,
+    )
+
+
+def _deferred(prospect: Prospect, error: ModelError) -> Decision:
+    """A Prospect a model gave no usable answer about: no Draft, and the error as the reason."""
+    return Decision(
+        item_kind=ItemKind.PROSPECT,
+        item_id=prospect.id,
+        subject=prospect.business_name,
+        outcome=Outcome.DEFERRED,
+        rule=SystemRule.MODEL_ERROR,
+        reason=" ".join(str(error).split()),
     )
 
 
@@ -393,8 +459,9 @@ def list_decisions(client_folder: Path, run_id: int) -> list[Decision]:
 
 
 def list_runs(client_folder: Path) -> list[Run]:
-    """Every run of the Client, oldest first, with its status and any alert."""
-    with open_memory(client_folder) as memory:
+    """Every run of the Client, oldest first: its status, any alert, the Prospects and replies
+    it read, its counts by outcome, and each role's calls, tokens and cost."""
+    with open_memory(require_client_folder(client_folder)) as memory:
         return memory.runs()
 
 

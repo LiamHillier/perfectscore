@@ -8,9 +8,11 @@
     outreach thread <client> <thread> [--clients DIR]
     outreach handoffs <client> [--clients DIR]
     outreach resolve <client> <hand-off> --note TEXT [--clients DIR]
+    outreach runs <client> [--clients DIR]
 
 A Client is named by its folder under the clients folder. Approval reads the clock here and
-passes the time to the core; nothing else does.
+passes the time to the core; nothing else does. A run asks the real model, set up from the
+project's environment file (.env; see .env.example).
 """
 
 import argparse
@@ -22,10 +24,10 @@ from pathlib import Path
 from typing import assert_never
 
 from outreach import (
+    AnthropicModel,
     ClientFolderError,
     Model,
-    ModelError,
-    NoModel,
+    ModelSettingsError,
     NotFoundError,
     RefusedError,
     RunStatus,
@@ -34,6 +36,8 @@ from outreach import (
     list_handoffs,
     list_outbox,
     list_queue,
+    list_runs,
+    read_model_settings,
     read_thread,
     reject,
     render_approved,
@@ -41,13 +45,19 @@ from outreach import (
     render_outbox,
     render_queue,
     render_run_report,
+    render_runs,
     render_thread,
     resolve_handoff,
     run_day,
 )
 
+_PROJECT = Path(__file__).resolve().parents[2]
+
 #: The project's clients folder, wherever the command is run from.
-DEFAULT_CLIENTS_DIR = Path(__file__).resolve().parents[2] / "clients"
+DEFAULT_CLIENTS_DIR = _PROJECT / "clients"
+
+#: The project's environment file: the API key, and each role's model and prices.
+DEFAULT_ENV_FILE = _PROJECT / ".env"
 
 
 class ExitCode(IntEnum):
@@ -63,11 +73,16 @@ class ExitCode(IntEnum):
     WARNING = 3
 
 
-def main(argv: Sequence[str] | None = None, *, model: Model | None = None) -> int:
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    model: Model | None = None,
+    env_file: Path = DEFAULT_ENV_FILE,
+) -> int:
     """Run one command. ``model`` is the model a run asks; tests pass a fake.
 
-    Without one, a run still checks the Client's files, and stops with an error at the
-    first item that needs a model.
+    Without one, a run asks the real model, set up from ``env_file``. A missing or
+    incomplete environment file stops the command before the run starts.
     """
     args = _parser().parse_args(argv)
     folder: Path = args.clients / args.client
@@ -97,8 +112,11 @@ def main(argv: Sequence[str] | None = None, *, model: Model | None = None) -> in
                 resolved = resolve_handoff(folder, args.handoff, args.note)
                 sys.stdout.write(f"Hand-off {resolved.id} resolved: {resolved.note}\n")
                 return ExitCode.COMPLETED
-        result = run_day(folder, args.run_date, model or NoModel())
-    except (ClientFolderError, ModelError, NotFoundError) as error:
+            case "runs":
+                sys.stdout.write(render_runs(list_runs(folder)))
+                return ExitCode.COMPLETED
+        result = run_day(folder, args.run_date, model or _real_model(env_file))
+    except (ClientFolderError, ModelSettingsError, NotFoundError) as error:
         sys.stderr.write(f"error: {error}\n")
         return ExitCode.ERROR
     except RefusedError as refusal:
@@ -113,6 +131,10 @@ def main(argv: Sequence[str] | None = None, *, model: Model | None = None) -> in
     else:
         sys.stdout.write(render_run_report(result))
     return _exit_code(result.status)
+
+
+def _real_model(env_file: Path) -> Model:
+    return AnthropicModel(read_model_settings(env_file))
 
 
 def _approve(folder: Path, draft_id: int) -> ExitCode:
@@ -142,6 +164,8 @@ def _exit_code(status: RunStatus) -> ExitCode:
     match status:
         case RunStatus.COMPLETED:
             return ExitCode.COMPLETED
+        case RunStatus.COMPLETED_WITH_DEFERRED:
+            return ExitCode.WARNING
         case RunStatus.STOPPED:
             return ExitCode.ERROR
     assert_never(status)
@@ -191,6 +215,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     resolve.add_argument("handoff", type=int, help="the Hand-off's number, as handoffs lists it")
     resolve.add_argument("--note", required=True, help="what was done about it")
+    commands.add_parser(
+        "runs",
+        parents=[client],
+        help="list past runs with their status, counts, tokens and cost",
+    )
     return parser
 
 

@@ -4,7 +4,9 @@ version = "0.1.0"
 description = "A daily pipeline that introduces a Client to local businesses by email, with a person approving every email."
 requires-python = ">=3.14"
 dependencies = [
+    "anthropic>=2.23.0",
     "pydantic>=2.14",
+    "python-dotenv>=1.2.4",
 ]
 
 [project.scripts]
@@ -72,4 +74,7 @@ init_typed = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+markers = [
+    "live_model: calls the real Anthropic API at a small cost; run with `uv run pytest -m live_model`",
+]
+addopts = "-q -m 'not live_model'"

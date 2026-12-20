@@ -1,10 +1,13 @@
 """The values every part of the core passes around. The words are the glossary's."""
 
+import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
+
+from outreach.model import Role
 
 
 @dataclass(frozen=True)
@@ -46,10 +49,14 @@ class Outcome(StrEnum):
     DRAFT = "draft"
     SKIP = "skip"
     HAND_OFF = "hand off"
+    #: A model gave no usable answer. Not processed: a later run of its date takes it up.
+    DEFERRED = "deferred"
 
 
 class RunStatus(StrEnum):
     COMPLETED = "completed"
+    #: Completed, but a model gave no usable answer for at least one item.
+    COMPLETED_WITH_DEFERRED = "completed with deferred items"
     #: Stopped before doing anything, because a Client file was missing or invalid.
     STOPPED = "stopped"
 
@@ -67,6 +74,22 @@ class Alert:
 
 
 @dataclass(frozen=True)
+class RoleUsage:
+    """What one role's calls in a run cost, with the model that answered them.
+
+    A call that failed counts as a call; it reports the tokens it used, if any.
+    """
+
+    role: Role
+    model: str
+    calls: int
+    input_tokens: int
+    output_tokens: int
+    #: In US dollars, at the prices the environment file gives for the role.
+    cost_usd: float
+
+
+@dataclass(frozen=True)
 class Run:
     """One run of the pipeline as the run log keeps it."""
 
@@ -75,12 +98,25 @@ class Run:
     status: RunStatus
     #: Why the run stopped. Only a stopped run has one.
     alert: Alert | None = None
+    #: The new Prospects and replies the run took up: each has one decision in the run.
+    prospects_read: int = 0
+    replies_read: int = 0
+    #: How many decisions had each outcome. An outcome no decision had is left out.
+    outcomes: Mapping[Outcome, int] = field(default_factory=dict)
+    #: For each role the run asked, in role order: calls, tokens and cost.
+    usage: tuple[RoleUsage, ...] = ()
+
+    @property
+    def cost_usd(self) -> float:
+        """The run's total cost in US dollars."""
+        return math.fsum(role.cost_usd for role in self.usage)
 
 
 class ItemKind(StrEnum):
     """What a decision is about."""
 
     PROSPECT = "prospect"
+    REPLY = "reply"
 
 
 @dataclass(frozen=True)
