@@ -25,7 +25,6 @@ import {
   draftConfirmation,
   draftLines,
   draftStatus,
-  editableParts,
   failure,
   type HandOff,
   handOffAction,
@@ -159,6 +158,7 @@ export function ThreadView({
                     <DraftCard
                       key={item.key}
                       clientName={clientName}
+                      unsubscribeLine={thread.unsubscribe_line}
                       written={item.written}
                       first={item.first}
                       decided={decided.get(item.written.draft.id)}
@@ -287,12 +287,14 @@ function Marked({ text, marks }: { text: string; marks: string[] }) {
 
 function DraftCard({
   clientName,
+  unsubscribeLine,
   written,
   first,
   decided,
   onDecided,
 }: {
   clientName: string
+  unsubscribeLine: string
   written: ThreadDraft
   first: boolean
   decided: Decided | undefined
@@ -354,7 +356,7 @@ function DraftCard({
       <Addressed draft={draft} />
       {waiting && editing ? (
         // The editor has its own Save and Cancel in place of the actions below.
-        <DraftEditor draft={draft} onDone={() => setEditing(false)} />
+        <DraftEditor written={written} unsubscribeLine={unsubscribeLine} onDone={() => setEditing(false)} />
       ) : (
         <>
           <EmailBody text={draft.text} className="border-t border-line pt-3.5" />
@@ -432,11 +434,19 @@ function WritersVersion({ text }: { text: string }) {
  * unsubscribe line below are shown but cannot be edited: code keeps them. A refused edit shows
  * why beside the buttons and leaves the box as typed, so it can be fixed and saved again.
  */
-function DraftEditor({ draft, onDone }: { draft: Draft; onDone: () => void }) {
+function DraftEditor({
+  written,
+  unsubscribeLine,
+  onDone,
+}: {
+  written: ThreadDraft
+  unsubscribeLine: string
+  onDone: () => void
+}) {
   const client = useClient()
   const edit = useEdit(client)
-  const parts = editableParts(draft.text)
-  const [body, setBody] = useState(parts.body)
+  const { draft } = written
+  const [body, setBody] = useState(written.body)
   const [refusal, setRefusal] = useState<string>()
   const id = `draft-${draft.id}-body`
 
@@ -461,7 +471,7 @@ function DraftEditor({ draft, onDone }: { draft: Draft; onDone: () => void }) {
           rows={Math.min(Math.max(body.split('\n').length + 1, 6), 20)}
           className="w-full resize-y rounded-md border border-line-input bg-white px-3 py-2.5 text-14 text-fg-body"
         />
-        {parts.unsubscribe && <p className="m-0 text-13 text-fg-muted">{parts.unsubscribe}</p>}
+        {unsubscribeLine && <p className="m-0 text-13 text-fg-muted">{unsubscribeLine}</p>}
       </div>
       {refusal !== undefined && (
         <div role="alert" className="flex flex-col gap-1 rounded bg-danger-bg px-3.5 py-3">

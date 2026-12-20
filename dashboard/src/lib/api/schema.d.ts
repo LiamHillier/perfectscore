@@ -1058,6 +1058,11 @@ export interface components {
              */
             handoffs: components["schemas"]["HandOff"][];
             stop?: components["schemas"]["Suppression"] | null;
+            /**
+             * Unsubscribe Line
+             * @default
+             */
+            unsubscribe_line: string;
         };
         /**
          * ThreadDraft
@@ -1069,6 +1074,8 @@ export interface components {
             run_date: string | null;
             /** Reason */
             reason: string | null;
+            /** Body */
+            body: string;
         };
         /**
          * ThreadProspect

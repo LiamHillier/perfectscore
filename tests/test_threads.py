@@ -17,6 +17,7 @@ from outreach import (
     reject,
     run_day,
 )
+from tests.conftest import FIRST_EMAIL
 from tests.fakes.model import FakeModel
 
 DAY_1 = date(2026, 12, 21)
@@ -90,6 +91,22 @@ def test_a_thread_holds_every_draft_written_for_it_with_why_it_was_drafted(
     assert written.draft == b04
     assert written.run_date == DAY_1
     assert written.reason == "Eligible; instruction-like text in notes ignored"
+
+
+def test_a_thread_gives_each_drafts_body_and_the_unsubscribe_line_code_appends_apart(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    run_day(perfect_score, DAY_1, model)
+
+    thread = read_thread(perfect_score, "B-04")
+
+    [written] = thread.drafts
+    assert thread.unsubscribe_line == (
+        'If you would rather not hear from us, reply "remove me" and we will not contact you '
+        "again."
+    )
+    assert written.body == FIRST_EMAIL["body"]
+    assert written.draft.text == f"{written.body}\n\n{thread.unsubscribe_line}"
 
 
 def test_a_decided_draft_stays_in_its_thread_with_its_new_status(

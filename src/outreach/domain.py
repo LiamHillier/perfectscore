@@ -451,6 +451,9 @@ class ThreadDraft:
     run_date: date | None
     #: Why it was drafted: the one-line reason of the decision that drafted it, if one did.
     reason: str | None
+    #: The Draft's text without the Thread's unsubscribe line, which code appended to it: what
+    #: a person edits.
+    body: str
 
 
 @dataclass(frozen=True)
@@ -478,6 +481,9 @@ class Thread:
     handoffs: tuple[HandOff, ...] = ()
     #: The Stop that Suppressed the Business, for good. None for a Business not Suppressed by one.
     stop: Suppression | None = None
+    #: The Client's unsubscribe line, which code appends to every Draft and keeps through an
+    #: edit. Empty when the Thread was read without it.
+    unsubscribe_line: str = ""
 
 
 @dataclass(frozen=True)

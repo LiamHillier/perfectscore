@@ -14,6 +14,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
+from outreach.checks import without_unsubscribe_line
 from outreach.domain import (
     Alert,
     Business,
@@ -781,9 +782,9 @@ class Memory:
             for domain, name, thread, suppressed_on, reply, rule, reason in rows
         ]
 
-    def thread(self, thread: str) -> Thread | None:
-        """A Thread, by its name, with its messages, Drafts and Prospects, each in order.
-        None when there is no such Thread."""
+    def thread(self, thread: str, unsubscribe_line: str = "") -> Thread | None:
+        """A Thread, by its name, with its messages, Drafts and Prospects, each in order, and
+        each Draft's body without ``unsubscribe_line``. None when there is no such Thread."""
         handoffs = tuple(self._handoffs("WHERE h.thread = ? ORDER BY h.id", (thread,)))
         row = self._db.execute(
             "SELECT domain, name, thread, state FROM businesses WHERE thread = ?", (thread,)
@@ -798,6 +799,7 @@ class Memory:
                 drafts=(),
                 prospects=self._thread_prospects(business.domain) if business.domain else (),
                 handoffs=handoffs,
+                unsubscribe_line=unsubscribe_line,
             )
         domain, name, thread, state = row
         messages = self._db.execute(
@@ -808,12 +810,17 @@ class Memory:
             business=Business(domain, name, thread, BusinessState(state)),
             messages=tuple(_message(*message) for (_, *message) in messages),
             drafts=tuple(
-                ThreadDraft(draft, *origins[draft.id])
+                ThreadDraft(
+                    draft,
+                    *origins[draft.id],
+                    without_unsubscribe_line(draft.text, unsubscribe_line),
+                )
                 for draft in self._drafts("WHERE d.domain = ? ORDER BY d.id", (domain,))
             ),
             prospects=self._thread_prospects(domain),
             handoffs=handoffs,
             stop=next(iter(self.suppressions(domain)), None),
+            unsubscribe_line=unsubscribe_line,
         )
 
     def _new_business(self, handoff: HandOff) -> Business:

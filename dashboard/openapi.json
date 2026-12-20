@@ -2697,6 +2697,11 @@
                 "type": "null"
               }
             ]
+          },
+          "unsubscribe_line": {
+            "type": "string",
+            "title": "Unsubscribe Line",
+            "default": ""
           }
         },
         "type": "object",
@@ -2736,13 +2741,18 @@
               }
             ],
             "title": "Reason"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
           }
         },
         "type": "object",
         "required": [
           "draft",
           "run_date",
-          "reason"
+          "reason",
+          "body"
         ],
         "title": "ThreadDraft",
         "description": "A Draft written for a Thread, whatever its status, with where it came from."

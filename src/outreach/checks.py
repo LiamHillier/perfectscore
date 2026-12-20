@@ -34,8 +34,7 @@ class DraftStandard:
         """A Draft's full text, ``body`` with the unsubscribe line appended by code (once: a
         body that already ends with it keeps it once), and every code check's result on it,
         passes included, in a fixed order."""
-        body = body.rstrip().removesuffix(self.unsubscribe_line).rstrip()
-        text = f"{body}\n\n{self.unsubscribe_line}"
+        text = f"{without_unsubscribe_line(body, self.unsubscribe_line)}\n\n{self.unsubscribe_line}"
         plain = _plain(text)
         return text, (
             _client_name(text, self.client_name),
@@ -43,6 +42,12 @@ class DraftStandard:
             _promise_wording(plain, self.promise_wording),
             _customer_details(plain),
         )
+
+
+def without_unsubscribe_line(text: str, unsubscribe_line: str) -> str:
+    """A Draft's text without the unsubscribe line code appends to it; the text as it is when it
+    does not end with the line."""
+    return text.rstrip().removesuffix(unsubscribe_line).rstrip() if unsubscribe_line else text
 
 
 def _client_name(text: str, name: str) -> CheckResult:

@@ -1716,12 +1716,14 @@ def read_draft(client_folder: Path, draft_id: int) -> Draft:
 
 def read_thread(client_folder: Path, thread: str) -> Thread:
     """A Business's Thread, named as replies name it: its messages in order, every Draft written
-    for it whatever its status, and each of the Business's Prospects with its decision.
+    for it whatever its status with its body apart from the Client's unsubscribe line, and each
+    of the Business's Prospects with its decision.
 
     Raises NotFoundError when no Business has that Thread.
     """
-    with open_memory(require_client_folder(client_folder)) as memory:
-        found = memory.thread(thread)
+    unsubscribe_line = read_identity_file(require_client_folder(client_folder)).unsubscribe_line
+    with open_memory(client_folder) as memory:
+        found = memory.thread(thread, unsubscribe_line)
     if found is None:
         raise NotFoundError(f"there is no Thread {thread}")
     return found

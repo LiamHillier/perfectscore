@@ -10,13 +10,16 @@ const CLIENT = '/api/clients/perfect-score'
 
 const noRuns: Schemas['RunLog'] = { runs: [], outside_runs: [] }
 
+const unsubscribeLine = 'Reply "remove me" to stop.'
+const b01Body = 'Hello,\n\nI am writing from Perfect Score.\n\nThe Perfect Score team'
+
 const b01Draft: Schemas['Draft'] = {
   id: 1,
   thread: 'B-01',
   business: 'Gold Coast Prestige Cars',
   recipient: 'sales@gcprestige.example',
   subject: 'Introducing Perfect Score',
-  text: 'Hello,\n\nI am writing from Perfect Score.\n\nThe Perfect Score team\n\nReply "remove me" to stop.',
+  text: `${b01Body}\n\n${unsubscribeLine}`,
   facts_used: ['Who we are', 'Free review'],
   status: 'queued',
   checks: [
@@ -61,7 +64,7 @@ const threads: Schemas['ThreadSummary'][] = [
 const b01: Schemas['Thread'] = {
   business: threads[0]!.business,
   messages: [],
-  drafts: [{ draft: b01Draft, run_date: '2026-12-21', reason: 'Eligible' }],
+  drafts: [{ draft: b01Draft, run_date: '2026-12-21', reason: 'Eligible', body: b01Body }],
   prospects: [
     {
       fields: [{ name: 'id', value: 'B-01' }, { name: 'business', value: 'Gold Coast Prestige Cars' }, { name: 'type', value: 'car dealer' }, { name: 'suburb', value: 'Southport' }, { name: 'postcode', value: '4215' }, { name: 'email', value: 'sales@gcprestige.example' }],
@@ -70,6 +73,7 @@ const b01: Schemas['Thread'] = {
     },
   ],
   handoffs: [],
+  unsubscribe_line: unsubscribeLine,
 }
 
 test('Threads lists what needs a person and approves the Draft shown', async () => {
@@ -329,6 +333,7 @@ test('Picking another Thread shows it from its top and leaves the list where it 
       drafts: [],
       prospects: [],
       handoffs: [],
+      unsubscribe_line: unsubscribeLine,
     } satisfies Schemas['Thread']),
   })
 
@@ -384,10 +389,11 @@ test('A reply the Business sent shows when it was received, not as an approved e
       business: b04Business,
       messages: [b04EmailMessage, b04Reply],
       drafts: [
-        { draft: { ...b01Draft, id: 4, thread: 'B-04', status: 'approved' }, run_date: '2026-12-21', reason: 'Eligible' },
+        { draft: { ...b01Draft, id: 4, thread: 'B-04', status: 'approved' }, run_date: '2026-12-21', reason: 'Eligible', body: b01Body },
       ],
       prospects: [],
       handoffs: [],
+      unsubscribe_line: unsubscribeLine,
     } satisfies Schemas['Thread']),
   })
 
@@ -417,7 +423,7 @@ test("A Thread shows the Business's fields as its Client's rules file maps them"
     [`GET ${tidewater}/threads/T-101`]: json(200, {
       business,
       messages: [],
-      drafts: [{ draft, run_date: '2027-02-01', reason: 'Eligible' }],
+      drafts: [{ draft, run_date: '2027-02-01', reason: 'Eligible', body: b01Body }],
       prospects: [
         {
           fields: [{ name: 'id', value: 'T-101' }, { name: 'business', value: 'Bayside Realty' }, { name: 'email', value: 'sales@baysiderealty.example' }, { name: 'category', value: 'real estate agent' }, { name: 'suburb', value: 'Brighton' }, { name: 'pcode', value: '3186' }],

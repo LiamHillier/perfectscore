@@ -221,17 +221,6 @@ export function paragraphs(text: string, ours = true): { lines: string[]; unsubs
   }))
 }
 
-/**
- * A Draft's text as a person edits it: the body, which they may change, and the unsubscribe line
- * code appends after a blank line, which they may not.
- */
-export function editableParts(text: string): { body: string; unsubscribe: string } {
-  const whole = text.replace(/\r\n/g, '\n').trimEnd()
-  const at = whole.lastIndexOf('\n\n')
-  if (at < 0) return { body: whole, unsubscribe: '' }
-  return { body: whole.slice(0, at).trimEnd(), unsubscribe: whole.slice(at).trim() }
-}
-
 /** The start of a folded email, after its greeting, cut at a word near 200 characters. */
 export function preview(text: string): string {
   const blocks = paragraphs(text).map((block) => block.lines.join(' '))
