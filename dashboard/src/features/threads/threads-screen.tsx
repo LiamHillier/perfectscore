@@ -1,15 +1,17 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { Pane, Scroll } from '@/components/layout'
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Pill } from '@/components/ui/pill'
 import { longDate, plural, time } from '@/lib/format'
 import { clientQueries, useApproveAll, useClient } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
 import {
+  approveAllConfirmation,
   countsOf,
   DEFAULT_FILTER,
   FILTERS,
@@ -42,12 +44,16 @@ export function ThreadsScreen() {
   const counts = countsOf(rows, outbox)
   const picked = search.thread ?? threadNamesIn(filter, rows, outbox)[0]
 
-  const decide = (draftId: number, result: Decided) => {
-    setDecided((before) => new Map(before).set(draftId, result))
-    // Keep the Thread on screen when its row leaves the list.
+  // The address always names the Thread on screen, so it stays there when its row leaves the list
+  // after an approval: the lists are read again before the approval's own callback runs.
+  useEffect(() => {
     if (search.thread === undefined && picked !== undefined) {
       void navigate({ search: { filter, thread: picked }, replace: true })
     }
+  }, [search.thread, picked, filter, navigate])
+
+  const decide = (draftId: number, result: Decided) => {
+    setDecided((before) => new Map(before).set(draftId, result))
   }
 
   const showFilter = (next: Filter) => {
@@ -102,7 +108,7 @@ export function ThreadsScreen() {
           <div className="border-t border-line" />
         </Scroll>
         {(filter === 'needs' || filter === 'queue') && counts.queue > 0 && (
-          <ApproveAll waiting={counts.queue} onApproved={decide} />
+          <ApproveAll rows={rows} onApproved={decide} />
         )}
       </Pane>
       <Pane className="md:flex-[4_1_560px]">
@@ -212,23 +218,34 @@ function OutboxRows({ outbox, picked }: { outbox: OutboxEntry[]; picked: string 
 }
 
 function ApproveAll({
-  waiting,
+  rows,
   onApproved,
 }: {
-  waiting: number
+  rows: ThreadRow[]
   onApproved: (draftId: number, result: Decided) => void
 }) {
   const client = useClient()
   const approveAll = useApproveAll(client)
+  // Approving cannot be undone, so it asks first.
+  const [asking, setAsking] = useState(false)
   const result = approveAll.data
   const refused = result ? Object.entries(result.refused) : []
+  const waiting = threadsIn('queue', rows).length
   return (
     <div className="mt-auto flex flex-col gap-2.5 border-t border-line px-6 pt-4 pb-6">
       <Button
         variant="secondary"
         className="w-full"
         disabled={approveAll.isPending}
-        onClick={() =>
+        onClick={() => setAsking(true)}
+      >
+        Approve all waiting Drafts ({waiting})
+      </Button>
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        {...approveAllConfirmation(rows)}
+        onConfirm={() =>
           approveAll.mutate(undefined, {
             onSuccess: (done) => {
               for (const entry of done.approved) onApproved(entry.draft_id, { action: 'approved' })
@@ -237,9 +254,7 @@ function ApproveAll({
             },
           })
         }
-      >
-        Approve all waiting Drafts ({waiting})
-      </Button>
+      />
       {approveAll.error && (
         <p role="alert" className="m-0 text-13 text-danger-fg">
           {approveAll.error.message}

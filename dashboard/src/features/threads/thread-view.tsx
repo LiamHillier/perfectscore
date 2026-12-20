@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useState } from 'react'
 
 import { Scroll } from '@/components/layout'
 import { Button, Kbd } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Pill } from '@/components/ui/pill'
 import { shortDate, time } from '@/lib/format'
 import { clientQueries, useApprove, useClient, useEdit, useReject } from '@/lib/queries'
@@ -11,6 +12,7 @@ import {
   businessDetails,
   type Decided,
   type Draft,
+  draftConfirmation,
   draftLines,
   draftStatus,
   editableParts,
@@ -204,12 +206,19 @@ function DraftCard({
   const approve = useApprove(client)
   const reject = useReject(client)
   const [editing, setEditing] = useState(false)
+  // Approving or rejecting cannot be undone, so each asks first.
+  const [asking, setAsking] = useState<'approved' | 'rejected'>()
   const { draft } = written
   const status =
     decided?.action === 'approved' || decided?.action === 'rejected' ? decided.action : draft.status
   const waiting = status === 'queued'
   const pending = approve.isPending || reject.isPending
   const pill = draftStatus(status)
+
+  const ask = (action: 'approved' | 'rejected') => {
+    if (!waiting || pending || editing) return
+    setAsking(action)
+  }
 
   const act = (action: 'approved' | 'rejected') => {
     if (!waiting || pending || editing) return
@@ -220,17 +229,18 @@ function DraftCard({
     })
   }
 
-  // The design's key hints: A approves and R rejects the Draft shown, but not while it is edited.
+  // The design's key hints: A and R ask to approve or reject the Draft shown, but not while it
+  // is edited or while a question is open.
   useEffect(() => {
-    if (!waiting || editing) return
+    if (!waiting || editing || asking) return
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey)
         return
       const target = event.target as HTMLElement | null
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
       const key = event.key.toLowerCase()
-      if (key === 'a') act('approved')
-      if (key === 'r') act('rejected')
+      if (key === 'a') ask('approved')
+      if (key === 'r') ask('rejected')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -277,13 +287,23 @@ function DraftCard({
                 <Button variant="secondary" disabled={pending} onClick={() => setEditing(true)}>
                   Edit
                 </Button>
-                <Button variant="secondary" disabled={pending} onClick={() => act('rejected')}>
+                <Button variant="secondary" disabled={pending} onClick={() => ask('rejected')}>
                   Reject <Kbd className="bg-neutral-bg text-neutral-fg">R</Kbd>
                 </Button>
-                <Button disabled={pending} onClick={() => act('approved')}>
+                <Button disabled={pending} onClick={() => ask('approved')}>
                   Approve <Kbd className="bg-white/20 text-white">A</Kbd>
                 </Button>
               </div>
+              <ConfirmDialog
+                open={asking !== undefined}
+                onOpenChange={(open) => {
+                  if (!open) setAsking(undefined)
+                }}
+                {...draftConfirmation(asking ?? 'approved', draft, first)}
+                onConfirm={() => {
+                  if (asking) act(asking)
+                }}
+              />
             </div>
           ) : (
             <p role="status" className="m-0 border-t border-line pt-3.5 text-13 text-fg-secondary">

@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 
@@ -66,18 +66,39 @@ const b01: Schemas['Thread'] = {
 }
 
 test('Threads lists what needs a person and approves the Draft shown', async () => {
+  // After approval the API answers as the real one does: B-01 has left the Approval queue.
+  let approved = false
+  const b01Approved: Schemas['Business'] = { ...threads[0]!.business, state: 'contacted' }
+  const b01Email = { ...b04Email, draft_id: 1, thread: 'B-01', business: b01Draft.business, recipient: b01Draft.recipient }
   const requests = stubApi({
     'GET /api/served-client': json(200, { client: 'perfect-score' }),
     [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
-    [`GET ${CLIENT}/threads`]: json(200, threads),
-    [`GET ${CLIENT}/outbox`]: json(200, [b04Email]),
-    [`GET ${CLIENT}/threads/B-01`]: json(200, b01),
-    [`POST ${CLIENT}/drafts/1/approve`]: json(200, { ...b04Email, draft_id: 1, thread: 'B-01' }),
+    [`GET ${CLIENT}/threads`]: () =>
+      json(200, approved ? [{ ...threads[0]!, business: b01Approved, waiting_draft: null }, threads[1]] : threads),
+    [`GET ${CLIENT}/outbox`]: () => json(200, approved ? [b04Email, b01Email] : [b04Email]),
+    [`GET ${CLIENT}/threads/B-01`]: () =>
+      json(
+        200,
+        approved
+          ? {
+              ...b01,
+              business: b01Approved,
+              messages: [{ kind: 'email', at: b01Email.approved_at, subject: b01Draft.subject, text: b01Draft.text, draft_id: 1 }],
+              drafts: [{ ...b01.drafts[0]!, draft: { ...b01Draft, status: 'approved' } }],
+            }
+          : b01,
+      ),
+    [`POST ${CLIENT}/drafts/1/approve`]: () => {
+      approved = true
+      return json(200, b01Email)
+    },
   })
 
-  renderApp('/')
+  const { router } = renderApp('/')
 
   expect(await screen.findByRole('heading', { level: 1, name: 'Threads' })).toBeInTheDocument()
+  // The address names the Thread on screen, so it stays there when its row leaves the list.
+  await waitFor(() => expect(router.state.location.search).toEqual({ filter: 'needs', thread: 'B-01' }))
   const nav = screen.getByRole('navigation', { name: 'Main' })
   expect(await within(nav).findByText('Perfect Score')).toBeInTheDocument()
   expect(within(nav).getByText('ACL 562270')).toBeInTheDocument()
@@ -101,12 +122,119 @@ test('Threads lists what needs a person and approves the Draft shown', async () 
 
   await userEvent.keyboard('a')
 
+  const asking = screen.getByRole('alertdialog', {
+    name: 'Approve the first email to Gold Coast Prestige Cars?',
+  })
+  expect(asking).toHaveTextContent(
+    'It is written to the Outbox file and Gold Coast Prestige Cars becomes Contacted. Nothing is sent.',
+  )
+  expect(posts(requests)).toEqual([])
+
+  await userEvent.keyboard('{Enter}')
+
   expect(await within(thread).findByRole('status')).toHaveTextContent(
     'Approved just now and written to the Outbox file. It was not sent.',
   )
-  expect(requests.map((request) => `${request.method} ${new URL(request.url).pathname}`)).toContain(
-    `POST ${CLIENT}/drafts/1/approve`,
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  expect(posts(requests)).toEqual([`POST ${CLIENT}/drafts/1/approve`])
+})
+
+/** The writes the dashboard made, in order. */
+function posts(requests: Request[]): string[] {
+  return requests
+    .filter((request) => request.method === 'POST')
+    .map((request) => `POST ${new URL(request.url).pathname}`)
+}
+
+const threadsApi = {
+  'GET /api/served-client': json(200, { client: 'perfect-score' }),
+  [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
+  [`GET ${CLIENT}/threads`]: json(200, threads),
+  [`GET ${CLIENT}/outbox`]: json(200, [b04Email]),
+  [`GET ${CLIENT}/threads/B-01`]: json(200, b01),
+}
+
+test('Approve all asks first: Esc leaves every Draft waiting, Enter approves them', async () => {
+  const requests = stubApi({
+    ...threadsApi,
+    [`POST ${CLIENT}/drafts/approve-all`]: json(200, {
+      approved: [{ ...b04Email, draft_id: 1, thread: 'B-01' }],
+      refused: {},
+    }),
+  })
+
+  renderApp('/')
+  await screen.findByRole('heading', { level: 2, name: 'Gold Coast Prestige Cars' })
+  const approveAll = screen.getByRole('button', { name: 'Approve all waiting Drafts (1)' })
+
+  await userEvent.click(approveAll)
+  const asking = screen.getByRole('alertdialog', { name: 'Approve the one waiting Draft?' })
+  expect(asking).toHaveTextContent(
+    'It is written to the Outbox file and its Business becomes Contacted. Nothing is sent.',
   )
+  await userEvent.keyboard('{Escape}')
+
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  expect(posts(requests)).toEqual([])
+
+  await userEvent.click(approveAll)
+  await userEvent.keyboard('{Enter}')
+
+  const thread = screen.getByRole('region', { name: 'Thread' })
+  expect(await within(thread).findByRole('status')).toHaveTextContent('Approved just now')
+  expect(posts(requests)).toEqual([`POST ${CLIENT}/drafts/approve-all`])
+})
+
+test('Reject asks first and goes through only once confirmed', async () => {
+  const requests = stubApi({
+    ...threadsApi,
+    [`POST ${CLIENT}/drafts/1/reject`]: new Response(null, { status: 204 }),
+  })
+
+  renderApp('/')
+  const thread = await screen.findByRole('region', { name: 'Thread' })
+  await within(thread).findByRole('heading', { name: 'Gold Coast Prestige Cars' })
+
+  await userEvent.keyboard('r')
+  const asking = screen.getByRole('alertdialog', {
+    name: 'Reject the first email to Gold Coast Prestige Cars?',
+  })
+  expect(asking).toHaveTextContent('Nothing is written to the Outbox, and this Draft can never be approved.')
+  await userEvent.click(within(asking).getByRole('button', { name: 'Cancel' }))
+
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  expect(posts(requests)).toEqual([])
+
+  await userEvent.click(within(thread).getByRole('button', { name: /Reject/ }))
+  await userEvent.click(
+    within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Reject' }),
+  )
+
+  expect(await within(thread).findByRole('status')).toHaveTextContent(
+    'Rejected. Nothing was written to the Outbox.',
+  )
+  expect(posts(requests)).toEqual([`POST ${CLIENT}/drafts/1/reject`])
+})
+
+test('A refusal after confirming still shows its reason beside the buttons', async () => {
+  stubApi({
+    ...threadsApi,
+    [`POST ${CLIENT}/drafts/1/approve`]: json(409, {
+      detail: 'Gold Coast Prestige Cars is Suppressed; nothing can be written to it',
+    }),
+  })
+
+  renderApp('/')
+  const thread = await screen.findByRole('region', { name: 'Thread' })
+  await within(thread).findByRole('heading', { name: 'Gold Coast Prestige Cars' })
+
+  await userEvent.click(within(thread).getByRole('button', { name: /Approve/ }))
+  await userEvent.keyboard('{Enter}')
+
+  const refused = await within(thread).findByRole('alert')
+  expect(refused).toHaveTextContent('Not approved · nothing was written to the Outbox')
+  expect(refused).toHaveTextContent('Gold Coast Prestige Cars is Suppressed; nothing can be written to it')
+  expect(within(thread).getByRole('button', { name: /Approve/ })).toBeInTheDocument()
 })
 
 test('Edit opens the body in a text box, shows a refused edit, and saves one that passes', async () => {
@@ -154,6 +282,7 @@ test('Edit opens the body in a text box, shows a refused edit, and saves one tha
   await userEvent.click(within(thread).getByRole('button', { name: 'Save' }))
 
   const refused = await within(thread).findByRole('alert')
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument() // saving an edit does not ask
   expect(refused).toHaveTextContent('Not saved · the Draft is unchanged')
   expect(refused).toHaveTextContent('Failed the Promise wording check: Uses promise wording: "we guarantee"')
   expect(box).toHaveValue(promising)
