@@ -18,6 +18,7 @@ from outreach.domain import (
     Decision,
     Draft,
     DraftStatus,
+    Fact,
     ItemKind,
     Message,
     MessageKind,
@@ -87,7 +88,8 @@ CREATE TABLE IF NOT EXISTS drafts (
     subject TEXT NOT NULL,
     text TEXT NOT NULL,
     facts_used TEXT NOT NULL,   -- JSON list of Fact names
-    status TEXT NOT NULL        -- a DraftStatus
+    status TEXT NOT NULL,       -- a DraftStatus
+    withdrawn_reason TEXT       -- why a withdrawn Draft was withdrawn; NULL otherwise
 );
 
 -- The key of every item a run has finished with. An item is processed once per run date.
@@ -107,6 +109,17 @@ CREATE TABLE IF NOT EXISTS messages (
     subject TEXT NOT NULL,
     text TEXT NOT NULL,
     draft_id INTEGER REFERENCES drafts (id)  -- the approved Draft an email was
+);
+
+-- The Fact sheet in force at each completed run: every Fact, in Fact sheet order (position).
+CREATE TABLE IF NOT EXISTS facts_in_force (
+    run_id INTEGER NOT NULL REFERENCES runs (id),
+    position INTEGER NOT NULL,
+    fact TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    changed_on TEXT,            -- ISO date of the Fact change that set the detail; NULL if none
+    was TEXT,                   -- the detail before that change, word for word
+    PRIMARY KEY (run_id, position)
 );
 
 -- Every approved Draft, in the order approved (id). Only approval writes here.
@@ -187,6 +200,40 @@ class Memory:
             ],
         )
 
+    def add_facts_in_force(self, run_id: int, facts: Sequence[Fact]) -> None:
+        self._db.executemany(
+            "INSERT INTO facts_in_force (run_id, position, fact, detail, changed_on, was)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    run_id,
+                    position,
+                    fact.name,
+                    fact.detail,
+                    None if fact.changed_on is None else fact.changed_on.isoformat(),
+                    fact.was,
+                )
+                for position, fact in enumerate(facts)
+            ],
+        )
+
+    def facts_in_force(self, run_id: int) -> list[Fact]:
+        """The Facts a run worked from, in Fact sheet order. A stopped run has none."""
+        rows = self._db.execute(
+            "SELECT fact, detail, changed_on, was FROM facts_in_force WHERE run_id = ?"
+            " ORDER BY position",
+            (run_id,),
+        )
+        return [
+            Fact(
+                name=name,
+                detail=detail,
+                changed_on=None if changed_on is None else date.fromisoformat(changed_on),
+                was=was,
+            )
+            for name, detail, changed_on, was in rows
+        ]
+
     def mark_processed(self, run_date: date, kind: ItemKind, item_ids: Iterable[str]) -> None:
         self._db.executemany(
             "INSERT INTO processed (run_date, item_kind, item_id) VALUES (?, ?, ?)",
@@ -229,6 +276,71 @@ class Memory:
         )
         assert cursor.lastrowid is not None
         return cursor.lastrowid
+
+    def add_draft(
+        self,
+        run_id: int,
+        domain: str,
+        recipient: str,
+        subject: str,
+        text: str,
+        facts_used: Sequence[str],
+    ) -> int:
+        """Queue a Draft in the Thread of a Business already drafted for."""
+        cursor = self._db.execute(
+            "INSERT INTO drafts (run_id, domain, recipient, subject, text, facts_used, status)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                run_id,
+                domain,
+                recipient,
+                subject,
+                text,
+                json.dumps(list(facts_used)),
+                DraftStatus.QUEUED,
+            ),
+        )
+        assert cursor.lastrowid is not None
+        return cursor.lastrowid
+
+    def withdraw_draft(self, draft_id: int, reason: str) -> None:
+        """Mark a Draft withdrawn, with the one line saying why. It can never be approved."""
+        self._db.execute(
+            "UPDATE drafts SET status = ?, withdrawn_reason = ? WHERE id = ?",
+            (DraftStatus.WITHDRAWN, reason, draft_id),
+        )
+
+    def draft(self, draft_id: int) -> Draft | None:
+        """A Draft, whatever its status. None when there is no such Draft."""
+        row = self._db.execute(
+            "SELECT d.id, b.thread, b.name, d.recipient, d.subject, d.text, d.facts_used,"
+            " d.status, d.withdrawn_reason FROM drafts d JOIN businesses b USING (domain)"
+            " WHERE d.id = ?",
+            (draft_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        id_, thread, name, recipient, subject, text, facts_used, status, withdrawn_reason = row
+        return Draft(
+            id=id_,
+            thread=thread,
+            business=name,
+            recipient=recipient,
+            subject=subject,
+            text=text,
+            facts_used=tuple(json.loads(facts_used)),
+            status=DraftStatus(status),
+            withdrawn_reason=withdrawn_reason,
+        )
+
+    def first_prospect(self, business: Business) -> Prospect:
+        """The Prospect a Business was first drafted for: the one its Thread is named by."""
+        (fields,) = self._db.execute(
+            "SELECT fields FROM prospects WHERE prospect_id = ? AND domain = ?"
+            " ORDER BY rowid LIMIT 1",
+            (business.thread, business.domain),
+        ).fetchone()
+        return Prospect(json.loads(fields))
 
     def draft_status(self, draft_id: int) -> tuple[DraftStatus, Business] | None:
         """A Draft's status and its Business. None when there is no such Draft."""
@@ -304,12 +416,15 @@ class Memory:
             ),
         )
 
-    def outbox(self) -> list[OutboxEntry]:
-        """Every Outbox entry, in the order approved."""
+    def outbox(self, using_fact: str | None = None) -> list[OutboxEntry]:
+        """Every Outbox entry, in the order approved; with ``using_fact``, only those whose
+        Draft used that Fact."""
         rows = self._db.execute(
             "SELECT o.draft_id, b.thread, b.name, o.recipient, o.subject, o.text, o.approved_at"
             " FROM outbox o JOIN drafts d ON d.id = o.draft_id JOIN businesses b USING (domain)"
-            " ORDER BY o.id"
+            " WHERE ?1 IS NULL OR ?1 IN (SELECT value FROM json_each(d.facts_used))"
+            " ORDER BY o.id",
+            (using_fact,),
         )
         return [
             OutboxEntry(

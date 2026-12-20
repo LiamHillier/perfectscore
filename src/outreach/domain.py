@@ -38,6 +38,50 @@ class Prospect:
         return domain.strip().lower()
 
 
+@dataclass(frozen=True)
+class Fact:
+    """One named entry in the Fact sheet in force, such as the booking time."""
+
+    name: str
+    detail: str
+    #: The date of the Fact change that set this detail; None when the Fact sheet file's stands.
+    changed_on: date | None = None
+    #: Its detail before that change, word for word.
+    was: str | None = None
+
+
+@dataclass(frozen=True)
+class FactChange:
+    """One row of a dated Fact changes file: a Fact's new detail from that date on."""
+
+    #: The date of the inbox it arrived in.
+    dated: date
+    fact: str
+    detail: str
+    #: The detail in force just before it, word for word.
+    was: str
+
+    @property
+    def id(self) -> str:
+        """Its identifier as an item: its date and the Fact. A file changes a Fact once."""
+        return f"{self.dated.isoformat()} {self.fact}"
+
+
+@dataclass(frozen=True)
+class FactSheet:
+    """The effective Fact sheet for a run date: the Fact sheet file with every Fact change
+    dated on or before it applied in order."""
+
+    #: In Fact sheet order.
+    facts: tuple[Fact, ...]
+    #: Every Fact change applied, in the order applied.
+    changes: tuple[FactChange, ...]
+
+    def details(self) -> dict[str, str]:
+        """Fact name -> detail, in Fact sheet order: what the Writer is shown."""
+        return {fact.name: fact.detail for fact in self.facts}
+
+
 class Outcome(StrEnum):
     """What a run decided for an item."""
 
@@ -46,6 +90,10 @@ class Outcome(StrEnum):
     DRAFT = "draft"
     SKIP = "skip"
     HAND_OFF = "hand off"
+    #: A Fact change was applied: the Fact's new detail is in force from this run on.
+    FACT_CHANGED = "fact changed"
+    #: A queued Draft no longer held, so it was withdrawn and can never be approved.
+    WITHDRAWN = "withdrawn"
 
 
 class RunStatus(StrEnum):
@@ -81,6 +129,10 @@ class ItemKind(StrEnum):
     """What a decision is about."""
 
     PROSPECT = "prospect"
+    #: A row of a Fact changes file, decided by the first run dated on or after it.
+    FACT_CHANGE = "fact change"
+    #: A queued Draft, when a run withdraws it. Its identifier is the Draft's number.
+    DRAFT = "draft"
 
 
 @dataclass(frozen=True)
@@ -137,6 +189,8 @@ class DraftStatus(StrEnum):
     APPROVED = "approved"
     #: A person rejected it. Its Business stays uncontacted and is not drafted for again.
     REJECTED = "rejected"
+    #: It no longer held, so a run withdrew it, with a reason. It can never be approved.
+    WITHDRAWN = "withdrawn"
 
 
 @dataclass(frozen=True)
@@ -156,6 +210,8 @@ class Draft:
     #: The names of the Facts the Writer used.
     facts_used: tuple[str, ...]
     status: DraftStatus
+    #: Why it was withdrawn. Only a withdrawn Draft has one.
+    withdrawn_reason: str | None = None
 
 
 class MessageKind(StrEnum):

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from outreach import DraftStatus, ModelError, Outcome, list_queue, run_day
+from outreach import DraftStatus, ItemKind, ModelError, Outcome, list_queue, run_day
 from outreach.model import Role
 from tests.conftest import FIRST_EMAIL
 from tests.fakes.model import FakeModel
@@ -138,7 +138,9 @@ def test_a_claimed_business_is_not_drafted_for_again(perfect_score: Path, model:
     )
     model.requests.clear()
 
-    (b16,) = run_day(perfect_score, LATER, model).decisions
+    decisions = run_day(perfect_score, LATER, model).decisions
+
+    (b16,) = [d for d in decisions if d.item_kind is ItemKind.PROSPECT]
 
     assert (b16.outcome, b16.rule, b16.reason) == (
         Outcome.SKIP,

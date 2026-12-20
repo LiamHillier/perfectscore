@@ -5,7 +5,7 @@ an approval, is always passed in. Nothing here builds a model either: the caller
 passes one in, the real one or a fake.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -16,7 +16,7 @@ from outreach.client import (
     append_to_outbox_file,
     load_client,
     read_do_not_contact,
-    read_fact_sheet,
+    read_fact_sheet_in_force,
     read_inbox,
     require_client_folder,
     write_alert,
@@ -27,6 +27,8 @@ from outreach.domain import (
     Decision,
     Draft,
     DraftStatus,
+    Fact,
+    FactChange,
     ItemKind,
     NotFoundError,
     OutboxEntry,
@@ -40,7 +42,7 @@ from outreach.domain import (
 from outreach.memory import Memory, open_memory
 from outreach.model import Model
 from outreach.roles import decide_prospect, write_first_email
-from outreach.rules import check_prospects, contact_refusal
+from outreach.rules import SystemRule, check_prospects, closure, contact_refusal
 
 
 @dataclass(frozen=True)
@@ -83,12 +85,22 @@ def run_day(client_folder: Path, run_date: date, model: Model) -> RunResult:
     Every item is processed once per run date. When every item for the date already has
     been, the run reports nothing new: nothing is decided, changed or logged.
 
+    The run works from the effective Fact sheet: the Fact sheet file with every Fact change
+    dated on or before the run date applied. Each Fact change not yet recorded is recorded
+    as a decision, naming the queued Drafts and the approved emails that used the old
+    detail. The Facts in force are kept with the run.
+
     Each new Prospect is checked against the Field rules and the Guarantees; the Decider
     judges each one that passes, and the Writer drafts a first email for each it says to.
+
+    Last, every Draft queued before the run that no longer holds is withdrawn with a reason:
+    its Business is on the do-not-contact list, or a row of this run's list says it no
+    longer holds (by a Field rule marked as withdrawing a queued Draft), or it used a Fact
+    this run changes. The last is redrafted from the current Facts.
     """
     require_client_folder(client_folder)
     try:
-        facts = read_fact_sheet(client_folder)
+        fact_sheet = read_fact_sheet_in_force(client_folder, run_date)
         client = load_client(client_folder)
         inbox = read_inbox(client, run_date)
     except ClientFolderError as error:
@@ -96,8 +108,17 @@ def run_day(client_folder: Path, run_date: date, model: Model) -> RunResult:
     with open_memory(client_folder) as memory:
         processed = memory.processed(run_date, ItemKind.PROSPECT)
         businesses = memory.businesses()
+        fact_changes = [
+            change
+            for change in fact_sheet.changes
+            if change.id not in memory.processed(change.dated, ItemKind.FACT_CHANGE)
+        ]
+        quoted = {change.fact: memory.outbox(using_fact=change.fact) for change in fact_changes}
+        # Fact name -> the change this run applies to it, when the detail really changed.
+        changed = {change.fact: change for change in fact_changes if change.detail != change.was}
+        queued = _queued(memory, changed, businesses)
     prospects = [prospect for prospect in inbox.prospects if prospect.id not in processed]
-    if not prospects:
+    if not prospects and not fact_changes:
         return RunResult(
             run_id=None,
             client_name=client.identity.name,
@@ -107,9 +128,17 @@ def run_day(client_folder: Path, run_date: date, model: Model) -> RunResult:
         )
     first_email_facts = {
         name: detail
-        for name, detail in facts.items()
+        for name, detail in fact_sheet.details().items()
         if name not in client.rules.first_email_leaves_out
     }
+    change_decisions = [
+        _fact_change_decision(
+            change,
+            [item.draft for item in queued if change in item.changes_used],
+            quoted[change.fact] if change.fact in changed else [],
+        )
+        for change in fact_changes
+    ]
     decisions = check_prospects(
         prospects, client.rules.field_rules, client.do_not_contact, businesses
     )
@@ -120,16 +149,48 @@ def run_day(client_folder: Path, run_date: date, model: Model) -> RunResult:
         decisions[index] = decide_prospect(model, prospect, client.rules.judgement_rules)
         if decisions[index].outcome is Outcome.DRAFT:
             first_emails.append(_first_email(model, client, first_email_facts, prospect))
+    withdrawals = []
+    for item in queued:
+        reason = contact_refusal(item.business, client.do_not_contact) or closure(
+            item.business, prospects, client.rules.field_rules, run_date
+        )
+        if reason is not None:
+            withdrawals.append(_Withdrawal(item.draft, item.business, reason, redraft=None))
+        elif item.changes_used:
+            assert item.prospect is not None
+            withdrawals.append(
+                _Withdrawal(
+                    item.draft,
+                    item.business,
+                    _changed_facts_reason(item.changes_used),
+                    redraft=_first_email(model, client, first_email_facts, item.prospect),
+                )
+            )
+    decisions = change_decisions + decisions + [_withdrawal_decision(w) for w in withdrawals]
     status = RunStatus.COMPLETED
     with open_memory(client_folder) as memory, memory.transaction():
         run_id = memory.add_run(run_date, status)
+        memory.add_facts_in_force(run_id, fact_sheet.facts)
         memory.add_prospects(run_date, prospects)
         memory.add_decisions(run_id, decisions)
         for email in first_emails:
             memory.add_first_email(
                 run_id, email.prospect, email.subject, email.text, email.facts_used
             )
+        for withdrawal in withdrawals:
+            memory.withdraw_draft(withdrawal.draft.id, withdrawal.reason)
+            if (redraft := withdrawal.redraft) is not None:
+                memory.add_draft(
+                    run_id,
+                    withdrawal.business.domain,
+                    withdrawal.draft.recipient,
+                    redraft.subject,
+                    redraft.text,
+                    redraft.facts_used,
+                )
         memory.mark_processed(run_date, ItemKind.PROSPECT, [p.id for p in prospects])
+        for change in fact_changes:
+            memory.mark_processed(change.dated, ItemKind.FACT_CHANGE, [change.id])
     return RunResult(
         run_id=run_id,
         client_name=client.identity.name,
@@ -149,6 +210,103 @@ def _first_email(
         subject=client.identity.first_email_subject,
         text=f"{written.body.rstrip()}\n\n{client.identity.unsubscribe_line}",
         facts_used=tuple(written.facts_used),
+    )
+
+
+@dataclass(frozen=True)
+class _Queued:
+    """A Draft queued before this run, written from the Facts in force then."""
+
+    draft: Draft
+    business: Business
+    #: The changes this run applies to Facts it used. It is redrafted when there are any.
+    changes_used: list[FactChange]
+    #: The Prospect its first email was written to, to redraft it for, when it must be.
+    prospect: Prospect | None
+
+
+@dataclass(frozen=True)
+class _Withdrawal:
+    """A queued Draft that no longer holds, why, and the Draft that replaces it, if any."""
+
+    draft: Draft
+    business: Business
+    reason: str
+    redraft: _FirstEmail | None
+
+
+def _queued(
+    memory: Memory, changed: Mapping[str, FactChange], businesses: Mapping[str, Business]
+) -> list[_Queued]:
+    """Every queued Draft, oldest first, with the changes this run applies to Facts it used."""
+    by_thread = {business.thread: business for business in businesses.values()}
+    queued = []
+    for draft in memory.queue():
+        business = by_thread[draft.thread]
+        used = [changed[name] for name in draft.facts_used if name in changed]
+        prospect = None
+        if used:
+            thread = memory.thread(business.thread)
+            if thread is not None and thread.messages:
+                # Only first emails are drafted so far: a Draft in a Thread that has an
+                # approved email is a reply, which the reply Writer must redraft.
+                raise NotImplementedError(f"redrafting the reply waiting in Thread {draft.thread}")
+            prospect = memory.first_prospect(business)
+        queued.append(_Queued(draft, business, used, prospect))
+    return queued
+
+
+def _changed_facts_reason(changes: Sequence[FactChange]) -> str:
+    used = "; ".join(
+        f"Used {change.fact}, which changed on {change.dated.isoformat()}" for change in changes
+    )
+    return f"{used}; redrafted from the current Facts"
+
+
+def _withdrawal_decision(withdrawal: _Withdrawal) -> Decision:
+    return Decision(
+        item_kind=ItemKind.DRAFT,
+        item_id=str(withdrawal.draft.id),
+        subject=withdrawal.draft.business,
+        outcome=Outcome.WITHDRAWN,
+        rule=SystemRule.WITHDRAWN,
+        reason=withdrawal.reason,
+    )
+
+
+def _fact_change_decision(
+    change: FactChange, withdrawn: Sequence[Draft], quoted: Sequence[OutboxEntry]
+) -> Decision:
+    """A Fact change's decision: its new detail, every queued Draft that used the old one
+    (each withdrawn), and every approved email that quoted the old one, or that none did.
+    A change to the detail already in force changes nothing, and says so."""
+    if change.detail == change.was:
+        reason = f'Unchanged: "{change.detail}" was already in force'
+    else:
+        drafts = ", ".join(f"Draft {draft.id} ({draft.thread})" for draft in withdrawn)
+        emails = ", ".join(
+            f"Draft {entry.draft_id} to {entry.business} ({entry.thread}), approved "
+            f"{entry.approved_at.isoformat()}"
+            for entry in quoted
+        )
+        reason = "; ".join(
+            [
+                f'Now "{change.detail}"',
+                f"queued Drafts that used it, withdrawn: {drafts}"
+                if drafts
+                else "no queued Draft used it",
+                f"approved emails that quoted it: {emails}"
+                if emails
+                else "no approved email quoted it",
+            ]
+        )
+    return Decision(
+        item_kind=ItemKind.FACT_CHANGE,
+        item_id=change.id,
+        subject=change.fact,
+        outcome=Outcome.FACT_CHANGED,
+        rule=SystemRule.FACT_CHANGE,
+        reason=reason,
     )
 
 
@@ -237,6 +395,18 @@ def _require_queued(memory: Memory, draft_id: int, action: str) -> Business:
     return business
 
 
+def read_draft(client_folder: Path, draft_id: int) -> Draft:
+    """A Draft, whatever its status; a withdrawn one with the reason it was withdrawn.
+
+    Raises NotFoundError when there is no such Draft.
+    """
+    with open_memory(require_client_folder(client_folder)) as memory:
+        found = memory.draft(draft_id)
+    if found is None:
+        raise NotFoundError(f"there is no Draft {draft_id}")
+    return found
+
+
 def read_thread(client_folder: Path, thread: str) -> Thread:
     """A Business's Thread, named as replies name it, with its messages in order.
 
@@ -271,6 +441,13 @@ def list_runs(client_folder: Path) -> list[Run]:
     """Every run of the Client, oldest first, with its status and any alert."""
     with open_memory(client_folder) as memory:
         return memory.runs()
+
+
+def list_facts_in_force(client_folder: Path, run_id: int) -> list[Fact]:
+    """The Facts a run worked from, in Fact sheet order, each changed one with the date of
+    its change and its detail before. A stopped run has none."""
+    with open_memory(client_folder) as memory:
+        return memory.facts_in_force(run_id)
 
 
 def list_prospects(client_folder: Path, run_date: date) -> list[Prospect]:

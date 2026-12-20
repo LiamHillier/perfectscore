@@ -5,7 +5,7 @@ from collections import Counter
 from collections.abc import Sequence
 
 from outreach.core import RunResult
-from outreach.domain import Draft, MessageKind, OutboxEntry, Outcome, Thread
+from outreach.domain import Decision, Draft, ItemKind, MessageKind, OutboxEntry, Outcome, Thread
 
 
 def render_run_report(result: RunResult) -> str:
@@ -17,20 +17,32 @@ def render_run_report(result: RunResult) -> str:
         )
     counts = Counter(decision.outcome for decision in result.decisions)
     tally = ", ".join(f"{outcome} {counts[outcome]}" for outcome in Outcome if counts[outcome])
+    kinds = Counter(decision.item_kind for decision in result.decisions)
+    read = f"Prospects read: {kinds[ItemKind.PROSPECT]}"
+    if kinds[ItemKind.FACT_CHANGE]:
+        read += f", Fact changes read: {kinds[ItemKind.FACT_CHANGE]}"
     lines = [
         f"{result.client_name}: run of {result.run_date.isoformat()} ({result.status})",
         "",
-        f"Prospects read: {len(result.decisions)}" + (f" ({tally})" if tally else ""),
+        read + (f" ({tally})" if tally else ""),
     ]
     if result.decisions:
         lines += [
             "",
             *_table(
-                ("Prospect", "Business", "Outcome", "Rule", "Reason"),
-                [(d.item_id, d.subject, d.outcome, d.rule, d.reason) for d in result.decisions],
+                ("Item", "Subject", "Outcome", "Rule", "Reason"),
+                [(_item(d), d.subject, d.outcome, d.rule, d.reason) for d in result.decisions],
             ),
         ]
     return "\n".join(lines) + "\n"
+
+
+def _item(decision: Decision) -> str:
+    """What a decision is about, as a person reads it: a Prospect or a Fact change by its
+    identifier, a Draft by its number."""
+    if decision.item_kind is ItemKind.DRAFT:
+        return f"Draft {decision.item_id}"
+    return decision.item_id
 
 
 def render_queue(drafts: Sequence[Draft]) -> str:
