@@ -312,6 +312,17 @@ class CheckResult:
 
 
 @dataclass(frozen=True)
+class Guidance:
+    """What a person typed on a Hand-off to tell the Writer what to say: their own answer, used
+    for one Draft only. It never becomes a Fact, and no later Draft is given it."""
+
+    #: The Hand-off it was given on.
+    handoff_id: int
+    #: The person's words, as they typed them.
+    text: str
+
+
+@dataclass(frozen=True)
 class Draft:
     """A proposed email in a Thread, awaiting a person's approval."""
 
@@ -343,6 +354,16 @@ class Draft:
     #: For a reply, every question it answers from the Fact sheet, each with the reply that
     #: asked it, in the order asked. A first email answers none.
     answers: tuple[Question, ...] = ()
+    #: Every Guidance the Writer wrote it from, in the order given, each with the Hand-off it was
+    #: given on: what in it came from a person and not the Fact sheet. Approving it resolves
+    #: each of those Hand-offs, with its Guidance as the note.
+    guidance: tuple[Guidance, ...] = ()
+    #: When it was written, for a Draft written outside a run (from Guidance); None for a Draft a
+    #: run wrote: the run's date says when.
+    written_at: datetime | None = None
+    #: For a Draft written outside a run, the calls, tokens and cost of writing and checking it,
+    #: by role. Empty for a Draft a run wrote: the run's figures hold them.
+    usage: tuple[RoleUsage, ...] = ()
 
 
 class MessageKind(StrEnum):
@@ -431,6 +452,15 @@ class RefusedError(Exception):
         self.reason = reason
 
 
+class RefusedWithAlertError(RefusedError):
+    """A person's request refused because a Client file is missing or invalid, such as the Fact
+    sheet. ``alert`` is the alert written for it, as a run that stops on the same file writes."""
+
+    def __init__(self, reason: str, alert: Alert) -> None:
+        super().__init__(reason)
+        self.alert = alert
+
+
 @dataclass(frozen=True)
 class OutboxEntry:
     """An approved Draft as the Outbox holds it. Nothing is sent from the Outbox."""
@@ -496,3 +526,12 @@ class HandOff:
     #: does not cover: with the reply that asked it, the words it was asked in, and the
     #: Hand-off topic it is on, if any. Its summary is the Hand-off's.
     question: Question | None = None
+    #: The Guidance a person last gave on it to draft from. None when none has been given.
+    guidance: str | None = None
+    #: The latest Draft written from its Guidance, whatever its status: queued while it waits
+    #: (the Hand-off stays open meanwhile), failed when it failed its checks. A Draft that
+    #: replaces it on its Thread and keeps its Guidance becomes the latest.
+    guidance_draft: Draft | None = None
+    #: Why the Draft written from the Guidance last given on it failed its checks; None when it
+    #: passed, or no Draft has been written from Guidance on it.
+    guidance_failure: str | None = None

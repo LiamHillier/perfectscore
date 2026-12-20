@@ -206,6 +206,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/clients/{client}/handoffs/{handoff_id}/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft From Guidance
+         * @description Answer an open Hand-off with Guidance at the time on the clock: the Writer drafts an email
+         *     from it, which goes through the same checks as any Draft. One that passes waits in the
+         *     Approval queue, replacing any Draft waiting on the Thread; one that fails is returned
+         *     failed, and the Hand-off stays open. A refusal is 409; a model with no usable answer is 502,
+         *     and no model settings 503, each changing nothing.
+         */
+        post: operations["draft_from_guidance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -320,6 +344,18 @@ export interface components {
              * @default []
              */
             answers: components["schemas"]["Question"][];
+            /**
+             * Guidance
+             * @default []
+             */
+            guidance: components["schemas"]["Guidance"][];
+            /** Written At */
+            written_at?: string | null;
+            /**
+             * Usage
+             * @default []
+             */
+            usage: components["schemas"]["RoleUsage"][];
         };
         /**
          * DraftEdit
@@ -350,10 +386,38 @@ export interface components {
             /** Was */
             was?: string | null;
         };
+        /**
+         * Guidance
+         * @description What a person typed on a Hand-off to tell the Writer what to say: their own answer, used
+         *     for one Draft only. It never becomes a Fact, and no later Draft is given it.
+         */
+        Guidance: {
+            /** Handoff Id */
+            handoff_id: number;
+            /** Text */
+            text: string;
+        };
+        /**
+         * GuidanceDraft
+         * @description What drafting from a Hand-off's Guidance did.
+         */
+        GuidanceDraft: {
+            draft: components["schemas"]["Draft"];
+            replaced?: components["schemas"]["Draft"] | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * HandOffGuidance
+         * @description What a person types on an open Hand-off to tell the Writer what to say: their own answer,
+         *     used for one Draft only. It never becomes a Fact.
+         */
+        HandOffGuidance: {
+            /** Guidance */
+            guidance: string;
         };
         /**
          * Identity
@@ -491,6 +555,31 @@ export interface components {
             facts: string[];
             /** Topic */
             topic?: string | null;
+        };
+        /**
+         * Role
+         * @description Who is asking. Each role has its own model ID, set in the environment.
+         * @enum {string}
+         */
+        Role: "decider" | "writer" | "reviewer";
+        /**
+         * RoleUsage
+         * @description What one role's calls in a run cost, with the model that answered them.
+         *
+         *     A call that failed counts as a call; it reports the tokens it used, if any.
+         */
+        RoleUsage: {
+            role: components["schemas"]["Role"];
+            /** Model */
+            model: string;
+            /** Calls */
+            calls: number;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Cost Usd */
+            cost_usd: number;
         };
         /**
          * RuleFailure
@@ -1081,6 +1170,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    draft_from_guidance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                handoff_id: number;
+                client: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HandOffGuidance"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuidanceDraft"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };

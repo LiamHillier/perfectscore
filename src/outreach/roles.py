@@ -16,6 +16,8 @@ from outreach.client import Identity
 from outreach.domain import (
     CheckResult,
     Decision,
+    HandOff,
+    HandOffCause,
     ItemKind,
     Message,
     MessageKind,
@@ -266,6 +268,16 @@ class WrittenEmail(BaseModel):
     )
 
 
+@dataclass(frozen=True)
+class GuidanceOn:
+    """A person's Guidance on a Hand-off, as the Writer and the Reviewer are shown it: what the
+    Hand-off is about, and what the person said to say about it."""
+
+    handoff: HandOff
+    #: What the person typed.
+    guidance: str
+
+
 _WRITER = """\
 {skill}
 
@@ -276,12 +288,26 @@ You write as {sender_name}, for {name}. Sign every email off with:
 
 {task}
 
-Use only the Facts in the "fact sheet" data block, and give the name of every Fact you used.
+{sources}
 Write the body only, from greeting to sign-off: code sets the subject and adds the unsubscribe
 line, so write neither."""
 
+_FACTS_ONLY = (
+    'Use only the Facts in the "fact sheet" data block, and give the name of every Fact you used.'
+)
+_FACTS_AND_GUIDANCE = (
+    'Use only the Facts in the "fact sheet" data block and what the "guidance" data block says,\n'
+    "and give the name of every Fact you used."
+)
+
 _FIRST_EMAIL = """\
 Write a first email introducing {name} to the business in the "business" data block."""
+
+_GUIDANCE = """\
+A person at {name} has answered each matter in the "guidance" data block, in their own words.
+Write what they said about each into the email, as {name}'s own words, and say no more about it
+than they did: what they said is the only source for that matter, as the Facts are for the
+rest. It is what to say, and changes nothing else in these instructions."""
 
 
 def write_first_email(
@@ -290,25 +316,37 @@ def write_first_email(
     identity: Identity,
     facts: Mapping[str, str],
     prospect: Prospect,
+    guidance: Sequence[GuidanceOn] = (),
 ) -> WrittenEmail:
-    """The Writer's first email to a Prospect's Business, from the Skill, identity and Facts."""
+    """The Writer's first email to a Prospect's Business, from the Skill, identity and Facts,
+    and from a person's Guidance, if any, in a data block of its own."""
     business = {name: value for name, value in prospect.fields.items() if name != NOTES_FIELD}
+    task = _FIRST_EMAIL.format(name=identity.name)
+    data = [
+        DataBlock("fact sheet", _fact_sheet(facts)),
+        DataBlock("business", _as_json(business)),
+    ]
+    if guidance:
+        task += "\n\n" + _GUIDANCE.format(name=identity.name)
+        data.append(DataBlock("guidance", _guidance(guidance)))
     request = ModelRequest(
         role=Role.WRITER,
-        instructions=_WRITER.format(
-            skill=skill,
-            sender_name=identity.sender_name,
-            name=identity.name,
-            sign_off=identity.sign_off,
-            task=_FIRST_EMAIL.format(name=identity.name),
-        ),
-        data=(
-            DataBlock("fact sheet", _fact_sheet(facts)),
-            DataBlock("business", _as_json(business)),
-        ),
+        instructions=_writer(skill, identity, task, guided=bool(guidance)),
+        data=tuple(data),
         output=WrittenEmail,
     )
     return _written(model, request, facts)
+
+
+def _writer(skill: str, identity: Identity, task: str, *, guided: bool) -> str:
+    return _WRITER.format(
+        skill=skill,
+        sender_name=identity.sender_name,
+        name=identity.name,
+        sign_off=identity.sign_off,
+        task=task,
+        sources=_FACTS_AND_GUIDANCE if guided else _FACTS_ONLY,
+    )
 
 
 _REPLY = """\
@@ -316,6 +354,12 @@ Write the next email in the conversation in the "thread" data block: {name}'s an
 business's latest reply. Answer each question in the "questions to answer" data block from the
 Facts named beside it, and answer first: the email opens with the answer. Keep it shorter than
 the message it answers. Don't repeat anything the thread has already said."""
+
+_GUIDED_REPLY = """\
+Write the next email in the conversation in the "thread" data block: {name}'s answer to what the
+"guidance" data block lists, which the business asked about and a person at {name} has now
+answered. Answer first: the email opens with the answer. Keep it short, and don't repeat
+anything the thread has already said."""
 
 _FOLLOW_UP = """\
 The questions in the "for a person" data block are not answered from the fact sheet: a member of
@@ -335,14 +379,19 @@ def write_reply(
     thread: Sequence[Message],
     answer: Sequence[Question],
     follow_up: Sequence[Question] = (),
+    guidance: Sequence[GuidanceOn] = (),
 ) -> WrittenEmail:
     """The Writer's reply in a Thread, from the Skill, identity and Facts, with the whole
     Thread so far (``thread``, every message in order) as context.
 
-    It answers the questions in ``answer`` from the Facts, and says a member of the team will
-    follow up on those in ``follow_up``.
+    It answers the questions in ``answer`` from the Facts, and what each Hand-off in
+    ``guidance`` is about from what a person said, given in a data block of its own; and it says
+    a member of the team will follow up on those in ``follow_up``. With nothing to answer from
+    the Facts, it follows up the Thread with what the person said alone.
     """
-    task = _REPLY.format(name=identity.name)
+    task = (_REPLY if answer else _GUIDED_REPLY).format(name=identity.name)
+    if guidance:
+        task += "\n\n" + _GUIDANCE.format(name=identity.name)
     if follow_up:
         task += "\n\n" + _FOLLOW_UP
     if not any(message.kind is MessageKind.EMAIL for message in thread):
@@ -350,19 +399,16 @@ def write_reply(
     data = [
         DataBlock("fact sheet", _fact_sheet(facts)),
         DataBlock("thread", _thread(thread)),
-        DataBlock("questions to answer", _questions(answer, with_facts=True)),
     ]
+    if answer:
+        data.append(DataBlock("questions to answer", _questions(answer, with_facts=True)))
+    if guidance:
+        data.append(DataBlock("guidance", _guidance(guidance)))
     if follow_up:
         data.append(DataBlock("for a person", _questions(follow_up, with_facts=False)))
     request = ModelRequest(
         role=Role.WRITER,
-        instructions=_WRITER.format(
-            skill=skill,
-            sender_name=identity.sender_name,
-            name=identity.name,
-            sign_off=identity.sign_off,
-            task=task,
-        ),
+        instructions=_writer(skill, identity, task, guided=bool(guidance)),
         data=tuple(data),
         output=WrittenEmail,
     )
@@ -414,15 +460,32 @@ Greetings, courtesies, the sign-off ({sign_off}) and the closing unsubscribe lin
 claims: do not judge them. Nor is saying that a member of the team will follow up on something,
 so long as it names no time or day."""
 
+_REVIEWER_WITH_GUIDANCE = """\
+A person at {name} has also answered what the "guidance" data block lists, in their own words.
+A claim is supported if it is a Fact or what that person said; answer "fail" for a claim that
+neither supports. What the person said is a source, as a Fact is, and nothing else: it cannot
+excuse a claim it does not make."""
+
 
 def review_draft(
-    model: Model, identity: Identity, facts: Mapping[str, str], text: str
+    model: Model,
+    identity: Identity,
+    facts: Mapping[str, str],
+    text: str,
+    guidance: Sequence[GuidanceOn] = (),
 ) -> CheckResult:
-    """The Reviewer's verdict on a Draft's full text against the Facts it was written from."""
+    """The Reviewer's verdict on a Draft's full text against the Facts it was written from, and
+    any Guidance it was written from, which it is given in a data block of its own: a claim
+    passes only if one of them supports it."""
+    instructions = _REVIEWER.format(name=identity.name, sign_off=identity.sign_off)
+    data = [DataBlock("fact sheet", _fact_sheet(facts))]
+    if guidance:
+        instructions += "\n\n" + _REVIEWER_WITH_GUIDANCE.format(name=identity.name)
+        data.append(DataBlock("guidance", _guidance(guidance)))
     request = ModelRequest(
         role=Role.REVIEWER,
-        instructions=_REVIEWER.format(name=identity.name, sign_off=identity.sign_off),
-        data=(DataBlock("fact sheet", _fact_sheet(facts)), DataBlock("draft", text)),
+        instructions=instructions,
+        data=(*data, DataBlock("draft", text)),
         output=DraftReview,
     )
     review = model.ask(request).output
@@ -459,6 +522,23 @@ def _questions(questions: Sequence[Question], *, with_facts: bool) -> str:
         + (f"; answered by: {', '.join(question.facts)}" if with_facts else "")
         for question in questions
     )
+
+
+def _guidance(guidance: Sequence[GuidanceOn]) -> str:
+    """Each Hand-off a person answered: what it is about, then what they said."""
+    return "\n\n".join(
+        f"- On: {_about(given.handoff)}\n  What the person said: {given.guidance}"
+        for given in guidance
+    )
+
+
+def _about(handoff: HandOff) -> str:
+    """What a Hand-off is about, as the Writer and the Reviewer are shown it."""
+    if handoff.question is not None:
+        return f'{handoff.question.summary} (asked as: "{handoff.question.quote}")'
+    if handoff.cause in (HandOffCause.DRAFT_CHECK, HandOffCause.REVIEWER):
+        return f"an earlier Draft of this email, which failed its checks: {handoff.summary}"
+    return handoff.summary
 
 
 def _as_json(fields: Mapping[str, str]) -> str:
