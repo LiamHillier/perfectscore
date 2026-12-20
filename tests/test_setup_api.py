@@ -1,4 +1,5 @@
-"""The setup screen's API, through FastAPI's test client: read-only, read fresh, no secrets."""
+"""The setup screen's API, through FastAPI's test client: read fresh, written only through the
+data files' saves, and no secrets."""
 
 from collections.abc import Iterator
 from datetime import date
@@ -103,28 +104,27 @@ def test_another_client_is_served_its_own_setup(tmp_path: Path) -> None:
     assert "Perfect Score" not in str(setup)
 
 
-# --- Read-only, and no secrets ---------------------------------------------------------------
+# --- Read fresh, changed only through the data files' saves, and no secrets -------------------
 
 
-def test_nothing_in_the_api_writes_a_rule_the_skill_the_fact_sheet_or_a_setting(
+def test_the_setup_is_only_read_and_only_its_data_files_are_written_on_the_api(
     api: TestClient,
 ) -> None:
     paths = api.get("/openapi.json").json()["paths"]
 
-    writes = {
+    setup_writes = {
         (path, method)
         for path, operations in paths.items()
         for method in operations
-        if method != "get"
+        if method != "get" and path.startswith("/api/clients/{client}/setup")
     }
 
-    assert all(
-        path.startswith("/api/clients/{client}/drafts/")
-        or path.startswith("/api/clients/{client}/handoffs/{handoff_id}/")
-        or path.startswith("/api/clients/{client}/simulation/")
-        for path, _ in writes
-    )
     assert set(paths["/api/clients/{client}/setup"]) == {"get"}
+    assert setup_writes == {
+        ("/api/clients/{client}/setup/do-not-contact-list", "post"),
+        ("/api/clients/{client}/setup/fact-sheet", "post"),
+        ("/api/clients/{client}/setup/inbox/{run_date}", "post"),
+    }
 
 
 def test_reading_the_setup_changes_none_of_the_clients_files(

@@ -405,6 +405,255 @@
         }
       }
     },
+    "/api/clients/{client}/setup/files": {
+      "get": {
+        "summary": "Get Data Files",
+        "description": "The Client's Fact sheet, do-not-contact list and inbox dates, each file word for word with\nits count of rows, whether each date has been run, and the date a new one starts at.",
+        "operationId": "get_data_files",
+        "parameters": [
+          {
+            "name": "client",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Client"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataFiles"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/clients/{client}/setup/fact-sheet": {
+      "post": {
+        "summary": "Save The Fact Sheet",
+        "description": "Replace the Client's Fact sheet file. A file a run would stop on is 422, with the path and\ncause the run would give, and a save while a run is going is 409; each changes nothing.",
+        "operationId": "save_the_fact_sheet",
+        "parameters": [
+          {
+            "name": "client",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Client"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileText"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/clients/{client}/setup/do-not-contact-list": {
+      "post": {
+        "summary": "Save The Do Not Contact List",
+        "description": "Replace the Client's do-not-contact list. A file a run would stop on is 422, with the path\nand cause the run would give, and a save while a run is going is 409; each changes nothing.",
+        "operationId": "save_the_do_not_contact_list",
+        "parameters": [
+          {
+            "name": "client",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Client"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileText"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/clients/{client}/setup/inbox/{run_date}": {
+      "post": {
+        "summary": "Save An Inbox Date",
+        "description": "Change an inbox date's files, adding the date if it is new; a date left with none is\nremoved. A file a run would stop on is 422, with the path and cause the run would give; a\ndate a run has decided from, a new date with no file, and a save while a run is going are\n409. Each changes nothing.",
+        "operationId": "save_an_inbox_date",
+        "parameters": [
+          {
+            "name": "run_date",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Run Date"
+            }
+          },
+          {
+            "name": "client",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Client"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InboxDateFiles"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/clients/{client}/drafts/approve-all": {
       "post": {
         "summary": "Approve All Drafts",
@@ -1219,6 +1468,84 @@
         "title": "ClientName",
         "description": "The Client's name as it must appear, and the short line shown under it, if any."
       },
+      "DataFile": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rows"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "rows"
+        ],
+        "title": "DataFile",
+        "description": "One of the Client's data files as it stands."
+      },
+      "DataFiles": {
+        "properties": {
+          "fact_sheet": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DataFile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "do_not_contact_list": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DataFile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inbox_days": {
+            "items": {
+              "$ref": "#/components/schemas/InboxDay"
+            },
+            "type": "array",
+            "title": "Inbox Days"
+          },
+          "new_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fact_sheet",
+          "do_not_contact_list",
+          "inbox_days",
+          "new_date"
+        ],
+        "title": "DataFiles",
+        "description": "The Client's data files, as Setup edits them."
+      },
       "Decision": {
         "properties": {
           "item_kind": {
@@ -1470,6 +1797,20 @@
         ],
         "title": "Fact",
         "description": "One named entry in the Fact sheet in force: its name and the detail it gives."
+      },
+      "FileText": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "FileText",
+        "description": "A data file's new text, word for word: a header row, then its rows."
       },
       "Guidance": {
         "properties": {
@@ -1738,6 +2079,74 @@
         ],
         "title": "Identity",
         "description": "How the Client appears in every email, from its identity file."
+      },
+      "InboxDateFiles": {
+        "properties": {
+          "files": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/InboxFile"
+            },
+            "type": "object",
+            "title": "Files"
+          }
+        },
+        "type": "object",
+        "required": [
+          "files"
+        ],
+        "title": "InboxDateFiles",
+        "description": "The files of an inbox date to change: text replaces a file whole, null removes it. A file\nnot named is kept."
+      },
+      "InboxDay": {
+        "properties": {
+          "run_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Run Date"
+          },
+          "already_run": {
+            "type": "boolean",
+            "title": "Already Run"
+          },
+          "files": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DataFile"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/InboxFile"
+            },
+            "type": "object",
+            "title": "Files"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_date",
+          "already_run",
+          "files"
+        ],
+        "title": "InboxDay",
+        "description": "One inbox date and the files it has."
+      },
+      "InboxFile": {
+        "type": "string",
+        "enum": [
+          "business list",
+          "fact changes",
+          "replies"
+        ],
+        "title": "InboxFile",
+        "description": "One of an inbox date's files, named as Setup names it."
       },
       "ItemKind": {
         "type": "string",

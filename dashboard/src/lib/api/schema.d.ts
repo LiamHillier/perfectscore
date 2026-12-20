@@ -168,6 +168,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/clients/{client}/setup/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Data Files
+         * @description The Client's Fact sheet, do-not-contact list and inbox dates, each file word for word with
+         *     its count of rows, whether each date has been run, and the date a new one starts at.
+         */
+        get: operations["get_data_files"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clients/{client}/setup/fact-sheet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save The Fact Sheet
+         * @description Replace the Client's Fact sheet file. A file a run would stop on is 422, with the path and
+         *     cause the run would give, and a save while a run is going is 409; each changes nothing.
+         */
+        post: operations["save_the_fact_sheet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clients/{client}/setup/do-not-contact-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save The Do Not Contact List
+         * @description Replace the Client's do-not-contact list. A file a run would stop on is 422, with the path
+         *     and cause the run would give, and a save while a run is going is 409; each changes nothing.
+         */
+        post: operations["save_the_do_not_contact_list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clients/{client}/setup/inbox/{run_date}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save An Inbox Date
+         * @description Change an inbox date's files, adding the date if it is new; a date left with none is
+         *     removed. A file a run would stop on is 422, with the path and cause the run would give; a
+         *     date a run has decided from, a new date with no file, and a save while a run is going are
+         *     409. Each changes nothing.
+         */
+        post: operations["save_an_inbox_date"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/clients/{client}/drafts/approve-all": {
         parameters: {
             query?: never;
@@ -460,6 +546,28 @@ export interface components {
             tagline: string | null;
         };
         /**
+         * DataFile
+         * @description One of the Client's data files as it stands.
+         */
+        DataFile: {
+            /** Text */
+            text: string;
+            /** Rows */
+            rows: number | null;
+        };
+        /**
+         * DataFiles
+         * @description The Client's data files, as Setup edits them.
+         */
+        DataFiles: {
+            fact_sheet: components["schemas"]["DataFile"] | null;
+            do_not_contact_list: components["schemas"]["DataFile"] | null;
+            /** Inbox Days */
+            inbox_days: components["schemas"]["InboxDay"][];
+            /** New Date */
+            new_date: string | null;
+        };
+        /**
          * Decision
          * @description What a run decided about one item, the rule that decided it, and why in one line.
          *
@@ -560,6 +668,14 @@ export interface components {
             was?: string | null;
         };
         /**
+         * FileText
+         * @description A data file's new text, word for word: a header row, then its rows.
+         */
+        FileText: {
+            /** Text */
+            text: string;
+        };
+        /**
          * Guidance
          * @description What a person typed on a Hand-off to tell the Writer what to say: their own answer, used
          *     for one Draft only. It never becomes a Fact, and no later Draft is given it.
@@ -653,6 +769,40 @@ export interface components {
             first_email_subject: components["schemas"]["_Text"];
             tagline?: components["schemas"]["_Text"] | null;
         };
+        /**
+         * InboxDateFiles
+         * @description The files of an inbox date to change: text replaces a file whole, null removes it. A file
+         *     not named is kept.
+         */
+        InboxDateFiles: {
+            /** Files */
+            files: {
+                [key: string]: string | null;
+            };
+        };
+        /**
+         * InboxDay
+         * @description One inbox date and the files it has.
+         */
+        InboxDay: {
+            /**
+             * Run Date
+             * Format: date
+             */
+            run_date: string;
+            /** Already Run */
+            already_run: boolean;
+            /** Files */
+            files: {
+                [key: string]: components["schemas"]["DataFile"];
+            };
+        };
+        /**
+         * InboxFile
+         * @description One of an inbox date's files, named as Setup names it.
+         * @enum {string}
+         */
+        InboxFile: "business list" | "fact changes" | "replies";
         /**
          * ItemKind
          * @description What a decision is about.
@@ -1415,6 +1565,200 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_data_files: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                client: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataFiles"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_the_fact_sheet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                client: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileText"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_the_do_not_contact_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                client: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileText"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_an_inbox_date: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_date: string;
+                client: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InboxDateFiles"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

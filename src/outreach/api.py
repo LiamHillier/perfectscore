@@ -6,7 +6,9 @@ anything. Approval, editing and drafting from a Hand-off read the clock and pass
 core; drafting, and a run the simulation starts, ask the real model, set up from the environment
 file, read each time they ask. Running the last date again without the Fact sheet asks no model,
 so it needs no model settings. A run's date is always the Client's next inbox date, never the
-clock. No endpoint changes a rule or a setting.
+clock. No endpoint changes a rule or a setting; the Client's data files (the Fact sheet, the
+do-not-contact list and the inbox dates' files) are changed only through the core, which checks
+each change as a run would read it.
 
 Everything outside ``/api`` is the dashboard's built files (``dashboard/dist``), with any other
 path answered by its ``index.html``, so a deep link opens the right screen.
@@ -14,7 +16,7 @@ path answered by its ``index.html``, so a deep link opens the right screen.
 
 import json
 from collections.abc import Awaitable, Callable
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -30,10 +32,12 @@ from outreach import (
     AnthropicModel,
     ApproveAllResult,
     ClientFolderError,
+    DataFiles,
     Draft,
     GuidanceDraft,
     HandOff,
     HandOffOpener,
+    InboxFile,
     Model,
     ModelError,
     NotFoundError,
@@ -58,6 +62,7 @@ from outreach import (
     list_runs,
     list_threads,
     now,
+    read_data_files,
     read_identity,
     read_settings,
     read_setup,
@@ -67,6 +72,9 @@ from outreach import (
     resolve_handoff,
     run_again_without_fact_sheet,
     run_next_date,
+    save_do_not_contact_list,
+    save_fact_sheet,
+    save_inbox_date,
     start_over,
     usage_outside_runs,
 )
@@ -160,6 +168,19 @@ class HandOffNote(BaseModel):
     """What a person writes to close a Hand-off without an email: what they did about it."""
 
     note: str
+
+
+class FileText(BaseModel):
+    """A data file's new text, word for word: a header row, then its rows."""
+
+    text: str
+
+
+class InboxDateFiles(BaseModel):
+    """The files of an inbox date to change: text replaces a file whole, null removes it. A file
+    not named is kept."""
+
+    files: dict[InboxFile, str | None]
 
 
 def create_app(
@@ -265,6 +286,36 @@ def get_setup(folder: ClientFolder) -> Setup:
     """What the pipeline works from, read fresh from the Client's folder. Read-only: nothing
     here changes a rule, the Skill, the Fact sheet or a setting, and no secret is returned."""
     return read_setup(folder)
+
+
+@_api.get("/clients/{client}/setup/files", responses=_NOT_FOUND)
+def get_data_files(folder: ClientFolder) -> DataFiles:
+    """The Client's Fact sheet, do-not-contact list and inbox dates, each file word for word with
+    its count of rows, whether each date has been run, and the date a new one starts at."""
+    return read_data_files(folder)
+
+
+@_api.post("/clients/{client}/setup/fact-sheet", status_code=204, responses=_REFUSED)
+def save_the_fact_sheet(folder: ClientFolder, saved: FileText) -> None:
+    """Replace the Client's Fact sheet file. A file a run would stop on is 422, with the path and
+    cause the run would give, and a save while a run is going is 409; each changes nothing."""
+    save_fact_sheet(folder, saved.text)
+
+
+@_api.post("/clients/{client}/setup/do-not-contact-list", status_code=204, responses=_REFUSED)
+def save_the_do_not_contact_list(folder: ClientFolder, saved: FileText) -> None:
+    """Replace the Client's do-not-contact list. A file a run would stop on is 422, with the path
+    and cause the run would give, and a save while a run is going is 409; each changes nothing."""
+    save_do_not_contact_list(folder, saved.text)
+
+
+@_api.post("/clients/{client}/setup/inbox/{run_date}", status_code=204, responses=_REFUSED)
+def save_an_inbox_date(folder: ClientFolder, run_date: date, saved: InboxDateFiles) -> None:
+    """Change an inbox date's files, adding the date if it is new; a date left with none is
+    removed. A file a run would stop on is 422, with the path and cause the run would give; a
+    date a run has decided from, a new date with no file, and a save while a run is going are
+    409. Each changes nothing."""
+    save_inbox_date(folder, run_date, saved.files)
 
 
 @_api.post("/clients/{client}/drafts/approve-all", responses=_NOT_FOUND)
