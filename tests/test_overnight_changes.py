@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from outreach import (
+    Decision,
     Draft,
     DraftStatus,
     Fact,
@@ -85,7 +86,10 @@ def test_day_2s_change_is_a_decision_saying_no_queued_draft_used_it_and_no_appro
     assert change.reason == (
         f'Now "{FIVE_DAYS}"; no queued Draft used it; no approved email quoted it'
     )
-    assert [d.item_id for d in day_2.decisions[1:]] == ["B-15", "B-16"]
+    assert [d.item_id for d in day_2.decisions[1:] if d.item_kind is not ItemKind.REPLY] == [
+        "B-15",
+        "B-16",
+    ]
     assert day_2.run_id is not None
     assert list_decisions(perfect_score, day_2.run_id) == list(day_2.decisions)
 
@@ -111,6 +115,14 @@ def quoting(days: int) -> dict[str, object]:
 
 def queued(client_folder: Path, thread: str) -> Draft:
     return next(draft for draft in list_queue(client_folder) if draft.thread == thread)
+
+
+def withdrawal_of(decisions: tuple[Decision, ...], draft: Draft) -> Decision:
+    """The run's decision withdrawing the Draft."""
+    [decision] = [
+        d for d in decisions if d.item_kind is ItemKind.DRAFT and d.item_id == str(draft.id)
+    ]
+    return decision
 
 
 def test_a_draft_quoting_the_booking_time_left_unapproved_overnight_is_withdrawn_and_redrafted(
@@ -142,7 +154,7 @@ def test_a_draft_quoting_the_booking_time_left_unapproved_overnight_is_withdrawn
     assert withdrawn.withdrawn_reason == (
         "Used Booking time, which changed on 2026-12-22; redrafted from the current Facts"
     )
-    change, *_, withdrawal = day_2.decisions
+    change, withdrawal = day_2.decisions[0], withdrawal_of(day_2.decisions, old)
     assert change.reason == (
         f'Now "{FIVE_DAYS}"; queued Drafts that used it, withdrawn: '
         f"Draft {old.id} (B-01); no approved email quoted it"
@@ -241,7 +253,7 @@ def test_a_redraft_that_fails_its_checks_goes_to_a_person_and_the_old_draft_stay
         DraftStatus.FAILED,
         True,
     )
-    assert day_2.decisions[-1].reason == withdrawn.withdrawn_reason
+    assert withdrawal_of(day_2.decisions, old).reason == withdrawn.withdrawn_reason
 
 
 def test_the_redraft_is_reviewed_against_the_current_facts(

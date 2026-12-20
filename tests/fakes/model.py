@@ -40,15 +40,16 @@ class FakeModel:
     An answer scripted with ``matching`` is given only to a request whose data blocks contain
     that text, so a test scripts per item (by a Prospect's email address, say). The answer
     scripted last wins when several match, so a test can change its mind. With nothing
-    matching, the role's default answer is given if it has one; otherwise the request fails
-    the test. An answer that does not validate as the role's output raises ModelError, as the
-    real model's invalid output does; ``fail`` scripts a model error outright.
+    matching, the role's default answer for the output asked for is given if it has one, then
+    its default for any output; otherwise the request fails the test. An answer that does not
+    validate as the role's output raises ModelError, as the real model's invalid output does;
+    ``fail`` scripts a model error outright.
     """
 
     def __init__(self) -> None:
         self.requests: list[ModelRequest[BaseModel]] = []
         self._scripts: dict[Role, list[_Script]] = {role: [] for role in Role}
-        self._defaults: dict[Role, Answer] = {}
+        self._defaults: dict[tuple[Role, type[BaseModel] | None], Answer] = {}
 
     def script(self, role: Role, answer: Answer, *, matching: str | None = None) -> None:
         self._scripts[role].append(_Script(answer, matching))
@@ -57,9 +58,15 @@ class FakeModel:
         """Raise ModelError with ``message`` for requests to ``role``, as an API error does."""
         self._scripts[role].append(_Script(_Failure(message), matching))
 
-    def by_default(self, role: Role, answer: Answer) -> None:
-        """Answer every request for ``role`` that no script matches with ``answer``."""
-        self._defaults[role] = answer
+    def by_default(
+        self, role: Role, answer: Answer, *, output: type[BaseModel] | None = None
+    ) -> None:
+        """Answer every request for ``role`` that no script matches with ``answer``.
+
+        With ``output``, only a request asking for that output type, as when one role
+        decides about more than one kind of item.
+        """
+        self._defaults[role, output] = answer
 
     def requests_for(self, role: Role) -> list[ModelRequest[BaseModel]]:
         return [request for request in self.requests if request.role is role]
@@ -70,8 +77,9 @@ class FakeModel:
         for script in reversed(self._scripts[request.role]):
             if script.matching is None or script.matching in data:
                 return _reply(request, script.answer)
-        if (default := self._defaults.get(request.role)) is not None:
-            return _reply(request, default)
+        for output in (request.output, None):
+            if (default := self._defaults.get((request.role, output))) is not None:
+                return _reply(request, default)
         raise AssertionError(f"nothing scripted for the {request.role} on:\n{request.user}")
 
 

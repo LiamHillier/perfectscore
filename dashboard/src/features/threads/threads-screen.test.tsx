@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 
 import type { Schemas } from '@/lib/api/client'
+import { time } from '@/lib/format'
 import { json, renderApp, stubApi } from '@/test/harness'
 
 const CLIENT = '/api/clients/perfect-score'
@@ -168,4 +169,48 @@ test('Edit opens the body in a text box, shows a refused edit, and saves one tha
   expect(within(thread).getByText('I am writing from Perfect Score.')).toBeInTheDocument()
   const body = await requests.findLast((request) => request.url.endsWith('/edit'))!.clone().json()
   expect(body).toEqual({ body: ownWords })
+})
+
+test('A reply the Business sent shows when it was received, not as an approved email', async () => {
+  const b04Reply: Schemas['Message'] = {
+    kind: 'reply',
+    at: '2026-12-22T08:10:00+10:00',
+    subject: null,
+    text: "We'd rather not hear from you again, thanks.",
+    draft_id: null,
+  }
+  const b04Business: Schemas['Business'] = { ...threads[1]!.business, state: 'suppressed' }
+  const b04EmailMessage: Schemas['Message'] = {
+    kind: 'email',
+    at: b04Email.approved_at,
+    subject: b04Email.subject,
+    text: b04Email.text,
+    draft_id: 4,
+  }
+  stubApi({
+    'GET /api/served-client': json(200, { client: 'perfect-score' }),
+    [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
+    [`GET ${CLIENT}/threads`]: json(200, [
+      { ...threads[1]!, business: b04Business, message_count: 2, last_message: b04Reply },
+    ]),
+    [`GET ${CLIENT}/outbox`]: json(200, [b04Email]),
+    [`GET ${CLIENT}/threads/B-04`]: json(200, {
+      business: b04Business,
+      messages: [b04EmailMessage, b04Reply],
+      drafts: [
+        { draft: { ...b01Draft, id: 4, thread: 'B-04', status: 'approved' }, run_date: '2026-12-21', reason: 'Eligible' },
+      ],
+      prospects: [],
+    } satisfies Schemas['Thread']),
+  })
+
+  renderApp('/threads?filter=all&thread=B-04')
+
+  const thread = await screen.findByRole('region', { name: 'Thread' })
+  const reply = (await within(thread).findByText(/rather not hear from you/)).closest('article')!
+  expect(reply).toHaveTextContent('Surf City Property Management · reply received')
+  expect(reply).toHaveTextContent(`Received 22 Dec, ${time(b04Reply.at)}`)
+  expect(reply).not.toHaveTextContent('Outbox')
+  expect(within(thread).getAllByText(/in the Outbox/)).toHaveLength(1)
+  expect(within(thread).getByText('Nothing is waiting for you on this Thread.')).toBeInTheDocument()
 })

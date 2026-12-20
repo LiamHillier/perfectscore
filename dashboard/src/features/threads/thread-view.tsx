@@ -83,6 +83,7 @@ export function ThreadView({
                 <EmailCard
                   key={item.key}
                   clientName={clientName}
+                  businessName={thread.business.name}
                   message={item.message}
                   first={item.first}
                   folded={item.folded}
@@ -103,7 +104,8 @@ export function ThreadView({
         })}
         {shown === undefined && (
           <p className="m-0 text-13 text-fg-muted">
-            {latestEmail ? 'No reply yet. ' : ''}Nothing is waiting for you on this Thread.
+            {thread.messages.at(-1)?.kind === 'email' ? 'No reply yet. ' : ''}Nothing is waiting
+            for you on this Thread.
           </p>
         )}
       </section>
@@ -116,29 +118,38 @@ export function ThreadView({
   )
 }
 
+/** An email the Client approved, or a reply the Business sent, which has no subject. */
 function EmailCard({
   clientName,
+  businessName,
   message,
   first,
   folded: foldedAtFirst,
 }: {
   clientName: string
+  businessName: string
   message: Message
   first: boolean
   folded: boolean
 }) {
   const [folded, setFolded] = useState(foldedAtFirst)
+  const received = message.kind === 'reply'
+  const when = `${shortDate(message.at)}, ${time(message.at)}`
   return (
     <article className="rounded-md border border-line bg-white px-5 py-[18px]">
       <div className="flex flex-wrap justify-between gap-2 text-12 font-medium">
         <span className="text-ink">
-          {clientName} · {first ? 'first email' : 'reply'}
+          {received
+            ? `${businessName} · reply received`
+            : `${clientName} · ${first ? 'first email' : 'reply'}`}
         </span>
         <span className="text-fg-muted">
-          Approved {shortDate(message.at)}, {time(message.at)} · in the Outbox
+          {received ? `Received ${when}` : `Approved ${when} · in the Outbox`}
         </span>
       </div>
-      <div className="mt-2 text-14 font-medium">{message.subject}</div>
+      {message.subject !== null && (
+        <div className="mt-2 text-14 font-medium">{message.subject}</div>
+      )}
       {folded ? (
         <>
           <p className="mt-0.5 mb-0 text-14 text-fg-secondary">{preview(message.text)}</p>

@@ -21,8 +21,9 @@ from outreach.domain import (
 
 
 def render_run_report(result: RunResult) -> str:
-    """Every decision of a run, one line each with its outcome, rule and reason, then the
-    run's figures: what it read, its counts by outcome, and what each role cost."""
+    """Every decision of a run, one line each with its outcome, rule and reason (the replies
+    first, as the run reads them first, then the Prospects), then the run's figures: what it
+    read, its counts by outcome, and what each role cost."""
     if result.nothing_new:
         return (
             f"{result.client_name}: run of {result.run_date.isoformat()}: nothing new\n"
@@ -149,19 +150,19 @@ def render_thread(thread: Thread) -> str:
     drafts = {written.draft.id: written.draft for written in thread.drafts}
     for message in thread.messages:
         draft = drafts.get(message.draft_id) if message.draft_id is not None else None
-        lines += [
-            "",
-            "-" * 72,
-            f"{message.at.isoformat()}  {_MESSAGE_KINDS[message.kind]}",
-            f"Subject: {message.subject}",
-            *([] if draft is None else _edited(draft)),
-            "",
-            message.text,
-        ]
+        lines += ["", "-" * 72, f"{message.at.isoformat()}  {_MESSAGE_KINDS[message.kind]}"]
+        if message.subject is not None:
+            lines.append(f"Subject: {message.subject}")
+        if draft is not None:
+            lines += _edited(draft)
+        lines += ["", message.text]
     return "\n".join(lines) + "\n"
 
 
-_MESSAGE_KINDS = {MessageKind.EMAIL: "Email approved and written to the Outbox"}
+_MESSAGE_KINDS = {
+    MessageKind.EMAIL: "Email approved and written to the Outbox",
+    MessageKind.REPLY: "Reply received",
+}
 
 
 def render_handoffs(handoffs: Sequence[HandOff]) -> str:

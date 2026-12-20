@@ -11,6 +11,7 @@ import pytest
 from outreach import (
     Draft,
     DraftStatus,
+    ItemKind,
     NotFoundError,
     RefusedError,
     approve,
@@ -304,7 +305,10 @@ def test_an_edited_draft_replaced_by_a_redraft_says_the_edits_were_not_carried_o
         "Used Booking time, which changed on 2026-12-22; redrafted from the current Facts; "
         "the edits a person made to it were not carried over"
     )
-    assert day_2.decisions[-1].reason == withdrawn.withdrawn_reason
+    [withdrawal] = [
+        d for d in day_2.decisions if (d.item_kind, d.item_id) == (ItemKind.DRAFT, str(old.id))
+    ]
+    assert withdrawal.reason == withdrawn.withdrawn_reason
     new = queued(perfect_score, "B-01")
     assert "within 5 business days" in new.text
     assert (new.writer_text, new.edited_at) == (None, None)
