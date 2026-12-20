@@ -267,13 +267,15 @@ export interface components {
             status: components["schemas"]["DraftStatus"];
             /** Checks */
             checks: components["schemas"]["CheckResult"][];
+            /** Withdrawn Reason */
+            withdrawn_reason?: string | null;
         };
         /**
          * DraftStatus
          * @description Only a queued Draft can be approved or rejected.
          * @enum {string}
          */
-        DraftStatus: "queued" | "approved" | "rejected" | "failed";
+        DraftStatus: "queued" | "approved" | "rejected" | "failed" | "withdrawn";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -284,7 +286,7 @@ export interface components {
          * @description What a decision is about.
          * @enum {string}
          */
-        ItemKind: "prospect" | "reply";
+        ItemKind: "prospect" | "reply" | "fact change" | "draft";
         /**
          * Message
          * @description One message in a Thread.
@@ -337,7 +339,7 @@ export interface components {
          * @description What a run decided for an item.
          * @enum {string}
          */
-        Outcome: "eligible" | "draft" | "skip" | "hand off" | "deferred";
+        Outcome: "eligible" | "draft" | "skip" | "hand off" | "deferred" | "fact changed" | "withdrawn";
         /**
          * Problem
          * @description Why a request was refused or found nothing, in one line.

@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 
 from outreach.core import RunResult
 from outreach.domain import (
+    Decision,
     Draft,
     HandOff,
     ItemKind,
@@ -32,14 +33,22 @@ def render_run_report(result: RunResult) -> str:
         lines += [
             "",
             *_table(
-                ("Prospect", "Business", "Outcome", "Rule", "Reason"),
-                [(d.item_id, d.subject, d.outcome, d.rule, d.reason) for d in result.decisions],
+                ("Item", "Subject", "Outcome", "Rule", "Reason"),
+                [(_item(d), d.subject, d.outcome, d.rule, d.reason) for d in result.decisions],
             ),
         ]
     read = Counter(decision.item_kind for decision in result.decisions)
     outcomes = Counter(decision.outcome for decision in result.decisions)
     lines += ["", *_figures(read[ItemKind.PROSPECT], read[ItemKind.REPLY], outcomes, result.usage)]
     return "\n".join(lines) + "\n"
+
+
+def _item(decision: Decision) -> str:
+    """What a decision is about, as a person reads it: a Prospect or a Fact change by its
+    identifier, a Draft by its number."""
+    if decision.item_kind is ItemKind.DRAFT:
+        return f"Draft {decision.item_id}"
+    return decision.item_id
 
 
 def render_runs(runs: Sequence[Run]) -> str:

@@ -625,6 +625,17 @@
             },
             "type": "array",
             "title": "Checks"
+          },
+          "withdrawn_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withdrawn Reason"
           }
         },
         "type": "object",
@@ -648,7 +659,8 @@
           "queued",
           "approved",
           "rejected",
-          "failed"
+          "failed",
+          "withdrawn"
         ],
         "title": "DraftStatus",
         "description": "Only a queued Draft can be approved or rejected."
@@ -670,7 +682,9 @@
         "type": "string",
         "enum": [
           "prospect",
-          "reply"
+          "reply",
+          "fact change",
+          "draft"
         ],
         "title": "ItemKind",
         "description": "What a decision is about."
@@ -775,7 +789,9 @@
           "draft",
           "skip",
           "hand off",
-          "deferred"
+          "deferred",
+          "fact changed",
+          "withdrawn"
         ],
         "title": "Outcome",
         "description": "What a run decided for an item."

@@ -16,6 +16,7 @@ from tests.conftest import FIRST_EMAIL
 from tests.fakes.model import FakeModel
 
 DAY_1 = date(2026, 12, 21)
+LATER = date(2026, 12, 28)
 #: The time on the API's clock when a person approves.
 APPROVED_AT = datetime(2026, 12, 21, 16, 30, tzinfo=timezone(timedelta(hours=10)))
 CLIENT = "/api/clients/perfect-score"
@@ -221,6 +222,31 @@ def test_approving_a_draft_that_is_no_longer_waiting_is_refused_with_its_reason(
         "detail": f"Draft {b01.id} is rejected; only a queued Draft can be approved"
     }
     assert outbox_file(perfect_score) == []
+
+
+def test_approving_a_draft_withdrawn_since_it_was_queued_is_refused_and_it_leaves_the_list(
+    api: TestClient, day_1: list[Draft], perfect_score: Path, model: FakeModel
+) -> None:
+    b03 = draft_for(day_1, "B-03")
+    later_list = perfect_score / "inbox" / LATER.isoformat() / "prospects.csv"
+    later_list.parent.mkdir(parents=True)
+    later_list.write_text(
+        "biz_id,business,type,suburb,postcode,contact_role,email,email_source,status,notes\n"
+        "B-17,Coastal Home Loans,mortgage broker,Robina,4226,office,"
+        "info@coastalhomeloans.example,website,ceased trading,\n",
+        encoding="utf-8",
+    )
+    run_day(perfect_score, LATER, model)
+
+    response = api.post(f"{CLIENT}/drafts/{b03.id}/approve")
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": f"Draft {b03.id} is withdrawn; only a queued Draft can be approved"
+    }
+    assert outbox_file(perfect_score) == []
+    threads = api.get(f"{CLIENT}/threads").json()
+    assert "B-03" not in [row["business"]["thread"] for row in threads]
 
 
 def test_approving_a_draft_for_a_business_suppressed_since_it_was_queued_is_refused(
