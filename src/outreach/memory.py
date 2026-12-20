@@ -194,6 +194,14 @@ CREATE TABLE IF NOT EXISTS draft_edits (
     edited_at TEXT NOT NULL     -- ISO 8601, with the offset it was given
 );
 
+-- Every contact with a Business logged from outside the pipeline, such as by another agent
+-- through the MCP server. Logging one makes its Business Contacted; nothing is in the Outbox.
+CREATE TABLE IF NOT EXISTS contacts (
+    domain TEXT PRIMARY KEY REFERENCES businesses (domain),
+    summary TEXT NOT NULL,      -- one line: what the contact was
+    contacted_at TEXT NOT NULL  -- ISO 8601, with the offset it was given
+);
+
 -- Every approved Draft, in the order approved (id). Only approval writes here.
 CREATE TABLE IF NOT EXISTS outbox (
     id INTEGER PRIMARY KEY,
@@ -261,6 +269,9 @@ class Memory:
         )
         assert cursor.lastrowid is not None
         return cursor.lastrowid
+
+    def has_run(self, run_id: int) -> bool:
+        return self._db.execute("SELECT 1 FROM runs WHERE id = ?", (run_id,)).fetchone() is not None
 
     def add_usage(self, run_id: int, usage: Sequence[RoleUsage]) -> None:
         self._db.executemany(
@@ -570,6 +581,21 @@ class Memory:
         self._db.execute(
             "UPDATE drafts SET status = ? WHERE id = ?", (DraftStatus.REJECTED, draft_id)
         )
+
+    def add_contact(self, domain: str, name: str, summary: str, contacted_at: datetime) -> Business:
+        """Record a contact with a Business made outside the pipeline: the Business is added as
+        Contacted, its Thread named by its domain. The caller checks that it may be, inside a
+        transaction."""
+        business = Business(domain, name, domain, BusinessState.CONTACTED)
+        self._db.execute(
+            "INSERT INTO businesses (domain, name, thread, state) VALUES (?, ?, ?, ?)",
+            (business.domain, business.name, business.thread, business.state),
+        )
+        self._db.execute(
+            "INSERT INTO contacts (domain, summary, contacted_at) VALUES (?, ?, ?)",
+            (domain, summary, contacted_at.isoformat()),
+        )
+        return business
 
     def add_reply(self, domain: str, reply: Reply) -> None:
         """Append a reply to its Business's Thread."""

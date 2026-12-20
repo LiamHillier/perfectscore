@@ -26,7 +26,7 @@ _Avoid_: Conversation, chain
 A Business that has a Draft in the approval queue. A Claimed Business is never drafted for a second time.
 
 **Contacted**:
-A Business whose approved Draft has been written to the Outbox. A Business is Contacted at most once outside its own Thread.
+A Business whose approved Draft has been written to the Outbox, or whose contact made outside the pipeline was logged (by another agent, through the MCP server). A Business is Contacted at most once outside its own Thread.
 _Avoid_: Sent, emailed
 
 **Stop**:

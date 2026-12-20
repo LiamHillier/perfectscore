@@ -941,7 +941,8 @@
           "prospect",
           "reply",
           "fact change",
-          "draft"
+          "draft",
+          "thread"
         ],
         "title": "ItemKind",
         "description": "What a decision is about."

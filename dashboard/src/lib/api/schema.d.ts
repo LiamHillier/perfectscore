@@ -372,7 +372,7 @@ export interface components {
          * @description What a decision is about.
          * @enum {string}
          */
-        ItemKind: "prospect" | "reply" | "fact change" | "draft";
+        ItemKind: "prospect" | "reply" | "fact change" | "draft" | "thread";
         /**
          * Message
          * @description One message in a Thread.
