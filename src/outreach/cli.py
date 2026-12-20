@@ -58,12 +58,12 @@ from outreach import (
     render_handoffs,
     render_outbox,
     render_queue,
-    render_run_report,
     render_runs,
     render_thread,
     resolve_handoff,
     run_day,
     usage_outside_runs,
+    write_run_report,
 )
 from outreach.api import ENV_FILE, create_app
 from outreach.mcp_server import handoff_opener
@@ -153,14 +153,18 @@ def main(
             f"error: the model gave no usable answer, so nothing was changed: {error}\n"
         )
         return ExitCode.ERROR
+    report = write_run_report(folder, result)
     if result.alert is not None:
         sys.stderr.write(
             f"error: run of {result.run_date.isoformat()} stopped: "
             f"{result.alert.path}: {result.alert.cause}\n"
             f"alert written to {result.alert.file}\n"
+            f"Report saved to {report.file}\n"
         )
     else:
-        sys.stdout.write(render_run_report(result))
+        sys.stdout.write(report.text)
+        if report.file is not None:
+            sys.stdout.write(f"\nReport saved to {report.file}\n")
     return _exit_code(result.status)
 
 

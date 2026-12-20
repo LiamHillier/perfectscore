@@ -1,11 +1,14 @@
 """What the command line prints: the run report, the run log, the Approval queue, approvals,
-the Outbox, a Thread and the Hand-offs."""
+the Outbox, a Thread and the Hand-offs. A run's report is saved as a file as well."""
 
 import math
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
 
-from outreach.core import GuidanceDraft, RunResult
+from outreach.client import write_report
+from outreach.core import GuidanceDraft, RunResult, list_handoffs, list_queue
 from outreach.domain import (
     Decision,
     Draft,
@@ -21,16 +24,51 @@ from outreach.domain import (
 )
 
 
-def render_run_report(result: RunResult) -> str:
+@dataclass(frozen=True)
+class RunReport:
+    """A run's report, as printed, and the file it is saved in."""
+
+    text: str
+    #: None when the date had nothing new: no run was logged, so nothing is saved.
+    file: Path | None
+
+
+def write_run_report(client_folder: Path, result: RunResult) -> RunReport:
+    """The report of a run, with the Approval queue and the open Hand-offs as the run left
+    them, saved in the Client's reports folder, one file per run."""
+    if result.run_id is None:
+        return RunReport(render_run_report(result), None)
+    if result.alert is not None:
+        text = render_run_report(result)
+    else:
+        text = render_run_report(result, list_queue(client_folder), list_handoffs(client_folder))
+    return RunReport(text, write_report(client_folder, result.run_id, result.run_date, text))
+
+
+def render_run_report(
+    result: RunResult, queue: Sequence[Draft] = (), handoffs: Sequence[HandOff] = ()
+) -> str:
     """Every decision of a run, one line each with its outcome, rule and reason (the replies
-    first, as the run reads them first, then the Prospects), then the run's figures: what it
-    read, its counts by outcome, and what each role cost."""
+    first, as the run reads them first, then the Prospects); then ``queue`` and ``handoffs``,
+    the Approval queue and the open Hand-offs as the run left them; then the run's figures:
+    what it read, its counts by outcome, and what each role cost.
+
+    A stopped run's report is its alert: it read and changed nothing else."""
     if result.nothing_new:
         return (
             f"{result.client_name}: run of {result.run_date.isoformat()}: nothing new\n"
             "Every item for this date has already been processed. Nothing was changed.\n"
         )
     lines = [f"{result.client_name}: run of {result.run_date.isoformat()} ({result.status})"]
+    if result.alert is not None:
+        lines += [
+            "",
+            f"Stopped before drafting anything: {result.alert.path}: {result.alert.cause}",
+            f"Alert written to {result.alert.file}",
+            "No model was asked and nothing else was read or changed: memory, the Approval "
+            "queue, the Hand-offs and the Outbox are as the run before it left them.",
+        ]
+        return "\n".join(lines) + "\n"
     if result.decisions:
         lines += [
             "",
@@ -39,6 +77,7 @@ def render_run_report(result: RunResult) -> str:
                 [(_item(d), d.subject, d.outcome, d.rule, d.reason) for d in result.decisions],
             ),
         ]
+    lines += ["", render_queue(queue).rstrip("\n"), "", render_handoffs(handoffs).rstrip("\n")]
     read = Counter(decision.item_kind for decision in result.decisions)
     outcomes = Counter(decision.outcome for decision in result.decisions)
     lines += ["", *_figures(read[ItemKind.PROSPECT], read[ItemKind.REPLY], outcomes, result.usage)]

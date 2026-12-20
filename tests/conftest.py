@@ -43,7 +43,7 @@ NOT_A_STOP: dict[str, object] = {
 }
 
 #: What a run writes into a Client folder: never copied, so each test starts clean.
-RUNTIME_FILES = shutil.ignore_patterns("memory.sqlite3*", "alerts", "outbox.jsonl")
+RUNTIME_FILES = shutil.ignore_patterns("memory.sqlite3*", "alerts", "reports", "outbox.jsonl")
 
 
 @pytest.fixture

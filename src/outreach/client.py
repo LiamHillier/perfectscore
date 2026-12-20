@@ -1,7 +1,7 @@
 """Client loading: reads a Client folder into a validated object. All file reading is here.
 
-It also writes the two files the core leaves in a Client folder: a stopped run's alert, and
-the Outbox file, which only approval appends to.
+It also writes the files left in a Client folder: a stopped run's alert, each run's report,
+and the Outbox file, which only approval appends to.
 """
 
 import csv
@@ -34,6 +34,7 @@ REPLIES_FILE = "replies.csv"
 REPLY_COLUMNS = ("thread", "received_at", "message")
 FACT_CHANGES_FILE = "fact-changes.csv"  # in an inbox folder: Facts changed from that date on
 ALERTS_DIR = "alerts"  # written by a stopped run, one file each
+REPORTS_DIR = "reports"  # one file per run: what it decided, and the queue it left
 OUTBOX_FILE = "outbox.jsonl"  # appended to by approval, and by nothing else
 
 #: Fields the column mapping must name: the pipeline itself needs them.
@@ -321,6 +322,15 @@ def _write_alert(
         encoding="utf-8",
     )
     return Alert(path=error.path, cause=error.cause, file=file)
+
+
+def write_report(folder: Path, run_id: int, run_date: date, text: str) -> Path:
+    """Write a run's report to the Client's reports folder, named by the run and its date."""
+    reports = folder / REPORTS_DIR
+    reports.mkdir(exist_ok=True)
+    file = reports / f"run-{run_id}-{run_date.isoformat()}.txt"
+    file.write_text(text, encoding="utf-8", newline="\n")
+    return file
 
 
 def append_to_outbox_file(folder: Path, entry: OutboxEntry) -> None:

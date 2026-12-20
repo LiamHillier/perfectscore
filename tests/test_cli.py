@@ -230,8 +230,11 @@ def test_the_run_report_ends_with_what_was_read_decided_and_spent(
 ) -> None:
     run(clients_dir, "perfect-score", "2026-12-21", model=model)
 
-    lines = capsys.readouterr().out.splitlines()
+    # The report, without the line after it that says where it is saved.
+    report, saved_to = capsys.readouterr().out.rsplit("\nReport saved to ", 1)
+    lines = report.splitlines()
 
+    assert saved_to.endswith("run-1-2026-12-21.txt\n")
     figures = lines[[n for n, line in enumerate(lines) if line.startswith("B-")][-1] + 1 :]
     assert "Read: 14 Prospects, 0 replies" in figures
     assert "Outcomes: draft 6, skip 8" in figures
