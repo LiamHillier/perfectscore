@@ -30,6 +30,9 @@ ELIGIBLE: dict[str, object] = {
     "instruction_like_fields": [],
 }
 
+#: What the fake Reviewer says unless a test scripts otherwise.
+PASSES: dict[str, object] = {"verdict": "pass", "reason": "Every claim is on the fact sheet"}
+
 #: What a run writes into a Client folder: never copied, so each test starts clean.
 RUNTIME_FILES = shutil.ignore_patterns("memory.sqlite3*", "alerts", "outbox.jsonl")
 
@@ -50,10 +53,11 @@ def perfect_score(clients_dir: Path) -> Path:
 
 @pytest.fixture
 def model() -> FakeModel:
-    """A fake model that decides and writes Day 1 as the answer key says.
+    """A fake model that decides, writes and reviews Day 1 as the answer key says.
 
     The Decider finds every Prospect it is asked about eligible, and flags B-04's notes as
-    instruction-like text; the Writer writes the same first email for each.
+    instruction-like text; the Writer writes the same first email for each; the Reviewer
+    passes every Draft.
     """
     fake = FakeModel()
     fake.by_default(Role.DECIDER, ELIGIBLE)
@@ -63,4 +67,5 @@ def model() -> FakeModel:
         matching="rentals@surfcitypm.example",
     )
     fake.by_default(Role.WRITER, FIRST_EMAIL)
+    fake.by_default(Role.REVIEWER, PASSES)
     return fake

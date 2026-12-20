@@ -3,7 +3,7 @@
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
 
@@ -147,8 +147,12 @@ class Decision:
 class BusinessState(StrEnum):
     """Where a Business stands. A Business never drafted for is new and has no record."""
 
-    #: Has a Draft in the Approval queue, so is never drafted for again.
+    #: Has a Draft in the Approval queue, or one that failed its checks and went to a person,
+    #: so is never drafted for again.
     CLAIMED = "claimed"
+    #: A Draft for it was approved and written to the Outbox. Contacted at most once
+    #: outside its own Thread.
+    CONTACTED = "contacted"
 
 
 @dataclass(frozen=True)
@@ -163,7 +167,25 @@ class Business:
 
 
 class DraftStatus(StrEnum):
+    """Only a queued Draft can be approved or rejected."""
+
     QUEUED = "queued"
+    #: A person approved it, so it is in the Outbox.
+    APPROVED = "approved"
+    #: A person rejected it. Its Business stays uncontacted and is not drafted for again.
+    REJECTED = "rejected"
+    #: Failed a code check or the Reviewer, so it went to a person as a Hand-off instead of
+    #: the Approval queue. It can never be approved.
+    FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    """One check a Draft was put through: its name, whether it passed, and why in one line."""
+
+    name: str
+    passed: bool
+    reason: str
 
 
 @dataclass(frozen=True)
@@ -183,3 +205,105 @@ class Draft:
     #: The names of the Facts the Writer used.
     facts_used: tuple[str, ...]
     status: DraftStatus
+    #: Every check the Draft was put through, passes included: the code checks in order, then
+    #: the Reviewer's verdict. The Reviewer is not asked about a Draft a code check failed.
+    checks: tuple[CheckResult, ...]
+
+
+class MessageKind(StrEnum):
+    """What a message in a Thread is."""
+
+    #: An approved Draft, written to the Outbox. Nothing is sent.
+    EMAIL = "email"
+
+
+@dataclass(frozen=True)
+class Message:
+    """One message in a Thread."""
+
+    kind: MessageKind
+    #: When it happened: for an email, the time a person approved it.
+    at: datetime
+    subject: str
+    text: str
+    #: The approved Draft an email was.
+    draft_id: int | None = None
+
+
+@dataclass(frozen=True)
+class Thread:
+    """The whole email conversation with one Business, its messages in order."""
+
+    business: Business
+    messages: tuple[Message, ...]
+
+
+class NotFoundError(LookupError):
+    """A person named something memory does not hold, such as a Draft or a Thread."""
+
+
+class RefusedError(Exception):
+    """A person's action was refused, because a Guarantee, a Draft's state or a Hand-off's
+    state forbids it.
+
+    ``reason`` is the one line that says why. Nothing was changed.
+    """
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+@dataclass(frozen=True)
+class OutboxEntry:
+    """An approved Draft as the Outbox holds it. Nothing is sent from the Outbox."""
+
+    draft_id: int
+    thread: str
+    business: str
+    recipient: str
+    subject: str
+    text: str
+    #: The real time a person approved it, as the caller passed it in.
+    approved_at: datetime
+
+
+class HandOffCause(StrEnum):
+    """What sent an item to a person."""
+
+    #: Its Draft failed a code check.
+    DRAFT_CHECK = "draft check"
+    #: Its Draft failed the Reviewer.
+    REVIEWER = "reviewer"
+    #: The Decider was unsure about it.
+    DECIDER_UNSURE = "decider unsure"
+
+
+class HandOffStatus(StrEnum):
+    OPEN = "open"
+    #: Closed by a person, with a note.
+    RESOLVED = "resolved"
+
+
+@dataclass(frozen=True)
+class HandOff:
+    """An item passed to a person, with a one-line summary of why."""
+
+    id: int
+    #: The Thread it belongs to: named by the Prospect its Business was first drafted for, or
+    #: for a Prospect not yet drafted for, by that Prospect.
+    thread: str
+    #: The Business's name, as its Prospect gave it.
+    business: str
+    cause: HandOffCause
+    #: One line: why it came to a person.
+    summary: str
+    status: HandOffStatus
+    #: The run that opened it, and the item that caused it, as that run's decision names it.
+    run_id: int | None
+    item_kind: ItemKind
+    item_id: str
+    #: The failed Draft it carries, for a Hand-off caused by a failed check.
+    draft: Draft | None = None
+    #: What the person who resolved it wrote.
+    note: str | None = None

@@ -10,6 +10,7 @@ from outreach import (
     Outcome,
     RunStatus,
     list_decisions,
+    list_handoffs,
     list_prospects,
     list_queue,
     run_day,
@@ -60,6 +61,21 @@ def test_a_decider_error_defers_that_prospect_before_anything_is_written(
     assert not any(B02 in request.user for request in model.requests_for(Role.WRITER))
 
 
+def test_a_reviewer_error_defers_that_prospect_and_hands_nothing_off(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    body = "Hello Northside,\n\nPerfect Score here.\n\nThe Perfect Score team"
+    model.script(Role.WRITER, {**FIRST_EMAIL, "body": body}, matching=B02)
+    model.fail(Role.REVIEWER, "the Reviewer could not be reached", matching="Hello Northside")
+
+    result = run_day(perfect_score, DAY_1, model)
+
+    b02 = by_prospect(result.decisions)["B-02"]
+    assert (b02.outcome, b02.reason) == (Outcome.DEFERRED, "the Reviewer could not be reached")
+    assert "B-02" not in [draft.thread for draft in list_queue(perfect_score)]
+    assert list_handoffs(perfect_score) == []
+
+
 def test_an_answer_that_fails_validation_defers_that_prospect(
     perfect_score: Path, model: FakeModel
 ) -> None:
@@ -77,6 +93,7 @@ def test_running_the_date_again_takes_up_only_the_deferred_prospect(
 ) -> None:
     model.fail(Role.WRITER, "the Writer could not be reached: overloaded", matching=B02)
     first = run_day(perfect_score, DAY_1, model)
+    assert first.run_id is not None
     model.script(Role.WRITER, FIRST_EMAIL, matching=B02)
     model.requests.clear()
 
@@ -84,7 +101,10 @@ def test_running_the_date_again_takes_up_only_the_deferred_prospect(
 
     assert [(d.item_id, d.outcome) for d in again.decisions] == [("B-02", Outcome.DRAFT)]
     assert again.status is RunStatus.COMPLETED
-    assert [r for r in model.requests if B02 not in r.user] == []
+    assert [r.role for r in model.requests] == [Role.DECIDER, Role.WRITER, Role.REVIEWER]
+    assert all(
+        B02 in r.user for r in model.requests_for(Role.DECIDER) + model.requests_for(Role.WRITER)
+    )
     assert sorted(draft.thread for draft in list_queue(perfect_score)) == [
         "B-01",
         "B-02",

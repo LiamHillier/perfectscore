@@ -7,25 +7,34 @@ adds is created with ``IF NOT EXISTS``.
 import json
 import sqlite3
 from collections import Counter, defaultdict
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import closing, contextmanager
-from datetime import date
+from dataclasses import asdict
+from datetime import date, datetime
 from pathlib import Path
 
 from outreach.domain import (
     Alert,
     Business,
     BusinessState,
+    CheckResult,
     Decision,
     Draft,
     DraftStatus,
+    HandOff,
+    HandOffCause,
+    HandOffStatus,
     ItemKind,
+    Message,
+    MessageKind,
+    OutboxEntry,
     Outcome,
     Prospect,
     RoleUsage,
     RuleFailure,
     Run,
     RunStatus,
+    Thread,
 )
 from outreach.model import Role
 
@@ -73,16 +82,6 @@ CREATE TABLE IF NOT EXISTS run_usage (
     PRIMARY KEY (run_id, role, model)
 );
 
--- Every item a run has finished with, keyed by its run date and identifier. A deferred item is
--- not here, so the next run of its date takes it up again.
-CREATE TABLE IF NOT EXISTS processed (
-    run_date TEXT NOT NULL,
-    item_kind TEXT NOT NULL,
-    item_id TEXT NOT NULL,
-    run_id INTEGER NOT NULL REFERENCES runs (id),
-    PRIMARY KEY (run_date, item_kind, item_id)
-);
-
 -- Why a stopped run stopped: the Client file at fault, the cause, and the alert file written.
 CREATE TABLE IF NOT EXISTS alerts (
     run_id INTEGER PRIMARY KEY REFERENCES runs (id),
@@ -108,9 +107,66 @@ CREATE TABLE IF NOT EXISTS drafts (
     subject TEXT NOT NULL,
     text TEXT NOT NULL,
     facts_used TEXT NOT NULL,   -- JSON list of Fact names
-    status TEXT NOT NULL        -- a DraftStatus
+    status TEXT NOT NULL,       -- a DraftStatus
+    checks TEXT NOT NULL        -- JSON list of {"name", "passed", "reason"}, in the order run
+);
+
+-- Every Hand-off, in the order opened (id).
+CREATE TABLE IF NOT EXISTS handoffs (
+    id INTEGER PRIMARY KEY,
+    run_id INTEGER REFERENCES runs (id),  -- NULL for a Hand-off opened outside a run
+    item_kind TEXT NOT NULL,    -- the item that caused it, as its decision names it
+    item_id TEXT NOT NULL,
+    thread TEXT NOT NULL,
+    business TEXT NOT NULL,
+    cause TEXT NOT NULL,        -- a HandOffCause
+    summary TEXT NOT NULL,      -- one line
+    draft_id INTEGER REFERENCES drafts (id),  -- the failed Draft it carries, if any
+    status TEXT NOT NULL,       -- a HandOffStatus
+    note TEXT                   -- written by the person who resolved it
+);
+
+-- The key of every item a run has finished with. An item is processed once per run date.
+-- A deferred item is not here, so the next run of its date takes it up again.
+CREATE TABLE IF NOT EXISTS processed (
+    run_date TEXT NOT NULL,
+    item_kind TEXT NOT NULL,    -- an ItemKind
+    item_id TEXT NOT NULL,
+    PRIMARY KEY (run_date, item_kind, item_id)
+);
+
+-- Every message in every Thread, in the order it happened (id).
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY,
+    domain TEXT NOT NULL REFERENCES businesses (domain),  -- the Business: its Thread
+    kind TEXT NOT NULL,         -- a MessageKind
+    at TEXT NOT NULL,           -- ISO 8601: for an email, the time of approval
+    subject TEXT NOT NULL,
+    text TEXT NOT NULL,
+    draft_id INTEGER REFERENCES drafts (id)  -- the approved Draft an email was
+);
+
+-- Every approved Draft, in the order approved (id). Only approval writes here.
+CREATE TABLE IF NOT EXISTS outbox (
+    id INTEGER PRIMARY KEY,
+    draft_id INTEGER NOT NULL UNIQUE REFERENCES drafts (id),
+    recipient TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    text TEXT NOT NULL,
+    approved_at TEXT NOT NULL   -- ISO 8601, with the offset it was given
 );
 """
+
+
+_SELECT_DRAFTS = (
+    "SELECT d.id, b.thread, b.name, d.recipient, d.subject, d.text, d.facts_used, d.status,"
+    " d.checks FROM drafts d JOIN businesses b USING (domain)"
+)
+
+_SELECT_HANDOFFS = (
+    "SELECT id, run_id, item_kind, item_id, thread, business, cause, summary, draft_id, status,"
+    " note FROM handoffs"
+)
 
 
 @contextmanager
@@ -199,21 +255,17 @@ class Memory:
             ],
         )
 
-    def mark_processed(self, run_id: int, run_date: date, decisions: Sequence[Decision]) -> None:
-        """Mark each decided item processed, so no later run of its date takes it up again."""
+    def mark_processed(self, run_date: date, kind: ItemKind, item_ids: Iterable[str]) -> None:
         self._db.executemany(
-            "INSERT INTO processed (run_date, item_kind, item_id, run_id) VALUES (?, ?, ?, ?)",
-            [
-                (run_date.isoformat(), decision.item_kind, decision.item_id, run_id)
-                for decision in decisions
-            ],
+            "INSERT INTO processed (run_date, item_kind, item_id) VALUES (?, ?, ?)",
+            [(run_date.isoformat(), kind, item_id) for item_id in item_ids],
         )
 
-    def processed(self, run_date: date, item_kind: ItemKind) -> set[str]:
-        """The identifiers of the items of a kind that a run of the date has finished with."""
+    def processed(self, run_date: date, kind: ItemKind) -> set[str]:
+        """The identifiers of the items of a kind a run of the date has finished with."""
         rows = self._db.execute(
             "SELECT item_id FROM processed WHERE run_date = ? AND item_kind = ?",
-            (run_date.isoformat(), item_kind),
+            (run_date.isoformat(), kind),
         )
         return {item_id for (item_id,) in rows}
 
@@ -224,15 +276,18 @@ class Memory:
         subject: str,
         text: str,
         facts_used: Sequence[str],
+        checks: Sequence[CheckResult],
+        status: DraftStatus,
     ) -> int:
-        """Queue a first email to a Prospect's Business, which makes the Business Claimed."""
+        """Add a first email to a Prospect's Business, queued or failed, with every check's
+        result. Either way the Business is Claimed."""
         self._db.execute(
             "INSERT INTO businesses (domain, name, thread, state) VALUES (?, ?, ?, ?)",
             (prospect.domain, prospect.business_name, prospect.id, BusinessState.CLAIMED),
         )
         cursor = self._db.execute(
-            "INSERT INTO drafts (run_id, domain, recipient, subject, text, facts_used, status)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO drafts (run_id, domain, recipient, subject, text, facts_used, status,"
+            " checks) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 run_id,
                 prospect.domain,
@@ -240,11 +295,136 @@ class Memory:
                 subject,
                 text,
                 json.dumps(list(facts_used)),
-                DraftStatus.QUEUED,
+                status,
+                json.dumps([asdict(check) for check in checks]),
             ),
         )
         assert cursor.lastrowid is not None
         return cursor.lastrowid
+
+    def add_handoff(
+        self,
+        run_id: int | None,
+        item_kind: ItemKind,
+        item_id: str,
+        thread: str,
+        business: str,
+        cause: HandOffCause,
+        summary: str,
+        draft_id: int | None = None,
+    ) -> int:
+        """Open a Hand-off."""
+        cursor = self._db.execute(
+            "INSERT INTO handoffs (run_id, item_kind, item_id, thread, business, cause, summary,"
+            " draft_id, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                run_id,
+                item_kind,
+                item_id,
+                thread,
+                business,
+                cause,
+                summary,
+                draft_id,
+                HandOffStatus.OPEN,
+            ),
+        )
+        assert cursor.lastrowid is not None
+        return cursor.lastrowid
+
+    def draft_status(self, draft_id: int) -> tuple[DraftStatus, Business] | None:
+        """A Draft's status and its Business. None when there is no such Draft."""
+        row = self._db.execute(
+            "SELECT d.status, b.domain, b.name, b.thread, b.state"
+            " FROM drafts d JOIN businesses b USING (domain) WHERE d.id = ?",
+            (draft_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        status, domain, name, thread, state = row
+        return DraftStatus(status), Business(domain, name, thread, BusinessState(state))
+
+    def approve(self, draft_id: int, approved_at: datetime) -> OutboxEntry:
+        """Mark a Draft approved, append it to its Thread, mark its Business Contacted and
+        record its Outbox entry. The caller checks that it may be, inside a transaction."""
+        domain, thread, business, recipient, subject, text = self._db.execute(
+            "SELECT b.domain, b.thread, b.name, d.recipient, d.subject, d.text"
+            " FROM drafts d JOIN businesses b USING (domain) WHERE d.id = ?",
+            (draft_id,),
+        ).fetchone()
+        at = approved_at.isoformat()
+        self._db.execute(
+            "UPDATE drafts SET status = ? WHERE id = ?", (DraftStatus.APPROVED, draft_id)
+        )
+        self._db.execute(
+            "INSERT INTO messages (domain, kind, at, subject, text, draft_id)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (domain, MessageKind.EMAIL, at, subject, text, draft_id),
+        )
+        self._db.execute(
+            "UPDATE businesses SET state = ? WHERE domain = ?",
+            (BusinessState.CONTACTED, domain),
+        )
+        self._db.execute(
+            "INSERT INTO outbox (draft_id, recipient, subject, text, approved_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (draft_id, recipient, subject, text, at),
+        )
+        return OutboxEntry(
+            draft_id=draft_id,
+            thread=thread,
+            business=business,
+            recipient=recipient,
+            subject=subject,
+            text=text,
+            approved_at=approved_at,
+        )
+
+    def reject(self, draft_id: int) -> None:
+        """Mark a Draft rejected. Its Business keeps its record, so it is never redrafted."""
+        self._db.execute(
+            "UPDATE drafts SET status = ? WHERE id = ?", (DraftStatus.REJECTED, draft_id)
+        )
+
+    def thread(self, thread: str) -> Thread | None:
+        """A Thread, by its name, with its messages in order. None when there is no such Thread."""
+        row = self._db.execute(
+            "SELECT domain, name, thread, state FROM businesses WHERE thread = ?", (thread,)
+        ).fetchone()
+        if row is None:
+            return None
+        domain, name, thread, state = row
+        messages = self._db.execute(
+            "SELECT kind, at, subject, text, draft_id FROM messages WHERE domain = ? ORDER BY id",
+            (domain,),
+        )
+        return Thread(
+            business=Business(domain, name, thread, BusinessState(state)),
+            messages=tuple(
+                Message(MessageKind(kind), datetime.fromisoformat(at), subject, text, draft_id)
+                for kind, at, subject, text, draft_id in messages
+            ),
+        )
+
+    def outbox(self) -> list[OutboxEntry]:
+        """Every Outbox entry, in the order approved."""
+        rows = self._db.execute(
+            "SELECT o.draft_id, b.thread, b.name, o.recipient, o.subject, o.text, o.approved_at"
+            " FROM outbox o JOIN drafts d ON d.id = o.draft_id JOIN businesses b USING (domain)"
+            " ORDER BY o.id"
+        )
+        return [
+            OutboxEntry(
+                draft_id=draft_id,
+                thread=thread,
+                business=name,
+                recipient=recipient,
+                subject=subject,
+                text=text,
+                approved_at=datetime.fromisoformat(approved_at),
+            )
+            for draft_id, thread, name, recipient, subject, text, approved_at in rows
+        ]
 
     def businesses(self) -> dict[str, Business]:
         """Every Business drafted for, by domain."""
@@ -256,12 +436,11 @@ class Memory:
 
     def queue(self) -> list[Draft]:
         """The queued Drafts, oldest first."""
-        rows = self._db.execute(
-            "SELECT d.id, b.thread, b.name, d.recipient, d.subject, d.text, d.facts_used,"
-            " d.status FROM drafts d JOIN businesses b USING (domain)"
-            " WHERE d.status = ? ORDER BY d.id",
-            (DraftStatus.QUEUED,),
-        )
+        return self._drafts("WHERE d.status = ? ORDER BY d.id", (DraftStatus.QUEUED,))
+
+    def _drafts(self, where: str, parameters: Sequence[object]) -> list[Draft]:
+        """The Drafts a ``where`` clause (fixed text in this module) picks."""
+        rows = self._db.execute(f"{_SELECT_DRAFTS} {where}", parameters)
         return [
             Draft(
                 id=id_,
@@ -272,9 +451,61 @@ class Memory:
                 text=text,
                 facts_used=tuple(json.loads(facts_used)),
                 status=DraftStatus(status),
+                checks=tuple(CheckResult(**check) for check in json.loads(checks)),
             )
-            for id_, thread, name, recipient, subject, text, facts_used, status in rows
+            for id_, thread, name, recipient, subject, text, facts_used, status, checks in rows
         ]
+
+    def handoffs(self, status: HandOffStatus) -> list[HandOff]:
+        """The Hand-offs in a status, oldest first, each with any failed Draft it carries."""
+        return self._handoffs("WHERE status = ? ORDER BY id", (status,))
+
+    def handoff(self, handoff_id: int) -> HandOff | None:
+        found = self._handoffs("WHERE id = ?", (handoff_id,))
+        return found[0] if found else None
+
+    def resolve_handoff(self, handoff_id: int, note: str) -> None:
+        self._db.execute(
+            "UPDATE handoffs SET status = ?, note = ? WHERE id = ?",
+            (HandOffStatus.RESOLVED, note, handoff_id),
+        )
+
+    def _handoffs(self, where: str, parameters: Sequence[object]) -> list[HandOff]:
+        """The Hand-offs a ``where`` clause (fixed text in this module) picks."""
+        rows = self._db.execute(f"{_SELECT_HANDOFFS} {where}", parameters)
+        return [self._handoff(*row) for row in rows.fetchall()]
+
+    def _handoff(
+        self,
+        id_: int,
+        run_id: int | None,
+        item_kind: str,
+        item_id: str,
+        thread: str,
+        business: str,
+        cause: str,
+        summary: str,
+        draft_id: int | None,
+        status: str,
+        note: str | None,
+    ) -> HandOff:
+        return HandOff(
+            id=id_,
+            thread=thread,
+            business=business,
+            cause=HandOffCause(cause),
+            summary=summary,
+            status=HandOffStatus(status),
+            run_id=run_id,
+            item_kind=ItemKind(item_kind),
+            item_id=item_id,
+            draft=None if draft_id is None else self._draft(draft_id),
+            note=note,
+        )
+
+    def _draft(self, draft_id: int) -> Draft:
+        (draft,) = self._drafts("WHERE d.id = ?", (draft_id,))
+        return draft
 
     def runs(self) -> list[Run]:
         """Every run, oldest first, with its figures: what it read, decided and cost."""

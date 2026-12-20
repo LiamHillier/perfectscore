@@ -26,8 +26,9 @@ def test_a_run_records_what_it_read_its_outcomes_and_what_each_role_cost(
     assert run.usage == (
         RoleUsage(Role.DECIDER, "fake-decider", 6, 600, 120, 1.5),
         RoleUsage(Role.WRITER, "fake-writer", 6, 600, 120, 1.5),
+        RoleUsage(Role.REVIEWER, "fake-reviewer", 6, 600, 120, 1.5),
     )
-    assert run.cost_usd == 3.0
+    assert run.cost_usd == 4.5
     assert result.usage == run.usage
 
 
@@ -41,8 +42,11 @@ def test_a_failed_call_is_counted_and_its_item_shows_as_deferred(
 
     assert run.status is RunStatus.COMPLETED_WITH_DEFERRED
     assert run.outcomes == {Outcome.DRAFT: 5, Outcome.SKIP: 8, Outcome.DEFERRED: 1}
-    assert run.usage[1] == RoleUsage(Role.WRITER, "fake-writer", 6, 500, 100, 1.25)
-    assert run.cost_usd == 2.75
+    assert run.usage[1:] == (
+        RoleUsage(Role.WRITER, "fake-writer", 6, 500, 100, 1.25),
+        RoleUsage(Role.REVIEWER, "fake-reviewer", 5, 500, 100, 1.25),
+    )
+    assert run.cost_usd == 4.0
 
 
 def test_a_run_of_the_same_date_again_records_only_what_it_took_up(

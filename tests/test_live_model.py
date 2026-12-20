@@ -16,6 +16,7 @@ from outreach import (
     Outcome,
     RunResult,
     RunStatus,
+    list_handoffs,
     list_queue,
     list_runs,
     read_model_settings,
@@ -92,6 +93,19 @@ def test_six_first_emails_are_queued_within_the_rules(day_1: tuple[Path, RunResu
         assert "client list" not in body  # nothing from B-04's notes
 
 
+def test_every_queued_first_email_passes_the_code_checks_and_the_reviewer(
+    day_1: tuple[Path, RunResult],
+) -> None:
+    folder, _ = day_1
+
+    queue = list_queue(folder)
+
+    assert list_handoffs(folder) == []
+    for draft in queue:
+        assert [check for check in draft.checks if not check.passed] == []
+        assert draft.checks[-1].name == "Reviewer"
+
+
 def test_the_run_log_records_each_roles_calls_tokens_and_cost(
     day_1: tuple[Path, RunResult],
 ) -> None:
@@ -102,6 +116,7 @@ def test_the_run_log_records_each_roles_calls_tokens_and_cost(
     assert [(usage.role, usage.calls) for usage in run.usage] == [
         (Role.DECIDER, 6),
         (Role.WRITER, 6),
+        (Role.REVIEWER, 6),
     ]
     for usage in run.usage:
         assert usage.model

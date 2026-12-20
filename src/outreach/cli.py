@@ -2,16 +2,23 @@
 
     outreach run <client> <run date> [--clients DIR]
     outreach queue <client> [--clients DIR]
+    outreach approve <client> (<draft> | --all) [--clients DIR]
+    outreach reject <client> <draft> [--clients DIR]
+    outreach outbox <client> [--clients DIR]
+    outreach thread <client> <thread> [--clients DIR]
+    outreach handoffs <client> [--clients DIR]
+    outreach resolve <client> <hand-off> --note TEXT [--clients DIR]
     outreach runs <client> [--clients DIR]
 
-A Client is named by its folder under the clients folder. A run asks the real model, set up
-from the project's environment file (.env; see .env.example).
+A Client is named by its folder under the clients folder. Approval reads the clock here and
+passes the time to the core; nothing else does. A run asks the real model, set up from the
+project's environment file (.env; see .env.example).
 """
 
 import argparse
 import sys
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, datetime
 from enum import IntEnum
 from pathlib import Path
 from typing import assert_never
@@ -21,13 +28,26 @@ from outreach import (
     ClientFolderError,
     Model,
     ModelSettingsError,
+    NotFoundError,
+    RefusedError,
     RunStatus,
+    approve,
+    approve_all,
+    list_handoffs,
+    list_outbox,
     list_queue,
     list_runs,
     read_model_settings,
+    read_thread,
+    reject,
+    render_approved,
+    render_handoffs,
+    render_outbox,
     render_queue,
     render_run_report,
     render_runs,
+    render_thread,
+    resolve_handoff,
     run_day,
 )
 
@@ -67,15 +87,40 @@ def main(
     args = _parser().parse_args(argv)
     folder: Path = args.clients / args.client
     try:
-        if args.command == "queue":
-            sys.stdout.write(render_queue(list_queue(folder)))
-            return ExitCode.COMPLETED
-        if args.command == "runs":
-            sys.stdout.write(render_runs(list_runs(folder)))
-            return ExitCode.COMPLETED
+        match args.command:
+            case "queue":
+                sys.stdout.write(render_queue(list_queue(folder)))
+                return ExitCode.COMPLETED
+            case "approve":
+                return _approve_all(folder) if args.all else _approve(folder, args.draft)
+            case "reject":
+                reject(folder, args.draft)
+                sys.stdout.write(
+                    f"Rejected Draft {args.draft}. Nothing was written to the Outbox.\n"
+                )
+                return ExitCode.COMPLETED
+            case "outbox":
+                sys.stdout.write(render_outbox(list_outbox(folder)))
+                return ExitCode.COMPLETED
+            case "thread":
+                sys.stdout.write(render_thread(read_thread(folder, args.thread)))
+                return ExitCode.COMPLETED
+            case "handoffs":
+                sys.stdout.write(render_handoffs(list_handoffs(folder)))
+                return ExitCode.COMPLETED
+            case "resolve":
+                resolved = resolve_handoff(folder, args.handoff, args.note)
+                sys.stdout.write(f"Hand-off {resolved.id} resolved: {resolved.note}\n")
+                return ExitCode.COMPLETED
+            case "runs":
+                sys.stdout.write(render_runs(list_runs(folder)))
+                return ExitCode.COMPLETED
         result = run_day(folder, args.run_date, model or _real_model(env_file))
-    except (ClientFolderError, ModelSettingsError) as error:
+    except (ClientFolderError, ModelSettingsError, NotFoundError) as error:
         sys.stderr.write(f"error: {error}\n")
+        return ExitCode.ERROR
+    except RefusedError as refusal:
+        sys.stderr.write(f"refused: {refusal.reason}\n")
         return ExitCode.ERROR
     if result.alert is not None:
         sys.stderr.write(
@@ -90,6 +135,29 @@ def main(
 
 def _real_model(env_file: Path) -> Model:
     return AnthropicModel(read_model_settings(env_file))
+
+
+def _approve(folder: Path, draft_id: int) -> ExitCode:
+    """Approve one Draft at the time on the clock now: approval is a person's action."""
+    entry = approve(folder, draft_id, _now())
+    sys.stdout.write(render_approved([entry]))
+    return ExitCode.COMPLETED
+
+
+def _approve_all(folder: Path) -> ExitCode:
+    """Approve every queued Draft at the time on the clock now. Any refusal is an error."""
+    result = approve_all(folder, _now())
+    if not result.approved and not result.refused:
+        sys.stdout.write("The Approval queue is empty; nothing was approved.\n")
+    sys.stdout.write(render_approved(result.approved))
+    for draft_id, reason in result.refused.items():
+        sys.stderr.write(f"refused: Draft {draft_id}: {reason}\n")
+    return ExitCode.ERROR if result.refused else ExitCode.COMPLETED
+
+
+def _now() -> datetime:
+    """The time now, with this machine's offset from UTC. Only the command line reads it."""
+    return datetime.now().astimezone()
 
 
 def _exit_code(status: RunStatus) -> ExitCode:
@@ -122,6 +190,31 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser(
         "queue", parents=[client], help="list the Drafts waiting in the Approval queue"
     )
+    approve_ = commands.add_parser(
+        "approve", parents=[client], help="approve a queued Draft, writing it to the Outbox"
+    )
+    which = approve_.add_mutually_exclusive_group(required=True)
+    which.add_argument("draft", nargs="?", type=int, help="the Draft's number, as `queue` shows it")
+    which.add_argument("--all", action="store_true", help="approve every queued Draft")
+    reject_ = commands.add_parser(
+        "reject", parents=[client], help="reject a queued Draft; its Business is not redrafted"
+    )
+    reject_.add_argument("draft", type=int, help="the Draft's number, as `queue` shows it")
+    commands.add_parser(
+        "outbox", parents=[client], help="list every approved email, in the order approved"
+    )
+    thread = commands.add_parser(
+        "thread", parents=[client], help="show a Business's Thread, its messages in order"
+    )
+    thread.add_argument("thread", help="the Thread, named as `queue` shows it (such as B-01)")
+    commands.add_parser(
+        "handoffs", parents=[client], help="list the open Hand-offs with their summaries"
+    )
+    resolve = commands.add_parser(
+        "resolve", parents=[client], help="close a Hand-off with a note; no email is drafted"
+    )
+    resolve.add_argument("handoff", type=int, help="the Hand-off's number, as handoffs lists it")
+    resolve.add_argument("--note", required=True, help="what was done about it")
     commands.add_parser(
         "runs",
         parents=[client],
