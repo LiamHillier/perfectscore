@@ -122,6 +122,11 @@ promise_wording = [
     "100%",
 ]
 
+# Hand-off topics. A reply asking about any of these always goes to a person as a Hand-off:
+# it is never answered from the Fact sheet, even when the Fact sheet seems to cover it.
+[handoffs]
+topics = ["referral fees", "commissions", "partnership terms", "meetings", "call-backs"]
+
 # Stops. A reply holding any of these words or phrases is a Stop, caught in code before any
 # model is asked: its Business is Suppressed for good and nothing is drafted in answer.
 # Each is matched as whole words, ignoring case. The Decider still reads every other reply

@@ -1,0 +1,157 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, test } from 'vitest'
+
+import type { Schemas } from '@/lib/api/client'
+import { json, renderApp, stubApi } from '@/test/harness'
+
+const CLIENT = '/api/clients/tidewater'
+
+const setup: Schemas['Setup'] = {
+  identity: {
+    name: 'Tidewater Home Loans',
+    sender_name: 'The Tidewater desk',
+    sign_off: 'Regards,\nTidewater lending desk',
+    unsubscribe_line: 'Reply no thanks and we will not write again.',
+    first_email_subject: 'A note from Tidewater Home Loans',
+    tagline: 'ACL 100200',
+  },
+  skill: {
+    name: 'tidewater-referrals',
+    description: 'How Tidewater writes to agents who could refer buyers.',
+    body: '# Writing for Tidewater\n\nKeep it short. Never quote a rate.',
+  },
+  rules: {
+    field_rules: [
+      { name: 'Agents only', field: 'category', operator: 'is one of', value: ['real estate agent', 'conveyancer'] },
+      { name: 'Melbourne', field: 'pcode', operator: 'in ranges', value: ['3000-3207', '3800-3810'] },
+      { name: 'Has an email', field: 'mail', operator: 'is not empty', value: null },
+    ],
+    judgement_rules: ['Skip an agency that sells only commercial property.'],
+    handoff_topics: ['rates', 'exclusivity'],
+    stop_keywords: ['no thanks'],
+    promise_wording: ['lowest rate'],
+  },
+  guarantees: ['A Stop is permanent.', 'No Fact sheet means no Drafts.'],
+  fact_sheet: {
+    as_at: '2026-12-22',
+    facts: [
+      { name: 'Who we are', detail: 'Tidewater Home Loans, a mortgage broker.', changed_on: null, was: null },
+      {
+        name: 'Turnaround',
+        detail: 'We reply within 3 business days.',
+        changed_on: '2026-12-22',
+        was: 'We reply within 1 business day.',
+      },
+    ],
+  },
+  never_contact: [
+    { domain: 'rivalhomes.example', source: 'do-not-contact list', since: '2026-10-14' },
+    {
+      domain: 'bayside.example',
+      source: 'stop',
+      since: '2026-12-22',
+      business: 'Bayside Realty',
+      thread: 'T-02',
+      reply: 'T-02 2026-12-21T15:45+10:00',
+    },
+  ],
+  problems: [],
+}
+
+function answer(body: Schemas['Setup']) {
+  return stubApi({
+    'GET /api/served-client': json(200, { client: 'tidewater' }),
+    [`GET ${CLIENT}`]: json(200, { name: 'Tidewater Home Loans', tagline: 'ACL 100200' }),
+    [`GET ${CLIENT}/threads`]: json(200, []),
+    [`GET ${CLIENT}/outbox`]: json(200, []),
+    [`GET ${CLIENT}/setup`]: json(200, body),
+  })
+}
+
+test('Setup shows what the pipeline works from, read-only', async () => {
+  answer(setup)
+
+  renderApp('/setup')
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Setup' })).toBeInTheDocument()
+  const nav = screen.getByRole('navigation', { name: 'Main' })
+  expect(within(nav).getByRole('link', { name: 'Setup' })).toHaveAttribute('aria-current', 'page')
+  expect(screen.getByText('Read-only')).toBeInTheDocument()
+  expect(screen.getByText('Rules and identity files are valid')).toBeInTheDocument()
+
+  const rules = screen.getByRole('region', { name: 'Rules' })
+  const fieldRules = within(rules).getAllByRole('row').slice(1)
+  expect(fieldRules.map((row) => row.textContent)).toEqual([
+    '1Agents onlycategoryis one ofreal estate agent, conveyancer',
+    '2Melbournepcodein ranges3000 to 3207, 3800 to 3810',
+    '3Has an emailmailis not empty',
+  ])
+  expect(within(rules).getByText('Skip an agency that sells only commercial property.')).toBeInTheDocument()
+  expect(within(rules).getByText('Fixed in code for every Client')).toBeInTheDocument()
+  expect(within(rules).getByText('A Stop is permanent.')).toBeInTheDocument()
+
+  const facts = screen.getByRole('region', { name: 'Fact sheet' })
+  expect(within(facts).getByText('In force for the run of 22 Dec 2026')).toBeInTheDocument()
+  const turnaround = within(facts).getByRole('row', { name: /Turnaround/ })
+  expect(turnaround).toHaveTextContent('We reply within 3 business days.')
+  expect(turnaround).toHaveTextContent('22 Dec 2026')
+  expect(turnaround).toHaveTextContent('Was: We reply within 1 business day.')
+
+  const never = screen.getByRole('region', { name: 'Never contact' })
+  expect(within(never).getByRole('row', { name: /rivalhomes\.example/ })).toHaveTextContent(
+    'rivalhomes.exampleDo-not-contact list14 Oct 2026',
+  )
+  expect(within(never).getByRole('row', { name: /bayside\.example/ })).toHaveTextContent(
+    'bayside.exampleStop, from a reply22 Dec 2026',
+  )
+
+  const skill = screen.getByRole('region', { name: 'Skill' })
+  expect(within(skill).getByText('tidewater-referrals')).toBeInTheDocument()
+  expect(within(skill).getByText('The Writer, on every Draft')).toBeInTheDocument()
+  expect(within(skill).getByText(/Keep it short\. Never quote a rate\./)).toBeInTheDocument()
+  const whole = within(skill).getByRole('button', { name: 'Show the whole file' })
+  await userEvent.click(whole)
+  expect(whole).toHaveAttribute('aria-expanded', 'true')
+
+  const identity = screen.getByRole('region', { name: 'Identity' })
+  expect(within(identity).getByText('The Tidewater desk')).toBeInTheDocument()
+  expect(within(identity).getByText('A note from Tidewater Home Loans')).toBeInTheDocument()
+  expect(within(identity).getByText('Reply no thanks and we will not write again.')).toBeInTheDocument()
+
+  const words = screen.getByRole('region', { name: 'Words and topics' })
+  expect(within(words).getByText('Rates')).toBeInTheDocument()
+  expect(within(words).getByText('Exclusivity')).toBeInTheDocument()
+  expect(within(words).getByText('no thanks')).toBeInTheDocument()
+  expect(within(words).getByText('lowest rate')).toBeInTheDocument()
+
+  // Read-only: the one control folds the Skill; nothing can be typed or changed.
+  const page = screen.getByRole('main')
+  expect(within(page).getAllByRole('button')).toHaveLength(1)
+  expect(within(page).queryByRole('textbox')).not.toBeInTheDocument()
+})
+
+test('A file a run would stop on shows the message the run stops with', async () => {
+  answer({
+    ...setup,
+    rules: null,
+    fact_sheet: null,
+    problems: [
+      { part: 'rules', path: '/clients/tidewater/rules.toml', cause: "field rule 'Melbourne': unknown operator 'near'" },
+      { part: 'fact sheet', path: '/clients/tidewater/fact-sheet.csv', cause: 'file is missing' },
+    ],
+  })
+
+  renderApp('/setup')
+
+  expect(await screen.findByText('The rules file is not valid')).toBeInTheDocument()
+  const alerts = screen.getAllByRole('alert')
+  expect(alerts[0]).toHaveTextContent("field rule 'Melbourne': unknown operator 'near'")
+  expect(alerts[0]).toHaveTextContent('/clients/tidewater/rules.toml')
+  expect(alerts[1]).toHaveTextContent('file is missing')
+
+  const facts = screen.getByRole('region', { name: 'Fact sheet' })
+  expect(within(facts).getByText('The Fact sheet cannot be used: file is missing.')).toBeInTheDocument()
+  const rules = screen.getByRole('region', { name: 'Rules' })
+  expect(within(rules).getByText('A Stop is permanent.')).toBeInTheDocument()
+})

@@ -53,6 +53,16 @@ export const clientQueries = {
       queryFn: async () =>
         unwrap(await api.GET('/api/clients/{client}/outbox', { params: { path: { client } } })),
     }),
+
+  /** Read from the Client's folder every time the Setup screen loads, so a file edited since
+   * shows at once. */
+  setup: (client: string) =>
+    queryOptions({
+      queryKey: [...clientQueries.all(client), 'setup'] as const,
+      queryFn: async () =>
+        unwrap(await api.GET('/api/clients/{client}/setup', { params: { path: { client } } })),
+      staleTime: 0,
+    }),
 }
 
 /** Refresh every read for the Client once a write has finished, whether it worked or not. */

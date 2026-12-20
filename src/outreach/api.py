@@ -27,6 +27,7 @@ from outreach import (
     NotFoundError,
     OutboxEntry,
     RefusedError,
+    Setup,
     Thread,
     ThreadSummary,
     approve,
@@ -34,6 +35,7 @@ from outreach import (
     list_outbox,
     list_threads,
     read_identity,
+    read_setup,
     read_thread,
     reject,
 )
@@ -148,6 +150,13 @@ def get_thread(folder: ClientFolder, thread: str) -> Thread:
 def get_outbox(folder: ClientFolder) -> list[OutboxEntry]:
     """Every approved email, in the order approved. Nothing is sent from it."""
     return list_outbox(folder)
+
+
+@_api.get("/clients/{client}/setup", responses=_NOT_FOUND)
+def get_setup(folder: ClientFolder) -> Setup:
+    """What the pipeline works from, read fresh from the Client's folder. Read-only: nothing
+    here changes a rule, the Skill, the Fact sheet or a setting, and no secret is returned."""
+    return read_setup(folder)
 
 
 @_api.post("/clients/{client}/drafts/approve-all", responses=_NOT_FOUND)

@@ -104,6 +104,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/clients/{client}/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Setup
+         * @description What the pipeline works from, read fresh from the Client's folder. Read-only: nothing
+         *     here changes a rule, the Skill, the Fact sheet or a setting, and no secret is returned.
+         */
+        get: operations["get_setup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/clients/{client}/drafts/approve-all": {
         parameters: {
             query?: never;
@@ -276,10 +297,36 @@ export interface components {
          * @enum {string}
          */
         DraftStatus: "queued" | "approved" | "rejected" | "failed" | "withdrawn";
+        /**
+         * Fact
+         * @description One named entry in the Fact sheet in force, such as the booking time.
+         */
+        Fact: {
+            /** Name */
+            name: string;
+            /** Detail */
+            detail: string;
+            /** Changed On */
+            changed_on?: string | null;
+            /** Was */
+            was?: string | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * Identity
+         * @description How the Client appears in every email, from its identity file.
+         */
+        Identity: {
+            name: components["schemas"]["_Text"];
+            sender_name: components["schemas"]["_Text"];
+            sign_off: components["schemas"]["_Text"];
+            unsubscribe_line: components["schemas"]["_Text"];
+            first_email_subject: components["schemas"]["_Text"];
+            tagline?: components["schemas"]["_Text"] | null;
         };
         /**
          * ItemKind
@@ -311,6 +358,29 @@ export interface components {
          * @enum {string}
          */
         MessageKind: "email" | "reply";
+        /**
+         * NeverContact
+         * @description A Business that must never be contacted, by its lower-cased email domain.
+         */
+        NeverContact: {
+            /** Domain */
+            domain: string;
+            source: components["schemas"]["NeverContactSource"];
+            /** Since */
+            since: string | null;
+            /** Business */
+            business?: string | null;
+            /** Thread */
+            thread?: string | null;
+            /** Reply */
+            reply?: string | null;
+        };
+        /**
+         * NeverContactSource
+         * @description Why a Business must never be contacted.
+         * @enum {string}
+         */
+        NeverContactSource: "do-not-contact list" | "stop";
         /**
          * OutboxEntry
          * @description An approved Draft as the Outbox holds it. Nothing is sent from the Outbox.
@@ -371,6 +441,7 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        RuleValue: string | string[] | null;
         /**
          * ServedClient
          * @description The Client this process serves, named as the API names it: its folder's name.
@@ -378,6 +449,96 @@ export interface components {
         ServedClient: {
             /** Client */
             client: string;
+        };
+        /**
+         * Setup
+         * @description What the pipeline works from for one Client, as its folder holds it now. A part is None
+         *     when its file fails validation; ``problems`` says why.
+         */
+        Setup: {
+            identity: components["schemas"]["Identity"] | null;
+            skill: components["schemas"]["Skill"] | null;
+            rules: components["schemas"]["SetupRules"] | null;
+            /** Guarantees */
+            guarantees: string[];
+            fact_sheet: components["schemas"]["SetupFactSheet"] | null;
+            /** Never Contact */
+            never_contact: components["schemas"]["NeverContact"][];
+            /** Problems */
+            problems: components["schemas"]["SetupProblem"][];
+        };
+        /**
+         * SetupFactSheet
+         * @description The Fact sheet in force: the Fact sheet file with every Fact change dated on or before
+         *     the latest run's date applied. The file itself is never rewritten.
+         */
+        SetupFactSheet: {
+            /** As At */
+            as_at: string | null;
+            /** Facts */
+            facts: components["schemas"]["Fact"][];
+        };
+        /**
+         * SetupFieldRule
+         * @description A Field rule as the rules file writes it.
+         */
+        SetupFieldRule: {
+            /** Name */
+            name: string;
+            /** Field */
+            field: string;
+            /** Operator */
+            operator: string;
+            value: components["schemas"]["RuleValue"];
+        };
+        /**
+         * SetupPart
+         * @description A part of the setup, each read from its own file or files.
+         * @enum {string}
+         */
+        SetupPart: "identity" | "skill" | "rules" | "fact sheet" | "do-not-contact list";
+        /**
+         * SetupProblem
+         * @description A Client file a run would stop on: the file and the cause, as the run's alert gives
+         *     them, and the part of the setup it leaves out.
+         */
+        SetupProblem: {
+            part: components["schemas"]["SetupPart"];
+            /**
+             * Path
+             * Format: path
+             */
+            path: string;
+            /** Cause */
+            cause: string;
+        };
+        /**
+         * SetupRules
+         * @description The Client's rules file. Its column mapping is left out: it stays in the file.
+         */
+        SetupRules: {
+            /** Field Rules */
+            field_rules: components["schemas"]["SetupFieldRule"][];
+            /** Judgement Rules */
+            judgement_rules: string[];
+            /** Handoff Topics */
+            handoff_topics: string[];
+            /** Stop Keywords */
+            stop_keywords: string[];
+            /** Promise Wording */
+            promise_wording: string[];
+        };
+        /**
+         * Skill
+         * @description The Client's Skill: a Claude Skill file holding its business rules and tone.
+         */
+        Skill: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Body */
+            body: string;
         };
         /**
          * Thread
@@ -440,6 +601,7 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
+        _Text: string;
     };
     responses: never;
     parameters: never;
@@ -608,6 +770,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OutboxEntry"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_setup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                client: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Setup"];
                 };
             };
             /** @description Not Found */

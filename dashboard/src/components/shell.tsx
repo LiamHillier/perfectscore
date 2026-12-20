@@ -7,11 +7,11 @@ import { clientQueries, useClient } from '@/lib/queries'
 
 /**
  * What every screen shares: the sidebar with the screens and the Client, and the top bar.
- * Ticket 13 adds Runs to NAV and the latest run's status to the top bar; ticket 16 adds Setup.
+ * Ticket 13 adds Runs to NAV and the latest run's status to the top bar.
  */
 
 interface NavItem {
-  to: '/threads'
+  to: '/threads' | '/setup'
   label: string
   icon: ReactNode
 }
@@ -21,6 +21,17 @@ const NAV: NavItem[] = [
     to: '/threads',
     label: 'Threads',
     icon: <path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" />,
+  },
+  {
+    to: '/setup',
+    label: 'Setup',
+    icon: (
+      <>
+        <path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6" />
+        <circle cx="10" cy="4.5" r="1.5" />
+        <circle cx="6" cy="11.5" r="1.5" />
+      </>
+    ),
   },
 ]
 
