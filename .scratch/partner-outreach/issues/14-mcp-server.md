@@ -6,12 +6,16 @@ Read first: the spec (`.scratch/partner-outreach/spec.md`), `GLOSSARY.md`, `docs
 
 **Blocked by:** 08
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] A stdio MCP server built with the official Python SDK; check its current documentation before writing it
-- [ ] Tools: log a contact for a Business, and create a Hand-off with a one-line summary, each for a named Client
-- [ ] Both tools call the core's public interface and are subject to the Guarantees; logging a contact for a Suppressed or already Contacted Business is refused with a reason
-- [ ] No tool approves a Draft or writes to the Outbox
-- [ ] The pipeline creates its own Hand-offs through this server when it is enabled, and directly through the core when it is not
-- [ ] A test starts the server and calls each tool
-- [ ] The README says how to start it and how to register it with Claude
+- [x] A stdio MCP server built with the official Python SDK; check its current documentation before writing it
+- [x] Tools: log a contact for a Business, and create a Hand-off with a one-line summary, each for a named Client
+- [x] Both tools call the core's public interface and are subject to the Guarantees; logging a contact for a Suppressed or already Contacted Business is refused with a reason
+- [x] No tool approves a Draft or writes to the Outbox
+- [x] The pipeline creates its own Hand-offs through this server when it is enabled, and directly through the core when it is not
+- [x] A test starts the server and calls each tool
+- [x] The README says how to start it and how to register it with Claude
+
+## Comments
+
+Resolved on the `partner-outreach` integration branch: merged in `7a18b83`; the code-review fixes merged in `586582f`. `uv run scripts/check.py` passes at that commit.

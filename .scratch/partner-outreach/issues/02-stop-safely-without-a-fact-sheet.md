@@ -6,12 +6,16 @@ Read first: the spec (`.scratch/partner-outreach/spec.md`), `GLOSSARY.md`, `docs
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The Fact sheet check is the first step of every run, before the check for whether the date has already been run
-- [ ] A missing, empty or unparseable Fact sheet writes an alert file to the Client's alerts folder with the run date, the path and the cause
-- [ ] The process exits with an error code distinct from success and from the warning code
-- [ ] The run is logged as stopped; no Prospect, decision, Draft or Outbox entry is added or changed
-- [ ] Facts remembered from an earlier run are never used as a fallback
-- [ ] A rules file that doesn't parse or names an unknown operator, and an invalid identity file, stop the run with a clear message
-- [ ] Tests cover each of: missing, empty, unparseable Fact sheet; bad rules file; and that memory is unchanged afterwards
+- [x] The Fact sheet check is the first step of every run, before the check for whether the date has already been run
+- [x] A missing, empty or unparseable Fact sheet writes an alert file to the Client's alerts folder with the run date, the path and the cause
+- [x] The process exits with an error code distinct from success and from the warning code
+- [x] The run is logged as stopped; no Prospect, decision, Draft or Outbox entry is added or changed
+- [x] Facts remembered from an earlier run are never used as a fallback
+- [x] A rules file that doesn't parse or names an unknown operator, and an invalid identity file, stop the run with a clear message
+- [x] Tests cover each of: missing, empty, unparseable Fact sheet; bad rules file; and that memory is unchanged afterwards
+
+## Comments
+
+Resolved on the `partner-outreach` integration branch: merged in `1141d4e`; the code-review fixes merged in `586582f`. `uv run scripts/check.py` passes at that commit.

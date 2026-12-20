@@ -8,40 +8,40 @@ Design: follow the Threads and Runs boards and their state boards in the linked 
 
 **Blocked by:** 06, 08, 12, 15
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 Hand-offs in Threads:
 
-- [ ] An open Hand-off is shown in its Thread, after the reply it came from and above any waiting Draft, with its one-line summary, what caused it (its Hand-off topic where there is one, stored in tickets 04 and 08) and a sentence saying why it came to a person
-- [ ] The list gains the Hand-offs filter and its count, and a pill on each row naming the topic. Hand-offs counts every Thread with an open Hand-off that no waiting Draft was written from; Needs you now counts a Draft waiting or such a Hand-off
-- [ ] The uncovered question is highlighted inside the reply, using the quoted words stored on the Hand-off (ticket 08), only when they are found in the reply word for word; otherwise nothing is highlighted
-- [ ] An open Hand-off has one text box and two actions. The first sends the text as Guidance to the core function from ticket 15: it reads "Draft a reply from this", "Rewrite the Draft with this" when a Draft is already waiting on the Thread, or "Draft again from this" under a failed Draft. The second, "Close without an email", resolves the Hand-off with the text as its note. Both need text in the box
-- [ ] The line above the actions says what will happen: when a Draft is already waiting for the Thread, that it is rewritten to include the answer so the Business gets one email; otherwise, that a reply is drafted, checked like any Draft, and waits for approval
-- [ ] After a Draft is written from Guidance, the Thread follows the board "Threads: a Hand-off answered with Guidance": the Guidance is shown above the Draft as the person's own words, the Draft's "written from" line names the Guidance, and no box is offered until that Draft is approved or rejected. Approving it resolves the Hand-off; rejecting it brings the box back
-- [ ] A Draft that failed a check is shown in full in its Thread with the check that failed and the reason, marked as not approvable, with its Hand-off beneath it, following the board "Threads: a Draft that failed a check". A second failure after Guidance shows its reason on the same Hand-off, and the Guidance can be changed and tried again
-- [ ] A refusal (Suppressed Business, missing Fact sheet) or a model error shows its reason beside the actions
-- [ ] A Suppressed Business's Thread shows the Stop after the reply that caused it and offers no action
-- [ ] States no board draws use the design's neutral pill and existing layouts: a withdrawn Draft and a rejected Draft inside a Thread, a Hand-off for a Prospect (no reply shown; the first action reads "Draft the first email from this"), and a resolved Hand-off with its note
-- [ ] API: the Threads list and the Thread read carry each open Hand-off; write endpoints for resolve and for draft from a Hand-off (which reads the clock and passes the time to the core), all over the core's public interface
+- [x] An open Hand-off is shown in its Thread, after the reply it came from and above any waiting Draft, with its one-line summary, what caused it (its Hand-off topic where there is one, stored in tickets 04 and 08) and a sentence saying why it came to a person
+- [x] The list gains the Hand-offs filter and its count, and a pill on each row naming the topic. Hand-offs counts every Thread with an open Hand-off that no waiting Draft was written from; Needs you now counts a Draft waiting or such a Hand-off
+- [x] The uncovered question is highlighted inside the reply, using the quoted words stored on the Hand-off (ticket 08), only when they are found in the reply word for word; otherwise nothing is highlighted
+- [x] An open Hand-off has one text box and two actions. The first sends the text as Guidance to the core function from ticket 15: it reads "Draft a reply from this", "Rewrite the Draft with this" when a Draft is already waiting on the Thread, or "Draft again from this" under a failed Draft. The second, "Close without an email", resolves the Hand-off with the text as its note. Both need text in the box
+- [x] The line above the actions says what will happen: when a Draft is already waiting for the Thread, that it is rewritten to include the answer so the Business gets one email; otherwise, that a reply is drafted, checked like any Draft, and waits for approval
+- [x] After a Draft is written from Guidance, the Thread follows the board "Threads: a Hand-off answered with Guidance": the Guidance is shown above the Draft as the person's own words, the Draft's "written from" line names the Guidance, and no box is offered until that Draft is approved or rejected. Approving it resolves the Hand-off; rejecting it brings the box back
+- [x] A Draft that failed a check is shown in full in its Thread with the check that failed and the reason, marked as not approvable, with its Hand-off beneath it, following the board "Threads: a Draft that failed a check". A second failure after Guidance shows its reason on the same Hand-off, and the Guidance can be changed and tried again
+- [x] A refusal (Suppressed Business, missing Fact sheet) or a model error shows its reason beside the actions
+- [x] A Suppressed Business's Thread shows the Stop after the reply that caused it and offers no action
+- [x] States no board draws use the design's neutral pill and existing layouts: a withdrawn Draft and a rejected Draft inside a Thread, a Hand-off for a Prospect (no reply shown; the first action reads "Draft the first email from this"), and a resolved Hand-off with its note
+- [x] API: the Threads list and the Thread read carry each open Hand-off; write endpoints for resolve and for draft from a Hand-off (which reads the clock and passes the time to the core), all over the core's public interface
 
 Runs:
 
-- [ ] A list of every run: its date, status, the Prospects and replies it read, its counts by outcome, tokens and cost. The line under each date is composed from stored counts (for example "14 Prospects, 0 replies"), and a repeat run of a date says which run of that date it is; no label is stored
-- [ ] The latest run is picked on arrival; picking another shows it below the list
-- [ ] For the run picked: a figure per outcome, and one row per Prospect, reply or Fact change with its outcome, rule and one-line reason. Selecting a figure shows only that outcome
-- [ ] A Business name in a decision row opens its Thread, where it has one
-- [ ] For the run picked: calls, tokens in and out, and cost for each role, with the model used (stored in ticket 06)
-- [ ] A stopped run shows its alert with the alert file's path, and says that it made no decisions, following the board "Runs: a run that stopped"
-- [ ] A run that completed with deferred items shows that status, its deferred count, and each deferred item with its role and reason, following the board "Runs: completed with deferred items"
-- [ ] A withdrawn Draft appears as a decision using the design's neutral pill
-- [ ] The shell from ticket 12 gains the link to Runs, and the latest run's date and status in the top bar of every screen
-- [ ] API read endpoints for runs and for one run's decisions, over the core's public interface
+- [x] A list of every run: its date, status, the Prospects and replies it read, its counts by outcome, tokens and cost. The line under each date is composed from stored counts (for example "14 Prospects, 0 replies"), and a repeat run of a date says which run of that date it is; no label is stored
+- [x] The latest run is picked on arrival; picking another shows it below the list
+- [x] For the run picked: a figure per outcome, and one row per Prospect, reply or Fact change with its outcome, rule and one-line reason. Selecting a figure shows only that outcome
+- [x] A Business name in a decision row opens its Thread, where it has one
+- [x] For the run picked: calls, tokens in and out, and cost for each role, with the model used (stored in ticket 06)
+- [x] A stopped run shows its alert with the alert file's path, and says that it made no decisions, following the board "Runs: a run that stopped"
+- [x] A run that completed with deferred items shows that status, its deferred count, and each deferred item with its role and reason, following the board "Runs: completed with deferred items"
+- [x] A withdrawn Draft appears as a decision using the design's neutral pill
+- [x] The shell from ticket 12 gains the link to Runs, and the latest run's date and status in the top bar of every screen
+- [x] API read endpoints for runs and for one run's decisions, over the core's public interface
 
 Both:
 
-- [ ] A field the Client's Prospect list does not have is left out, not invented; nothing on these screens is specific to Perfect Score
-- [ ] Each screen has a smoke test
-- [ ] The built files are rebuilt and committed
+- [x] A field the Client's Prospect list does not have is left out, not invented; nothing on these screens is specific to Perfect Score
+- [x] Each screen has a smoke test
+- [x] The built files are rebuilt and committed
 
 ## Comments
 
@@ -79,3 +79,5 @@ Both:
 The first screen is called Threads, not Inbox as first offered, because the spec already uses "inbox" for the dated input folders. The earlier six boards are kept on the design's second page, marked superseded; do not build from them.
 
 For this ticket that means: there is no Decisions, Hand-offs or Thread screen to build. Hand-offs are built into the Threads screen, decisions into Runs. The list of the Client's Hand-off topics that the old Hand-offs screen carried is on Setup (ticket 16). "Mark resolved" with a second note box became "Close without an email" on the one box. The design also gained a board for a Hand-off answered with Guidance, which the earlier design did not draw.
+
+Resolved on the `partner-outreach` integration branch: merged in `29834cc`; the code-review fixes merged in `586582f`. `uv run scripts/check.py` passes at that commit.

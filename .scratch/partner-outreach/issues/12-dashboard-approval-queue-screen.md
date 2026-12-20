@@ -10,32 +10,32 @@ Design: follow the Threads board and its Outbox board in the linked design (`doc
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `serve` takes the Client's name and starts FastAPI, which exposes the API and serves the dashboard's built files; the dashboard shows that one Client; no Node is needed at run time
-- [ ] The design's fonts (Geist, Geist Mono, Instrument Serif) are bundled in the built files; the running dashboard makes no request to any other site
-- [ ] The dashboard's built files are committed, and one documented command rebuilds them
-- [ ] API: list the Threads, read a Thread, list the Outbox, approve a Draft, approve all queued Drafts, reject a Draft, and read the Client's name and the short line under it, each for a named Client; they call the core's public interface and hold no logic of their own
-- [ ] The approve endpoints read the clock and pass the time to the core (ticket 05)
-- [ ] There is no endpoint that starts a run
-- [ ] TypeScript API types are generated from the OpenAPI document, not hand-written
-- [ ] All dashboard data goes through TanStack Query; no raw fetch calls in components
-- [ ] The shell every screen shares is built here: the sidebar with the Client's name, the identity file's optional short line under it (for Perfect Score, "ACL 562270"), the link to Threads with the count of Threads that need a person, and the top bar with its "Nothing is sent from here" note. Ticket 13 adds the link to Runs and the latest run's status, and ticket 16 adds the link to Setup
-- [ ] The list has one row per Business: its Prospect id, name, a one-line summary and a pill for what is waiting ("Draft waiting" here; ticket 13 adds the Hand-off pill). The list of Threads holds every Business with at least one message or a queued Draft, so a Claimed Business whose first email is still waiting is in it
-- [ ] Filters, each with its count: Needs you (the default), Approval queue, Outbox and All. Until ticket 13, Needs you and Approval queue hold the same Threads
-- [ ] The Outbox filter lists every approved email, one row per email in the order approved, with its Business, kind (first email or reply) and time of approval; picking a row opens its Thread. The line above the list says it is the Outbox file and that nothing is sent from it
-- [ ] The Thread picked shows its messages in order under date markers: each approved email with its subject and time of approval (long ones folded, with "Show full email"), each reply with when it was received, then the waiting Draft with its recipient, subject and text
-- [ ] Approve and Reject sit under the waiting Draft, with the note that approving writes to the Outbox file and sends nothing. The design's key hints work: A approves and R rejects the Draft shown
-- [ ] "Approve all waiting Drafts" approves every queued Draft through the same core function, and shows how many there are
-- [ ] Beside the Thread: the Business (state, type, area, domain, and what happened to each of its Prospects), and for the Draft three lines composed from stored fields: why it was drafted (the decision's one-line reason), what it was checked against (the code checks and the Reviewer, from ticket 04), and what it was written from (the Facts used, by name). No role returns text only for display
-- [ ] A check that failed is never folded into those three lines; ticket 13 shows it in full
-- [ ] A field the Client's Prospect list does not have is left out, not invented; nothing on the screen is specific to Perfect Score
-- [ ] After approve or reject the Thread stays on screen and shows the result: the Draft marked approved and in the Outbox, or rejected; the counts and the list update
-- [ ] A filter with nothing in it shows a short line saying so, in the design's style
-- [ ] A refused approval (withdrawn Draft, Suppressed Business) shows its reason as a message beside the buttons, in the design's style; the design has no board for it
-- [ ] A Draft withdrawn while the screen is open leaves the list the next time it is read
-- [ ] API tests through FastAPI's test client: the Threads list and its counts, approve writes the Outbox, approving a withdrawn Draft is refused
-- [ ] The screen has a smoke test
+- [x] `serve` takes the Client's name and starts FastAPI, which exposes the API and serves the dashboard's built files; the dashboard shows that one Client; no Node is needed at run time
+- [x] The design's fonts (Geist, Geist Mono, Instrument Serif) are bundled in the built files; the running dashboard makes no request to any other site
+- [x] The dashboard's built files are committed, and one documented command rebuilds them
+- [x] API: list the Threads, read a Thread, list the Outbox, approve a Draft, approve all queued Drafts, reject a Draft, and read the Client's name and the short line under it, each for a named Client; they call the core's public interface and hold no logic of their own
+- [x] The approve endpoints read the clock and pass the time to the core (ticket 05)
+- [x] There is no endpoint that starts a run
+- [x] TypeScript API types are generated from the OpenAPI document, not hand-written
+- [x] All dashboard data goes through TanStack Query; no raw fetch calls in components
+- [x] The shell every screen shares is built here: the sidebar with the Client's name, the identity file's optional short line under it (for Perfect Score, "ACL 562270"), the link to Threads with the count of Threads that need a person, and the top bar with its "Nothing is sent from here" note. Ticket 13 adds the link to Runs and the latest run's status, and ticket 16 adds the link to Setup
+- [x] The list has one row per Business: its Prospect id, name, a one-line summary and a pill for what is waiting ("Draft waiting" here; ticket 13 adds the Hand-off pill). The list of Threads holds every Business with at least one message or a queued Draft, so a Claimed Business whose first email is still waiting is in it
+- [x] Filters, each with its count: Needs you (the default), Approval queue, Outbox and All. Until ticket 13, Needs you and Approval queue hold the same Threads
+- [x] The Outbox filter lists every approved email, one row per email in the order approved, with its Business, kind (first email or reply) and time of approval; picking a row opens its Thread. The line above the list says it is the Outbox file and that nothing is sent from it
+- [x] The Thread picked shows its messages in order under date markers: each approved email with its subject and time of approval (long ones folded, with "Show full email"), each reply with when it was received, then the waiting Draft with its recipient, subject and text
+- [x] Approve and Reject sit under the waiting Draft, with the note that approving writes to the Outbox file and sends nothing. The design's key hints work: A approves and R rejects the Draft shown
+- [x] "Approve all waiting Drafts" approves every queued Draft through the same core function, and shows how many there are
+- [x] Beside the Thread: the Business (state, type, area, domain, and what happened to each of its Prospects), and for the Draft three lines composed from stored fields: why it was drafted (the decision's one-line reason), what it was checked against (the code checks and the Reviewer, from ticket 04), and what it was written from (the Facts used, by name). No role returns text only for display
+- [x] A check that failed is never folded into those three lines; ticket 13 shows it in full
+- [x] A field the Client's Prospect list does not have is left out, not invented; nothing on the screen is specific to Perfect Score
+- [x] After approve or reject the Thread stays on screen and shows the result: the Draft marked approved and in the Outbox, or rejected; the counts and the list update
+- [x] A filter with nothing in it shows a short line saying so, in the design's style
+- [x] A refused approval (withdrawn Draft, Suppressed Business) shows its reason as a message beside the buttons, in the design's style; the design has no board for it
+- [x] A Draft withdrawn while the screen is open leaves the list the next time it is read
+- [x] API tests through FastAPI's test client: the Threads list and its counts, approve writes the Outbox, approving a withdrawn Draft is refused
+- [x] The screen has a smoke test
 
 ## Comments
 
@@ -71,3 +71,5 @@ Design: follow the Threads board and its Outbox board in the linked design (`doc
 The first screen is called Threads, not Inbox as first offered, because the spec already uses "inbox" for the dated input folders. The earlier six boards are kept on the design's second page, marked superseded; do not build from them.
 
 For this ticket that means: the queue is a filter, the Outbox is a filter, and the side panel's "How this draft was made" steps became the three lines. The header's count of Drafts approved today is gone; the Outbox filter's count replaces it.
+
+Resolved on the `partner-outreach` integration branch: merged in `6f181e9`; the code-review fixes merged in `586582f`. `uv run scripts/check.py` passes at that commit.
