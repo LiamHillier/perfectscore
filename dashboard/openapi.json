@@ -551,6 +551,105 @@
           }
         }
       }
+    },
+    "/api/clients/{client}/handoffs/{handoff_id}/draft": {
+      "post": {
+        "summary": "Draft From Guidance",
+        "description": "Answer an open Hand-off with Guidance at the time on the clock: the Writer drafts an email\nfrom it, which goes through the same checks as any Draft. One that passes waits in the\nApproval queue, replacing any Draft waiting on the Thread; one that fails is returned\nfailed, and the Hand-off stays open. A refusal is 409; a model with no usable answer is 502,\nand no model settings 503, each changing nothing.",
+        "operationId": "draft_from_guidance",
+        "parameters": [
+          {
+            "name": "handoff_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Handoff Id"
+            }
+          },
+          {
+            "name": "client",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Client"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandOffGuidance"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuidanceDraft"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -797,6 +896,34 @@
             "type": "array",
             "title": "Answers",
             "default": []
+          },
+          "guidance": {
+            "items": {
+              "$ref": "#/components/schemas/Guidance"
+            },
+            "type": "array",
+            "title": "Guidance",
+            "default": []
+          },
+          "written_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Written At"
+          },
+          "usage": {
+            "items": {
+              "$ref": "#/components/schemas/RoleUsage"
+            },
+            "type": "array",
+            "title": "Usage",
+            "default": []
           }
         },
         "type": "object",
@@ -882,6 +1009,48 @@
         "title": "Fact",
         "description": "One named entry in the Fact sheet in force: its name and the detail it gives."
       },
+      "Guidance": {
+        "properties": {
+          "handoff_id": {
+            "type": "integer",
+            "title": "Handoff Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "handoff_id",
+          "text"
+        ],
+        "title": "Guidance",
+        "description": "What a person typed on a Hand-off to tell the Writer what to say: their own answer, used\nfor one Draft only. It never becomes a Fact, and no later Draft is given it."
+      },
+      "GuidanceDraft": {
+        "properties": {
+          "draft": {
+            "$ref": "#/components/schemas/Draft"
+          },
+          "replaced": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Draft"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "draft"
+        ],
+        "title": "GuidanceDraft",
+        "description": "What drafting from a Hand-off's Guidance did."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -894,6 +1063,20 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "HandOffGuidance": {
+        "properties": {
+          "guidance": {
+            "type": "string",
+            "title": "Guidance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "guidance"
+        ],
+        "title": "HandOffGuidance",
+        "description": "What a person types on an open Hand-off to tell the Writer what to say: their own answer,\nused for one Draft only. It never becomes a Fact."
       },
       "Identity": {
         "properties": {
@@ -1210,6 +1393,54 @@
         ],
         "title": "Question",
         "description": "A question a reply asks, as the Decider read it.\n\nThe Fact sheet covers it when Facts answer it and it is on no Hand-off topic. One on a\nHand-off topic is never covered, whatever Facts the Decider named."
+      },
+      "Role": {
+        "type": "string",
+        "enum": [
+          "decider",
+          "writer",
+          "reviewer"
+        ],
+        "title": "Role",
+        "description": "Who is asking. Each role has its own model ID, set in the environment."
+      },
+      "RoleUsage": {
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "calls": {
+            "type": "integer",
+            "title": "Calls"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "title": "Output Tokens"
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "model",
+          "calls",
+          "input_tokens",
+          "output_tokens",
+          "cost_usd"
+        ],
+        "title": "RoleUsage",
+        "description": "What one role's calls in a run cost, with the model that answered them.\n\nA call that failed counts as a call; it reports the tokens it used, if any."
       },
       "RuleFailure": {
         "properties": {

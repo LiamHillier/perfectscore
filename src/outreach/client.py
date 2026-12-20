@@ -289,14 +289,35 @@ def _parse_facts(text: str, path: Path, detail_column: str) -> dict[str, str]:
 
 def write_alert(folder: Path, run_id: int, run_date: date, error: ClientFolderError) -> Alert:
     """Write the alert for a stopped run to the Client's alerts folder."""
+    return _write_alert(
+        folder,
+        f"run-{run_id}",
+        f"Run of {run_date.isoformat()} stopped before drafting anything.",
+        run_date,
+        error,
+    )
+
+
+def write_refusal_alert(
+    folder: Path, request: str, run_date: date, error: ClientFolderError
+) -> Alert:
+    """Write the alert for a person's request refused on a Client file, such as drafting from a
+    Hand-off without a Fact sheet, to the Client's alerts folder: the same alert a run that
+    stopped on the file writes. ``request`` names it, such as ``hand-off-7``; ``run_date`` is
+    the run date the file was read as at."""
+    return _write_alert(
+        folder, request, f"Request {request} refused before drafting anything.", run_date, error
+    )
+
+
+def _write_alert(
+    folder: Path, name: str, heading: str, run_date: date, error: ClientFolderError
+) -> Alert:
     alerts = folder / ALERTS_DIR
     alerts.mkdir(exist_ok=True)
-    file = alerts / f"{run_date.isoformat()}-run-{run_id}.txt"
+    file = alerts / f"{run_date.isoformat()}-{name}.txt"
     file.write_text(
-        f"Run of {run_date.isoformat()} stopped before drafting anything.\n"
-        f"Run date: {run_date.isoformat()}\n"
-        f"Path: {error.path}\n"
-        f"Cause: {error.cause}\n",
+        f"{heading}\nRun date: {run_date.isoformat()}\nPath: {error.path}\nCause: {error.cause}\n",
         encoding="utf-8",
     )
     return Alert(path=error.path, cause=error.cause, file=file)
