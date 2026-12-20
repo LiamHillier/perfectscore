@@ -3,8 +3,9 @@
 One process serves one Client: ``create_app`` takes its folder. Every endpoint names the
 Client, calls the core's public interface and returns what it returns; nothing here decides
 anything. Approval, editing and drafting from a Hand-off read the clock here and pass the time
-to the core; drafting asks the real model, set up from the environment file when first asked.
-There is no endpoint that starts a run, and none that changes a rule or a setting.
+to the core; drafting, and a run the simulation starts, ask the real model, set up from the
+environment file each time they ask. A run's date is always the Client's next inbox date, never
+the clock. No endpoint changes a rule or a setting.
 
 Everything outside ``/api`` is the dashboard's built files (``dashboard/dist``), with any other
 path answered by its ``index.html``, so a deep link opens the right screen.
@@ -29,6 +30,7 @@ from outreach import (
     Draft,
     GuidanceDraft,
     HandOff,
+    HandOffOpener,
     Model,
     ModelError,
     ModelSettingsError,
@@ -38,7 +40,9 @@ from outreach import (
     RoleUsage,
     Run,
     RunDecision,
+    RunResult,
     Setup,
+    Simulation,
     Thread,
     ThreadSummary,
     approve,
@@ -52,11 +56,16 @@ from outreach import (
     read_identity,
     read_model_settings,
     read_setup,
+    read_simulation,
     read_thread,
     reject,
     resolve_handoff,
+    run_again_without_fact_sheet,
+    run_next_date,
+    start_over,
     usage_outside_runs,
 )
+from outreach.mcp_server import handoff_opener
 
 _PROJECT = Path(__file__).resolve().parents[2]
 
@@ -91,6 +100,14 @@ def get_model(request: Request) -> Model:
     incomplete."""
     env_file: Path = request.app.state.env_file
     return AnthropicModel(read_model_settings(env_file))
+
+
+def get_handoff_opener(request: Request) -> HandOffOpener | None:
+    """How a run opens its Hand-offs, as the environment file says, exactly as for a run from the
+    command line: through the MCP server, or directly. Tests override this dependency. Raises
+    ModelSettingsError when the file's setting is neither true nor false."""
+    env_file: Path = request.app.state.env_file
+    return handoff_opener(env_file)
 
 
 class Problem(BaseModel):
@@ -178,6 +195,7 @@ def client_folder(client: str, request: Request) -> Path:
 ClientFolder = Annotated[Path, Depends(client_folder)]
 ClockDep = Annotated[Clock, Depends(get_clock)]
 ModelDep = Annotated[Model, Depends(get_model)]
+HandOffOpenerDep = Annotated[HandOffOpener | None, Depends(get_handoff_opener)]
 
 _NOT_FOUND: dict[int | str, dict[str, Any]] = {404: {"model": Problem}}
 _REFUSED: dict[int | str, dict[str, Any]] = {404: {"model": Problem}, 409: {"model": Problem}}
@@ -186,6 +204,7 @@ _DRAFTING: dict[int | str, dict[str, Any]] = {
     502: {"model": Problem},
     503: {"model": Problem},
 }
+_RUNNING: dict[int | str, dict[str, Any]] = {**_REFUSED, 503: {"model": Problem}}
 
 _api = APIRouter(prefix="/api")
 
@@ -290,6 +309,43 @@ def resolve(folder: ClientFolder, handoff_id: int, closed: HandOffNote) -> HandO
     """Close an open Hand-off with a person's note. No email is drafted. A Hand-off that is not
     open, or a note with nothing in it, is refused with its reason."""
     return resolve_handoff(folder, handoff_id, closed.note)
+
+
+# --- Simulating the days ---------------------------------------------------------------------
+
+
+@_api.get("/clients/{client}/simulation", responses=_NOT_FOUND)
+def get_simulation(folder: ClientFolder) -> Simulation:
+    """The Client's inbox dates, oldest first; the next to run, the earliest with no completed
+    run (none once every one has been); and the date of any run going."""
+    return read_simulation(folder)
+
+
+@_api.post("/clients/{client}/simulation/run-next", responses=_RUNNING)
+def simulate_next_date(
+    folder: ClientFolder, model: ModelDep, opener: HandOffOpenerDep
+) -> RunResult:
+    """Run the Client's next inbox date with the real model, as the command line runs a date,
+    and return what it decided once it ends. Refused (409) once every date has been run or while
+    a run or starting over is going; no model settings is 503. Each changes nothing."""
+    return run_next_date(folder, model, opener)
+
+
+@_api.post("/clients/{client}/simulation/run-again-without-fact-sheet", responses=_RUNNING)
+def simulate_without_fact_sheet(
+    folder: ClientFolder, model: ModelDep, opener: HandOffOpenerDep
+) -> RunResult:
+    """Run the Client's last inbox date again with its Fact sheet file moved aside for that run
+    only: it stops with its alert, and the file is put back. Refused (409) until every date has
+    been run or while a run or starting over is going; no model settings is 503."""
+    return run_again_without_fact_sheet(folder, model, opener)
+
+
+@_api.post("/clients/{client}/simulation/start-over", status_code=204, responses=_REFUSED)
+def simulate_start_over(folder: ClientFolder) -> None:
+    """Clear the Client's memory, its Outbox file and its alerts, so the walk-through can be
+    shown again. The Client's own files are never changed. Refused (409) while a run is going."""
+    start_over(folder)
 
 
 def _operation_id(route: APIRoute) -> str:

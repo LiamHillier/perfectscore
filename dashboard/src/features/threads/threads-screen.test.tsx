@@ -81,6 +81,7 @@ test('Threads lists what needs a person and approves the Draft shown', async () 
     'GET /api/served-client': json(200, { client: 'perfect-score' }),
     [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
     [`GET ${CLIENT}/runs`]: json(200, noRuns),
+    [`GET ${CLIENT}/simulation`]: json(200, { dates: [], next_date: null, running: null }),
     [`GET ${CLIENT}/threads`]: () =>
       json(200, approved ? [{ ...threads[0]!, business: b01Approved, waiting_draft: null }, threads[1]] : threads),
     [`GET ${CLIENT}/outbox`]: () => json(200, approved ? [b04Email, b01Email] : [b04Email]),
@@ -158,6 +159,7 @@ const threadsApi = {
   'GET /api/served-client': json(200, { client: 'perfect-score' }),
   [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
   [`GET ${CLIENT}/runs`]: json(200, noRuns),
+  [`GET ${CLIENT}/simulation`]: json(200, { dates: [], next_date: null, running: null }),
   [`GET ${CLIENT}/threads`]: json(200, threads),
   [`GET ${CLIENT}/outbox`]: json(200, [b04Email]),
   [`GET ${CLIENT}/threads/B-01`]: json(200, b01),
@@ -262,6 +264,7 @@ test('Edit opens the body in a text box, shows a refused edit, and saves one tha
     'GET /api/served-client': json(200, { client: 'perfect-score' }),
     [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
     [`GET ${CLIENT}/runs`]: json(200, noRuns),
+    [`GET ${CLIENT}/simulation`]: json(200, { dates: [], next_date: null, running: null }),
     [`GET ${CLIENT}/threads`]: json(200, threads),
     [`GET ${CLIENT}/outbox`]: json(200, [b04Email]),
     [`GET ${CLIENT}/threads/B-01`]: () =>
@@ -316,6 +319,7 @@ test('Picking another Thread shows it from its top and leaves the list where it 
     'GET /api/served-client': json(200, { client: 'perfect-score' }),
     [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
     [`GET ${CLIENT}/runs`]: json(200, noRuns),
+    [`GET ${CLIENT}/simulation`]: json(200, { dates: [], next_date: null, running: null }),
     [`GET ${CLIENT}/threads`]: json(200, threads),
     [`GET ${CLIENT}/outbox`]: json(200, [b04Email]),
     [`GET ${CLIENT}/threads/B-01`]: json(200, b01),
@@ -371,6 +375,7 @@ test('A reply the Business sent shows when it was received, not as an approved e
     'GET /api/served-client': json(200, { client: 'perfect-score' }),
     [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
     [`GET ${CLIENT}/runs`]: json(200, noRuns),
+    [`GET ${CLIENT}/simulation`]: json(200, { dates: [], next_date: null, running: null }),
     [`GET ${CLIENT}/threads`]: json(200, [
       { ...threads[1]!, business: b04Business, message_count: 2, last_message: b04Reply },
     ]),

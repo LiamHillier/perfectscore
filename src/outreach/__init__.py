@@ -102,6 +102,13 @@ from outreach.report import (
     render_runs,
     render_thread,
 )
+from outreach.simulation import (
+    Simulation,
+    read_simulation,
+    run_again_without_fact_sheet,
+    run_next_date,
+    start_over,
+)
 
 __all__ = [
     "Alert",
@@ -154,6 +161,7 @@ __all__ = [
     "SetupPart",
     "SetupProblem",
     "SetupRules",
+    "Simulation",
     "Suppression",
     "Thread",
     "ThreadDraft",
@@ -180,6 +188,7 @@ __all__ = [
     "read_identity",
     "read_model_settings",
     "read_setup",
+    "read_simulation",
     "read_thread",
     "reject",
     "render_approved",
@@ -192,6 +201,9 @@ __all__ = [
     "render_runs",
     "render_thread",
     "resolve_handoff",
+    "run_again_without_fact_sheet",
     "run_day",
+    "run_next_date",
+    "start_over",
     "usage_outside_runs",
 ]

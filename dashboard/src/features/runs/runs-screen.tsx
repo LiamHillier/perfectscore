@@ -53,8 +53,8 @@ export function RunsScreen() {
         <div>
           <h1 className="serif m-0 text-34">Runs</h1>
           <p className="mt-1.5 mb-0 max-w-[720px] text-14 text-fg-secondary">
-            One run per Client per day, started from the command line or the schedule. Select a run
-            to see what it decided and why.
+            One run per Client per day, started from the command line, the schedule or the Run
+            button above. Select a run to see what it decided and why.
           </p>
         </div>
         {picked && <Banner runs={runs} run={picked} />}
@@ -64,8 +64,8 @@ export function RunsScreen() {
           </h2>
           {runs.length === 0 ? (
             <p className="m-0 rounded-md border border-line bg-white p-5 text-14 text-fg-body">
-              No runs yet. A run is started from the command line or the schedule, and shows here
-              once it has run.
+              No runs yet. A run is started from the command line, the schedule or the Run button
+              above, and shows here once it has run.
             </p>
           ) : (
             <RunsTable runs={runs} picked={picked} anyDeferred={anyDeferred} />

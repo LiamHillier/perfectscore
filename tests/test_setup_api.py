@@ -119,6 +119,7 @@ def test_nothing_in_the_api_writes_a_rule_the_skill_the_fact_sheet_or_a_setting(
     assert all(
         path.startswith("/api/clients/{client}/drafts/")
         or path.startswith("/api/clients/{client}/handoffs/{handoff_id}/")
+        or path.startswith("/api/clients/{client}/simulation/")
         for path, _ in writes
     )
     assert set(paths["/api/clients/{client}/setup"]) == {"get"}

@@ -66,6 +66,7 @@ function answer(body: Schemas['Setup']) {
     [`GET ${CLIENT}/threads`]: json(200, []),
     [`GET ${CLIENT}/outbox`]: json(200, []),
     [`GET ${CLIENT}/runs`]: json(200, { runs: [], outside_runs: [] }),
+    [`GET ${CLIENT}/simulation`]: json(200, { dates: [], next_date: null, running: null }),
     [`GET ${CLIENT}/setup`]: json(200, body),
   })
 }
@@ -126,9 +127,11 @@ test('Setup shows what the pipeline works from, read-only', async () => {
   expect(within(words).getByText('no thanks')).toBeInTheDocument()
   expect(within(words).getByText('lowest rate')).toBeInTheDocument()
 
-  // Read-only: the one control folds the Skill; nothing can be typed or changed.
+  // Read-only: the one control folds the Skill; nothing can be typed or changed. (The top bar's
+  // simulation control is on every screen, and changes none of the Client's files.)
   const page = screen.getByRole('main')
-  expect(within(page).getAllByRole('button')).toHaveLength(1)
+  const simulation = within(page).getByRole('region', { name: 'Simulation' })
+  expect(within(page).getAllByRole('button').filter((button) => !simulation.contains(button))).toHaveLength(1)
   expect(within(page).queryByRole('textbox')).not.toBeInTheDocument()
 })
 
