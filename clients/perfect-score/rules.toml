@@ -87,6 +87,36 @@ rule = "Skip a business that is a credit repair business (a competitor) or a deb
 [first_email]
 leave_out_facts = ["Booking time"]
 
+# Draft checks. Code checks every Draft before the Reviewer sees it: it must name the Client,
+# carry the unsubscribe line and ask for no customer's personal or credit details, and it must
+# use none of the promise wording below. A Draft that fails goes to a person, not the queue.
+# Each entry is a phrase, matched as whole words ignoring case and spacing, so "we guarantee"
+# catches "We guarantee" but not "we never guarantee" or "we can't guarantee".
+[draft_checks]
+promise_wording = [
+    "we guarantee",
+    "we can guarantee",
+    "we promise",
+    "guaranteed approval",
+    "guaranteed results",
+    "guaranteed to",
+    "will be approved",
+    "will get approved",
+    "get you approved",
+    "get them approved",
+    "approved within",
+    "will improve",
+    "boost",
+    "fix your credit",
+    "fix their credit",
+    "we will remove",
+    "we can remove",
+    "we'll remove",
+    "removed within",
+    "results within",
+    "100%",
+]
+
 # Stops. A reply holding any of these words or phrases is a Stop, caught in code before any
 # model is asked: its Business is Suppressed for good and nothing is drafted in answer.
 # Each is matched as whole words, ignoring case. The Decider still reads every other reply

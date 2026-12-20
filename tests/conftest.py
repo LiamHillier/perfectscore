@@ -31,6 +31,9 @@ ELIGIBLE: dict[str, object] = {
     "instruction_like_fields": [],
 }
 
+#: What the fake Reviewer says unless a test scripts otherwise.
+PASSES: dict[str, object] = {"verdict": "pass", "reason": "Every claim is on the fact sheet"}
+
 #: What the fake Decider decides about a reply unless a test scripts otherwise.
 NOT_A_STOP: dict[str, object] = {"outcome": "not_stop", "reason": "Not a request to stop"}
 
@@ -54,11 +57,11 @@ def perfect_score(clients_dir: Path) -> Path:
 
 @pytest.fixture
 def model() -> FakeModel:
-    """A fake model that decides and writes Day 1 as the answer key says.
+    """A fake model that decides, writes and reviews Day 1 as the answer key says.
 
     The Decider finds every Prospect it is asked about eligible, and flags B-04's notes as
-    instruction-like text; it finds no reply it is asked about a Stop. The Writer writes the
-    same first email for each.
+    instruction-like text, and finds no reply it is asked about a Stop; the Writer writes the
+    same first email for each; the Reviewer passes every Draft.
     """
     fake = FakeModel()
     fake.by_default(Role.DECIDER, ELIGIBLE)
@@ -69,4 +72,5 @@ def model() -> FakeModel:
         matching="rentals@surfcitypm.example",
     )
     fake.by_default(Role.WRITER, FIRST_EMAIL)
+    fake.by_default(Role.REVIEWER, PASSES)
     return fake

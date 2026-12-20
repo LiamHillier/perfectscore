@@ -12,6 +12,7 @@ from outreach import (
     Decision,
     Draft,
     DraftStatus,
+    HandOffCause,
     ItemKind,
     Message,
     MessageKind,
@@ -22,6 +23,7 @@ from outreach import (
     Suppression,
     approve,
     approve_all,
+    list_handoffs,
     list_outbox,
     list_queue,
     list_suppressions,
@@ -384,6 +386,62 @@ def test_a_reply_naming_no_thread_is_passed_to_a_person_once(
     assert decision.reason == f"No Thread {thread} to match it to, so passed to a person"
     assert not any("Please stop emailing us." in request.user for request in model.requests)
     assert again.nothing_new
+
+
+def test_a_model_error_on_a_reply_defers_it_alone_and_a_rerun_takes_it_up(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    run_day(perfect_score, DAY_1, model)
+    approve_all(perfect_score, APPROVED_AT)
+    model.fail(Role.DECIDER, "overloaded", matching=RATHER_NOT)
+    add_reply(perfect_score, "B-04", "2026-12-22T08:10+10:00", RATHER_NOT)
+
+    first = run_day(perfect_score, DAY_2, model)
+
+    b04 = reply_decision(first, "B-04")
+    assert first.status is RunStatus.COMPLETED_WITH_DEFERRED
+    assert (b04.outcome, b04.rule, b04.reason) == (Outcome.DEFERRED, "Model error", "overloaded")
+    assert reply_decision(first, "B-02").outcome is Outcome.STOP
+    assert len(read_thread(perfect_score, "B-04").messages) == 1
+    assert read_thread(perfect_score, "B-04").business.state is BusinessState.CONTACTED
+
+    model.script(Role.DECIDER, {"outcome": "stop", "reason": "Asks to stop"}, matching=RATHER_NOT)
+    second = run_day(perfect_score, DAY_2, model)
+
+    assert [d.item_id for d in second.decisions] == ["B-04 2026-12-22T08:10+10:00"]
+    assert second.status is RunStatus.COMPLETED
+    assert [m.text for m in read_thread(perfect_score, "B-04").messages[1:]] == [RATHER_NOT]
+    assert read_thread(perfect_score, "B-04").business.state is BusinessState.SUPPRESSED
+
+
+def test_a_reply_passed_to_a_person_opens_a_handoff_saying_what_caused_it(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    add_reply(perfect_score, "B-99", "2026-12-22T10:00+10:00", "Who is this?\nPlease explain.")
+    run_day_1_approve_all_then_day_2(perfect_score, model)
+    add_reply(perfect_score, "B-02", "2027-01-10T09:00+10:00", CHANGED_MIND, day="2027-01-11")
+
+    run_day(perfect_score, date(2027, 1, 11), model)
+
+    unknown, suppressed = list_handoffs(perfect_score)
+    assert (unknown.cause, unknown.thread, unknown.item_kind, unknown.item_id) == (
+        HandOffCause.UNKNOWN_THREAD,
+        "B-99",
+        ItemKind.REPLY,
+        "B-99 2026-12-22T10:00+10:00",
+    )
+    assert (
+        unknown.summary
+        == 'Reply on Thread B-99, which does not exist: "Who is this? Please explain."'
+    )
+    assert (suppressed.cause, suppressed.thread, suppressed.business) == (
+        HandOffCause.SUPPRESSED_SENDER,
+        "B-02",
+        "Northside Finance Brokers",
+    )
+    assert suppressed.summary == (
+        "Reply from a Suppressed Business: it stays Suppressed and is never answered"
+    )
 
 
 def test_a_replies_file_with_a_time_that_is_not_a_time_stops_the_run(

@@ -140,6 +140,12 @@ class SystemRule(StrEnum):
     STOP_DECIDER = "Stop (Decider)"
     #: A reply named a Thread that does not exist.
     UNKNOWN_THREAD = "Unknown Thread"
+    #: The item's Draft failed a code check, so it went to a person.
+    DRAFT_CHECK = "Draft check"
+    #: The item's Draft failed the Reviewer, so it went to a person.
+    REVIEWER = "Reviewer"
+    #: A model gave no usable answer about the item, so it was deferred.
+    MODEL_ERROR = "Model error"
 
 
 @dataclass(frozen=True)

@@ -1,30 +1,36 @@
-"""What the command line prints: the run report, the Approval queue, approvals, the Outbox
-and a Thread."""
+"""What the command line prints: the run report, the run log, the Approval queue, approvals,
+the Outbox, a Thread and the Hand-offs."""
 
+import math
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from outreach.core import RunResult
-from outreach.domain import Draft, ItemKind, MessageKind, OutboxEntry, Outcome, Thread
+from outreach.domain import (
+    Draft,
+    HandOff,
+    ItemKind,
+    MessageKind,
+    OutboxEntry,
+    Outcome,
+    RoleUsage,
+    Run,
+    Thread,
+)
 
 
 def render_run_report(result: RunResult) -> str:
-    """Every decision of a run, one line each, with its outcome, rule and reason: the replies
-    first, as the run reads them first, then the Prospects."""
+    """Every decision of a run, one line each with its outcome, rule and reason (the replies
+    first, as the run reads them first, then the Prospects), then the run's figures: what it
+    read, its counts by outcome, and what each role cost."""
     if result.nothing_new:
         return (
             f"{result.client_name}: run of {result.run_date.isoformat()}: nothing new\n"
             "Every item for this date has already been processed. Nothing was changed.\n"
         )
     lines = [f"{result.client_name}: run of {result.run_date.isoformat()} ({result.status})"]
-    for kind, heading, column in (
-        (ItemKind.REPLY, "Replies read", "Reply"),
-        (ItemKind.PROSPECT, "Prospects read", "Prospect"),
-    ):
+    for kind, column in ((ItemKind.REPLY, "Reply"), (ItemKind.PROSPECT, "Prospect")):
         decisions = [d for d in result.decisions if d.item_kind is kind]
-        counts = Counter(decision.outcome for decision in decisions)
-        tally = ", ".join(f"{outcome} {counts[outcome]}" for outcome in Outcome if counts[outcome])
-        lines += ["", f"{heading}: {len(decisions)}" + (f" ({tally})" if tally else "")]
         if decisions:
             lines += [
                 "",
@@ -33,7 +39,27 @@ def render_run_report(result: RunResult) -> str:
                     [(d.item_id, d.subject, d.outcome, d.rule, d.reason) for d in decisions],
                 ),
             ]
+    read = Counter(decision.item_kind for decision in result.decisions)
+    outcomes = Counter(decision.outcome for decision in result.decisions)
+    lines += ["", *_figures(read[ItemKind.PROSPECT], read[ItemKind.REPLY], outcomes, result.usage)]
     return "\n".join(lines) + "\n"
+
+
+def render_runs(runs: Sequence[Run]) -> str:
+    """The run log: every run, oldest first, with its status and figures."""
+    if not runs:
+        return "There are no runs yet.\n"
+    blocks = [f"Runs: {len(runs)}"]
+    for run in runs:
+        lines = [f"Run {run.run_id}  {run.run_date.isoformat()}  {run.status}"]
+        if run.alert is not None:
+            lines += [
+                f"Alert: {run.alert.path}: {run.alert.cause}",
+                f"Alert file: {run.alert.file}",
+            ]
+        lines += _figures(run.prospects_read, run.replies_read, run.outcomes, run.usage)
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks) + "\n"
 
 
 def render_queue(drafts: Sequence[Draft]) -> str:
@@ -106,9 +132,97 @@ _MESSAGE_KINDS = {
 }
 
 
-def _table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:
-    widths = [max(len(row[i]) for row in [header, *rows]) for i in range(len(header) - 1)]
+def render_handoffs(handoffs: Sequence[HandOff]) -> str:
+    """The open Hand-offs: each with its Thread, cause and one-line summary, and the failed
+    Draft it carries in full, with every check's result."""
+    if not handoffs:
+        return "There are no open Hand-offs.\n"
+    lines = [f"{len(handoffs)} open Hand-off{'' if len(handoffs) == 1 else 's'}"]
+    for handoff in handoffs:
+        lines += [
+            "",
+            "-" * 72,
+            f"Hand-off {handoff.id}  Thread {handoff.thread}  {handoff.business}",
+            f"Cause: {handoff.cause}",
+            f"Summary: {handoff.summary}",
+        ]
+        if (draft := handoff.draft) is not None:
+            lines += [
+                "",
+                f"Failed Draft {draft.id}",
+                f"To: {draft.recipient}",
+                f"Subject: {draft.subject}",
+                *(
+                    f"  {'passed' if check.passed else 'FAILED'}  {check.name}: {check.reason}"
+                    for check in draft.checks
+                ),
+                "",
+                draft.text,
+            ]
+    return "\n".join(lines) + "\n"
+
+
+def _figures(
+    prospects_read: int,
+    replies_read: int,
+    outcomes: Mapping[Outcome, int],
+    usage: Sequence[RoleUsage],
+) -> list[str]:
+    """What a run read, its counts by outcome, and each role's calls, tokens and cost."""
+    lines = [f"Read: {_count(prospects_read, 'Prospect')}, {_count(replies_read, 'reply')}"]
+    tally = ", ".join(
+        f"{outcome} {outcomes[outcome]}" for outcome in Outcome if outcomes.get(outcome)
+    )
+    if tally:
+        lines.append(f"Outcomes: {tally}")
+    if usage:
+        rows = [
+            _spend(
+                str(u.role).capitalize(),
+                u.model,
+                (u.calls, u.input_tokens, u.output_tokens),
+                u.cost_usd,
+            )
+            for u in usage
+        ]
+        total = _spend(
+            "Total",
+            "",
+            (
+                sum(u.calls for u in usage),
+                sum(u.input_tokens for u in usage),
+                sum(u.output_tokens for u in usage),
+            ),
+            math.fsum(u.cost_usd for u in usage),
+        )
+        lines += _table(
+            ("Role", "Model", "Calls", "Tokens in", "Tokens out", "Cost"),
+            [*rows, total],
+            numeric_from=2,
+        )
+    return lines
+
+
+def _count(number: int, noun: str) -> str:
+    plural = noun[:-1] + "ies" if noun.endswith("y") else noun + "s"
+    return f"{number} {noun if number == 1 else plural}"
+
+
+def _spend(label: str, model: str, counts: tuple[int, int, int], cost_usd: float) -> list[str]:
+    """One row of the cost table: the calls, tokens in and tokens out, then the cost."""
+    return [label, model, *(f"{count:,}" for count in counts), f"${cost_usd:,.4f}"]
+
+
+def _table(
+    header: Sequence[str], rows: Sequence[Sequence[str]], *, numeric_from: int | None = None
+) -> list[str]:
+    """Columns padded to line up. Columns from ``numeric_from`` on are aligned right."""
+    first_numeric = len(header) if numeric_from is None else numeric_from
+    widths = [max(len(row[i]) for row in [header, *rows]) for i in range(len(header))]
     return [
-        "  ".join([*(cell.ljust(width) for cell, width in zip(row, widths, strict=False)), row[-1]])
+        "  ".join(
+            cell.rjust(width) if column >= first_numeric else cell.ljust(width)
+            for column, (cell, width) in enumerate(zip(row, widths, strict=True))
+        ).rstrip()
         for row in [header, *rows]
     ]

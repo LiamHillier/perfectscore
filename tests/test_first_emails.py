@@ -4,9 +4,7 @@ Business, decided by the Decider and written by the Writer (both the fake model 
 from datetime import date
 from pathlib import Path
 
-import pytest
-
-from outreach import DraftStatus, ModelError, Outcome, list_queue, run_day
+from outreach import DraftStatus, Outcome, list_queue, run_day
 from outreach.model import Role
 from tests.conftest import FIRST_EMAIL
 from tests.fakes.model import FakeModel
@@ -111,7 +109,7 @@ def test_the_facts_a_first_email_leaves_out_are_named_in_the_rules_file(
         assert "A free online credit education course" not in request.user
 
 
-def test_a_writer_naming_a_fact_it_was_not_given_is_refused(
+def test_a_writer_naming_a_fact_it_was_not_given_is_deferred(
     perfect_score: Path, model: FakeModel
 ) -> None:
     model.script(
@@ -120,10 +118,13 @@ def test_a_writer_naming_a_fact_it_was_not_given_is_refused(
         matching="hello@northsidefinance.example",
     )
 
-    with pytest.raises(ModelError, match="Booking time"):
-        run_day(perfect_score, DAY_1, model)
+    (b02,) = [d for d in run_day(perfect_score, DAY_1, model).decisions if d.item_id == "B-02"]
 
-    assert list_queue(perfect_score) == []
+    assert (b02.outcome, b02.reason) == (
+        Outcome.DEFERRED,
+        "the Writer named Facts it was not given: Booking time",
+    )
+    assert "B-02" not in [draft.thread for draft in list_queue(perfect_score)]
 
 
 def test_a_claimed_business_is_not_drafted_for_again(perfect_score: Path, model: FakeModel) -> None:

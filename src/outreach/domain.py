@@ -1,10 +1,13 @@
 """The values every part of the core passes around. The words are the glossary's."""
 
+import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
+
+from outreach.model import Role
 
 
 @dataclass(frozen=True)
@@ -51,10 +54,14 @@ class Outcome(StrEnum):
     STOP = "stop"
     #: A reply that is not a Stop. It is added to its Thread; nothing is drafted for it.
     NOT_A_STOP = "not a stop"
+    #: A model gave no usable answer. Not processed: a later run of its date takes it up.
+    DEFERRED = "deferred"
 
 
 class RunStatus(StrEnum):
     COMPLETED = "completed"
+    #: Completed, but a model gave no usable answer for at least one item.
+    COMPLETED_WITH_DEFERRED = "completed with deferred items"
     #: Stopped before doing anything, because a Client file was missing or invalid.
     STOPPED = "stopped"
 
@@ -72,6 +79,22 @@ class Alert:
 
 
 @dataclass(frozen=True)
+class RoleUsage:
+    """What one role's calls in a run cost, with the model that answered them.
+
+    A call that failed counts as a call; it reports the tokens it used, if any.
+    """
+
+    role: Role
+    model: str
+    calls: int
+    input_tokens: int
+    output_tokens: int
+    #: In US dollars, at the prices the environment file gives for the role.
+    cost_usd: float
+
+
+@dataclass(frozen=True)
 class Run:
     """One run of the pipeline as the run log keeps it."""
 
@@ -80,6 +103,18 @@ class Run:
     status: RunStatus
     #: Why the run stopped. Only a stopped run has one.
     alert: Alert | None = None
+    #: The new Prospects and replies the run took up: each has one decision in the run.
+    prospects_read: int = 0
+    replies_read: int = 0
+    #: How many decisions had each outcome. An outcome no decision had is left out.
+    outcomes: Mapping[Outcome, int] = field(default_factory=dict)
+    #: For each role the run asked, in role order: calls, tokens and cost.
+    usage: tuple[RoleUsage, ...] = ()
+
+    @property
+    def cost_usd(self) -> float:
+        """The run's total cost in US dollars."""
+        return math.fsum(role.cost_usd for role in self.usage)
 
 
 class ItemKind(StrEnum):
@@ -130,7 +165,8 @@ class Decision:
 class BusinessState(StrEnum):
     """Where a Business stands. A Business never drafted for is new and has no record."""
 
-    #: Has a Draft in the Approval queue, so is never drafted for again.
+    #: Has a Draft in the Approval queue, or one that failed its checks and went to a person,
+    #: so is never drafted for again.
     CLAIMED = "claimed"
     #: A Draft for it was approved and written to the Outbox. Contacted at most once
     #: outside its own Thread.
@@ -180,6 +216,18 @@ class DraftStatus(StrEnum):
     REJECTED = "rejected"
     #: Taken out of the Approval queue by a run, because it no longer holds. It records why.
     WITHDRAWN = "withdrawn"
+    #: Failed a code check or the Reviewer, so it went to a person as a Hand-off instead of
+    #: the Approval queue. It can never be approved.
+    FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    """One check a Draft was put through: its name, whether it passed, and why in one line."""
+
+    name: str
+    passed: bool
+    reason: str
 
 
 @dataclass(frozen=True)
@@ -199,6 +247,9 @@ class Draft:
     #: The names of the Facts the Writer used.
     facts_used: tuple[str, ...]
     status: DraftStatus
+    #: Every check the Draft was put through, passes included: the code checks in order, then
+    #: the Reviewer's verdict. The Reviewer is not asked about a Draft a code check failed.
+    checks: tuple[CheckResult, ...]
     #: Why it was withdrawn, in one line. Only a withdrawn Draft has one.
     withdrawn_reason: str | None = None
 
@@ -240,7 +291,8 @@ class NotFoundError(LookupError):
 
 
 class RefusedError(Exception):
-    """A person's action was refused, because a Guarantee or a Draft's state forbids it.
+    """A person's action was refused, because a Guarantee, a Draft's state or a Hand-off's
+    state forbids it.
 
     ``reason`` is the one line that says why. Nothing was changed.
     """
@@ -262,3 +314,48 @@ class OutboxEntry:
     text: str
     #: The real time a person approved it, as the caller passed it in.
     approved_at: datetime
+
+
+class HandOffCause(StrEnum):
+    """What sent an item to a person."""
+
+    #: Its Draft failed a code check.
+    DRAFT_CHECK = "draft check"
+    #: Its Draft failed the Reviewer.
+    REVIEWER = "reviewer"
+    #: The Decider was unsure about it.
+    DECIDER_UNSURE = "decider unsure"
+    #: A reply named a Thread that does not exist.
+    UNKNOWN_THREAD = "unknown thread"
+    #: A reply came from a Business already Suppressed by a Stop.
+    SUPPRESSED_SENDER = "suppressed sender"
+
+
+class HandOffStatus(StrEnum):
+    OPEN = "open"
+    #: Closed by a person, with a note.
+    RESOLVED = "resolved"
+
+
+@dataclass(frozen=True)
+class HandOff:
+    """An item passed to a person, with a one-line summary of why."""
+
+    id: int
+    #: The Thread it belongs to: named by the Prospect its Business was first drafted for, or
+    #: for a Prospect not yet drafted for, by that Prospect.
+    thread: str
+    #: The Business's name, as its Prospect gave it.
+    business: str
+    cause: HandOffCause
+    #: One line: why it came to a person.
+    summary: str
+    status: HandOffStatus
+    #: The run that opened it, and the item that caused it, as that run's decision names it.
+    run_id: int | None
+    item_kind: ItemKind
+    item_id: str
+    #: The failed Draft it carries, for a Hand-off caused by a failed check.
+    draft: Draft | None = None
+    #: What the person who resolved it wrote.
+    note: str | None = None

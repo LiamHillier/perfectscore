@@ -10,6 +10,9 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
 
+from pydantic import BaseModel
+
+from outreach.checks import check_draft
 from outreach.client import (
     Client,
     ClientFolderError,
@@ -25,9 +28,13 @@ from outreach.domain import (
     Alert,
     Business,
     BusinessState,
+    CheckResult,
     Decision,
     Draft,
     DraftStatus,
+    HandOff,
+    HandOffCause,
+    HandOffStatus,
     ItemKind,
     NotFoundError,
     OutboxEntry,
@@ -35,14 +42,15 @@ from outreach.domain import (
     Prospect,
     RefusedError,
     Reply,
+    RoleUsage,
     Run,
     RunStatus,
     Suppression,
     Thread,
 )
 from outreach.memory import Memory, open_memory
-from outreach.model import Model
-from outreach.roles import decide_prospect, decide_reply, write_first_email
+from outreach.model import Model, ModelError, ModelReply, ModelRequest, Role, Usage
+from outreach.roles import decide_prospect, decide_reply, review_draft, write_first_email
 from outreach.rules import SystemRule, check_prospects, contact_refusal, stop_keyword
 
 
@@ -60,11 +68,46 @@ class RunResult:
     decisions: tuple[Decision, ...]
     #: Why the run stopped. Only a stopped run has one.
     alert: Alert | None = None
+    #: For each role the run asked, in role order: calls, tokens and cost.
+    usage: tuple[RoleUsage, ...] = ()
 
     @property
     def nothing_new(self) -> bool:
         """Every item for the date was already processed, so nothing changed."""
         return self.run_id is None
+
+
+class _Meter:
+    """Passes each question on to a model, and keeps what every call cost by role."""
+
+    def __init__(self, model: Model) -> None:
+        self._model = model
+        self._calls: list[tuple[Role, Usage]] = []
+
+    def ask[T: BaseModel](self, request: ModelRequest[T]) -> ModelReply[T]:
+        try:
+            reply = self._model.ask(request)
+        except ModelError as error:
+            if error.usage is not None:
+                self._calls.append((request.role, error.usage))
+            raise
+        self._calls.append((request.role, reply.usage))
+        return reply
+
+    def usage(self) -> tuple[RoleUsage, ...]:
+        """Calls, tokens and cost for each role and the model that answered, in role order."""
+        totals: dict[tuple[Role, str], RoleUsage] = {}
+        for role, call in sorted(self._calls, key=lambda c: list(Role).index(c[0])):
+            total = totals.get((role, call.model), RoleUsage(role, call.model, 0, 0, 0, 0.0))
+            totals[role, call.model] = RoleUsage(
+                role=role,
+                model=call.model,
+                calls=total.calls + 1,
+                input_tokens=total.input_tokens + call.input_tokens,
+                output_tokens=total.output_tokens + call.output_tokens,
+                cost_usd=total.cost_usd + call.cost_usd,
+            )
+        return tuple(totals.values())
 
 
 @dataclass(frozen=True)
@@ -73,6 +116,22 @@ class _FirstEmail:
     subject: str
     text: str
     facts_used: tuple[str, ...]
+    #: Every check's result, passes included.
+    checks: tuple[CheckResult, ...]
+
+    @property
+    def failed(self) -> tuple[CheckResult, ...]:
+        return tuple(check for check in self.checks if not check.passed)
+
+
+@dataclass(frozen=True)
+class _NewHandOff:
+    """A Hand-off a run opens for a Prospect, with the failed first email it carries, if any."""
+
+    prospect: Prospect
+    cause: HandOffCause
+    summary: str
+    email: _FirstEmail | None = None
 
 
 def run_day(client_folder: Path, run_date: date, model: Model) -> RunResult:
@@ -93,6 +152,12 @@ def run_day(client_folder: Path, run_date: date, model: Model) -> RunResult:
 
     Then each new Prospect is checked against the Field rules and the Guarantees; the Decider
     judges each one that passes, and the Writer drafts a first email for each it says to.
+    A first email that passes the code checks and the Reviewer is queued; one that fails
+    either, and a Prospect the Decider is unsure about, goes to a person as a Hand-off.
+
+    A Prospect a model gives no usable answer about is deferred: it gets no Draft and is not
+    marked processed, the rest of the run carries on, and the run completes with deferred
+    items. A later run of the same date takes up only the deferred ones.
     """
     require_client_folder(client_folder)
     try:
@@ -116,11 +181,12 @@ def run_day(client_folder: Path, run_date: date, model: Model) -> RunResult:
             status=RunStatus.COMPLETED,
             decisions=(),
         )
+    meter = _Meter(model)
     # Replies come first, so that a Stop received overnight is in force before anything
     # is drafted.
     read_replies = []
     for reply in replies:
-        read = _read_reply(model, client, reply, businesses, waiting)
+        read = _read_reply(meter, client, reply, businesses, waiting)
         read_replies.append(read)
         if read.suppresses is not None:
             businesses[read.suppresses.domain] = replace(
@@ -134,38 +200,74 @@ def run_day(client_folder: Path, run_date: date, model: Model) -> RunResult:
     decisions = check_prospects(
         prospects, client.rules.field_rules, client.do_not_contact, businesses
     )
-    first_emails = []
+    queued: list[_FirstEmail] = []
+    handoffs: list[_NewHandOff] = []
     for index, prospect in enumerate(prospects):
         if decisions[index].outcome is not Outcome.ELIGIBLE:
             continue
-        decisions[index] = decide_prospect(model, prospect, client.rules.judgement_rules)
-        if decisions[index].outcome is Outcome.DRAFT:
-            first_emails.append(_first_email(model, client, first_email_facts, prospect))
-    status = RunStatus.COMPLETED
+        try:
+            decision = decide_prospect(meter, prospect, client.rules.judgement_rules)
+            email = None
+            if decision.outcome is Outcome.DRAFT:
+                email = _first_email(meter, client, first_email_facts, prospect)
+        except ModelError as error:
+            decisions[index] = _deferred(
+                ItemKind.PROSPECT, prospect.id, prospect.business_name, error
+            )
+            continue
+        if email is not None and email.failed:
+            handoff = _failed_draft(email)
+            decision = _handed_off(decision, handoff)
+            handoffs.append(handoff)
+        elif email is not None:
+            queued.append(email)
+        elif decision.outcome is Outcome.HAND_OFF:
+            handoffs.append(_NewHandOff(prospect, HandOffCause.DECIDER_UNSURE, decision.reason))
+        decisions[index] = decision
+    deferred = {d.item_id for d in decisions if d.outcome is Outcome.DEFERRED}
+    status = (
+        RunStatus.COMPLETED_WITH_DEFERRED
+        if deferred or any(read.deferred for read in read_replies)
+        else RunStatus.COMPLETED
+    )
+    usage = meter.usage()
     with open_memory(client_folder) as memory, memory.transaction():
         run_id = memory.add_run(run_date, status)
+        memory.add_usage(run_id, usage)
         for read in read_replies:
-            if read.business is not None:
-                memory.add_reply(read.business.domain, read.reply)
-            if read.suppresses is not None:
-                memory.suppress(read.suppresses.domain, run_date, read.reply.id, read.decision.rule)
-            for draft_id in read.withdraws:
-                memory.withdraw_draft(draft_id, read.withdrawn_reason)
+            _remember_reply(memory, run_id, run_date, read)
         memory.add_decisions(run_id, [read.decision for read in read_replies])
-        memory.mark_processed(run_date, ItemKind.REPLY, [read.reply.id for read in read_replies])
+        memory.mark_processed(
+            run_date, ItemKind.REPLY, [read.reply.id for read in read_replies if not read.deferred]
+        )
         memory.add_prospects(run_date, prospects)
         memory.add_decisions(run_id, decisions)
-        for email in first_emails:
-            memory.add_first_email(
-                run_id, email.prospect, email.subject, email.text, email.facts_used
+        for email in queued:
+            _add_first_email(memory, run_id, email, DraftStatus.QUEUED)
+        for handoff in handoffs:
+            draft_id = None
+            if handoff.email is not None:
+                draft_id = _add_first_email(memory, run_id, handoff.email, DraftStatus.FAILED)
+            memory.add_handoff(
+                run_id,
+                ItemKind.PROSPECT,
+                handoff.prospect.id,
+                thread=handoff.prospect.id,
+                business=handoff.prospect.business_name,
+                cause=handoff.cause,
+                summary=handoff.summary,
+                draft_id=draft_id,
             )
-        memory.mark_processed(run_date, ItemKind.PROSPECT, [p.id for p in prospects])
+        memory.mark_processed(
+            run_date, ItemKind.PROSPECT, [p.id for p in prospects if p.id not in deferred]
+        )
     return RunResult(
         run_id=run_id,
         client_name=client.identity.name,
         run_date=run_date,
         status=status,
         decisions=(*(read.decision for read in read_replies), *decisions),
+        usage=usage,
     )
 
 
@@ -181,11 +283,18 @@ class _ReadReply:
     #: The queued Drafts a Stop withdraws, and why.
     withdraws: tuple[int, ...] = ()
     withdrawn_reason: str = ""
+    #: What sends the reply to a person, and the one-line summary; None when nothing does.
+    handoff: tuple[HandOffCause, str] | None = None
 
     @property
     def suppresses(self) -> Business | None:
         """The Business the reply Suppresses; None when it is not a Stop."""
         return self.business if self.decision.outcome is Outcome.STOP else None
+
+    @property
+    def deferred(self) -> bool:
+        """A model gave no usable answer: the reply changes nothing and is not processed."""
+        return self.decision.outcome is Outcome.DEFERRED
 
 
 def _read_reply(
@@ -198,7 +307,8 @@ def _read_reply(
     """Match a reply to its Thread and decide whether it is a Stop: the keyword check in
     code first, then the Decider. A Stop withdraws every Draft waiting for the Business.
 
-    A reply naming no Thread, or from a Business already Suppressed, goes to a person.
+    A reply naming no Thread, or from a Business already Suppressed, goes to a person. A
+    reply the Decider gives no usable answer about is deferred.
     """
     business = next((b for b in businesses.values() if b.thread == reply.thread), None)
     if business is None:
@@ -214,6 +324,11 @@ def _read_reply(
                 rule=SystemRule.UNKNOWN_THREAD,
                 reason=f"No Thread {reply.thread} to match it to, so passed to a person",
             ),
+            handoff=(
+                HandOffCause.UNKNOWN_THREAD,
+                f"Reply on Thread {reply.thread}, which does not exist: "
+                f'"{" ".join(reply.message.split())}"',
+            ),
         )
     if business.state is BusinessState.SUPPRESSED:
         # A Stop is never lifted, whatever a later reply says: a person reads it.
@@ -228,6 +343,10 @@ def _read_reply(
                 rule=SystemRule.SUPPRESSED,
                 reason="From a Suppressed Business, so passed to a person; it stays Suppressed",
             ),
+            handoff=(
+                HandOffCause.SUPPRESSED_SENDER,
+                "Reply from a Suppressed Business: it stays Suppressed and is never answered",
+            ),
         )
     keyword = stop_keyword(reply.message, client.rules.stop_keywords)
     if keyword is not None:
@@ -240,7 +359,10 @@ def _read_reply(
             reason=f'Matched the Stop keyword "{keyword}"',
         )
     else:
-        decision = decide_reply(model, reply, business.name)
+        try:
+            decision = decide_reply(model, reply, business.name)
+        except ModelError as error:
+            decision = _deferred(ItemKind.REPLY, reply.id, business.name, error)
     if decision.outcome is not Outcome.STOP:
         return _ReadReply(reply=reply, business=business, decision=decision)
     withdraws = tuple(draft.id for draft in waiting if draft.thread == business.thread)
@@ -258,16 +380,108 @@ def _read_reply(
     )
 
 
+def _remember_reply(memory: Memory, run_id: int, run_date: date, read: _ReadReply) -> None:
+    """Append a reply to its Thread and make what it decided so: a Suppression and any
+    withdrawals for a Stop, a Hand-off for a reply that goes to a person. A deferred reply
+    changes nothing, so the next run of its date reads it afresh."""
+    if read.deferred:
+        return
+    if read.business is not None:
+        memory.add_reply(read.business.domain, read.reply)
+    if read.suppresses is not None:
+        memory.suppress(read.suppresses.domain, run_date, read.reply.id, read.decision.rule)
+    for draft_id in read.withdraws:
+        memory.withdraw_draft(draft_id, read.withdrawn_reason)
+    if read.handoff is not None:
+        cause, summary = read.handoff
+        memory.add_handoff(
+            run_id,
+            ItemKind.REPLY,
+            read.reply.id,
+            thread=read.reply.thread,
+            business=read.decision.subject,
+            cause=cause,
+            summary=summary,
+        )
+
+
 def _first_email(
     model: Model, client: Client, facts: Mapping[str, str], prospect: Prospect
 ) -> _FirstEmail:
-    """The Writer writes the email; code sets the subject and appends the unsubscribe line."""
+    """The Writer writes the email; code sets the subject, appends the unsubscribe line and
+    runs the code checks; the Reviewer then checks it against the Facts it was written from.
+    The Reviewer is not asked about an email a code check failed."""
     written = write_first_email(model, client.skill.body, client.identity, facts, prospect)
+    text = f"{written.body.rstrip()}\n\n{client.identity.unsubscribe_line}"
+    checks = check_draft(
+        text,
+        client_name=client.identity.name,
+        unsubscribe_line=client.identity.unsubscribe_line,
+        promise_wording=client.rules.promise_wording,
+    )
+    if all(check.passed for check in checks):
+        checks = (*checks, review_draft(model, client.identity, facts, text))
     return _FirstEmail(
         prospect=prospect,
         subject=client.identity.first_email_subject,
-        text=f"{written.body.rstrip()}\n\n{client.identity.unsubscribe_line}",
+        text=text,
         facts_used=tuple(written.facts_used),
+        checks=checks,
+    )
+
+
+def _failed_draft(email: _FirstEmail) -> _NewHandOff:
+    """The Hand-off for a first email that failed its checks, with the one-line reason.
+
+    The Reviewer is asked only once every code check has passed, so a failed Reviewer is the
+    one failure there is."""
+    reviewer_failed = email.failed[0].name == SystemRule.REVIEWER
+    return _NewHandOff(
+        prospect=email.prospect,
+        cause=HandOffCause.REVIEWER if reviewer_failed else HandOffCause.DRAFT_CHECK,
+        summary="; ".join(check.reason for check in email.failed),
+        email=email,
+    )
+
+
+#: The rule a decision names when an item's Draft failed, for each cause.
+_FAILED_DRAFT_RULE = {
+    HandOffCause.DRAFT_CHECK: SystemRule.DRAFT_CHECK,
+    HandOffCause.REVIEWER: SystemRule.REVIEWER,
+}
+
+
+def _handed_off(decision: Decision, handoff: _NewHandOff) -> Decision:
+    """The decision on an item whose Draft failed, so went to a person instead of the queue."""
+    return replace(
+        decision,
+        outcome=Outcome.HAND_OFF,
+        rule=str(_FAILED_DRAFT_RULE[handoff.cause]),
+        reason=handoff.summary,
+    )
+
+
+def _add_first_email(memory: Memory, run_id: int, email: _FirstEmail, status: DraftStatus) -> int:
+    return memory.add_first_email(
+        run_id,
+        email.prospect,
+        email.subject,
+        email.text,
+        email.facts_used,
+        email.checks,
+        status,
+    )
+
+
+def _deferred(kind: ItemKind, item_id: str, subject: str, error: ModelError) -> Decision:
+    """An item a model gave no usable answer about: nothing done, and the error as the reason."""
+    return Decision(
+        item_kind=kind,
+        item_id=item_id,
+        subject=subject,
+        outcome=Outcome.DEFERRED,
+        rule=SystemRule.MODEL_ERROR,
+        reason=" ".join(str(error).split()),
     )
 
 
@@ -392,6 +606,31 @@ def list_queue(client_folder: Path) -> list[Draft]:
         return memory.queue()
 
 
+def list_handoffs(client_folder: Path) -> list[HandOff]:
+    """The open Hand-offs, oldest first, each with any failed Draft it carries."""
+    with open_memory(require_client_folder(client_folder)) as memory:
+        return memory.handoffs(HandOffStatus.OPEN)
+
+
+def resolve_handoff(client_folder: Path, handoff_id: int, note: str) -> HandOff:
+    """Close an open Hand-off with a person's note. No email is drafted.
+
+    Raises RefusedError, saying why, for a Hand-off that does not exist or is not open, or for a
+    note with nothing in it.
+    """
+    note = note.strip()
+    if not note:
+        raise RefusedError(f"Hand-off {handoff_id} needs a note to be resolved")
+    with open_memory(require_client_folder(client_folder)) as memory, memory.transaction():
+        handoff = memory.handoff(handoff_id)
+        if handoff is None:
+            raise RefusedError(f"There is no Hand-off {handoff_id}")
+        if handoff.status is not HandOffStatus.OPEN:
+            raise RefusedError(f"Hand-off {handoff_id} is already {handoff.status}")
+        memory.resolve_handoff(handoff_id, note)
+    return replace(handoff, status=HandOffStatus.RESOLVED, note=note)
+
+
 def list_decisions(client_folder: Path, run_id: int) -> list[Decision]:
     """One run's decisions, in the order they were made."""
     with open_memory(client_folder) as memory:
@@ -406,8 +645,9 @@ def list_suppressions(client_folder: Path) -> list[Suppression]:
 
 
 def list_runs(client_folder: Path) -> list[Run]:
-    """Every run of the Client, oldest first, with its status and any alert."""
-    with open_memory(client_folder) as memory:
+    """Every run of the Client, oldest first: its status, any alert, the Prospects and replies
+    it read, its counts by outcome, and each role's calls, tokens and cost."""
+    with open_memory(require_client_folder(client_folder)) as memory:
         return memory.runs()
 
 
