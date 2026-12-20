@@ -100,6 +100,7 @@ const api = {
   'GET /api/served-client': json(200, { client: 'perfect-score' }),
   [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
   [`GET ${CLIENT}/runs`]: json(200, runs),
+  [`GET ${CLIENT}/simulation`]: json(200, { dates: [], next_date: null, running: null }),
   [`GET ${CLIENT}/outbox`]: json(200, []),
 }
 

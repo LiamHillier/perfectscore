@@ -373,16 +373,26 @@ def test_the_dashboards_types_come_from_the_current_openapi_document() -> None:
     )
 
 
-def test_there_is_no_endpoint_that_starts_a_run(api: TestClient) -> None:
+def test_the_only_writes_are_a_persons_actions_and_the_simulations_runs_and_start_over(
+    api: TestClient,
+) -> None:
     paths = api.get("/openapi.json").json()["paths"]
 
-    writes = sorted(path for path, operations in paths.items() if "post" in operations)
+    writes = sorted(
+        (path, method)
+        for path, operations in paths.items()
+        for method in operations
+        if method != "get"
+    )
 
     assert writes == [
-        "/api/clients/{client}/drafts/approve-all",
-        "/api/clients/{client}/drafts/{draft_id}/approve",
-        "/api/clients/{client}/drafts/{draft_id}/edit",
-        "/api/clients/{client}/drafts/{draft_id}/reject",
-        "/api/clients/{client}/handoffs/{handoff_id}/draft",
-        "/api/clients/{client}/handoffs/{handoff_id}/resolve",
+        ("/api/clients/{client}/drafts/approve-all", "post"),
+        ("/api/clients/{client}/drafts/{draft_id}/approve", "post"),
+        ("/api/clients/{client}/drafts/{draft_id}/edit", "post"),
+        ("/api/clients/{client}/drafts/{draft_id}/reject", "post"),
+        ("/api/clients/{client}/handoffs/{handoff_id}/draft", "post"),
+        ("/api/clients/{client}/handoffs/{handoff_id}/resolve", "post"),
+        ("/api/clients/{client}/simulation/run-again-without-fact-sheet", "post"),
+        ("/api/clients/{client}/simulation/run-next", "post"),
+        ("/api/clients/{client}/simulation/start-over", "post"),
     ]

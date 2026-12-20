@@ -4,12 +4,13 @@ import type { ReactNode } from 'react'
 
 import { Pill } from '@/components/ui/pill'
 import { latestRun, latestRunPill } from '@/features/runs/runs'
+import { SimulationControl } from '@/features/simulation/simulation-control'
 import { countsOf } from '@/features/threads/lists'
 import { clientQueries, useClient } from '@/lib/queries'
 
 /**
  * What every screen shares: the sidebar with the screens and the Client, and the top bar with the
- * latest run's date and status. The shell is as tall as the window and stays in place; a screen
+ * latest run's date and status and the simulation control. The shell is as tall as the window and stays in place; a screen
  * fills the rest under the top bar and scrolls only inside its own parts (see `layout.tsx`).
  */
 
@@ -85,10 +86,12 @@ export function Shell({ children }: { children: ReactNode }) {
             </span>
             <span className="font-medium text-ink">{screen?.label}</span>
           </div>
-          {/* The right-hand cluster: what holds on every screen, then the latest run. */}
+          {/* The right-hand cluster: what holds on every screen, the latest run, then the
+              simulation control that runs the next day. */}
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-12 text-fg-muted">Nothing is sent from here</span>
             <LatestRun />
+            <SimulationControl />
           </div>
         </div>
         {children}

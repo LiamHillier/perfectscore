@@ -18,11 +18,12 @@ export function json(status: number, body: unknown): Response {
   })
 }
 
-type Answer = Response | ((request: Request) => Response)
+type Answer = Response | ((request: Request) => Response | Promise<Response>)
 
 /**
  * Answer every request from `table`, keyed by method and path ('GET /api/served-client').
- * A request nothing answers fails the test. Returns the requests made, in order.
+ * A request nothing answers fails the test. An answer may be a promise, to hold the request
+ * open until the test settles it. Returns the requests made, in order.
  */
 export function stubApi(table: Record<string, Answer>): Request[] {
   const requests: Request[] = []
