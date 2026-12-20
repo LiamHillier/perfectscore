@@ -191,6 +191,13 @@ Each Client is a folder of plain files (rules, a Skill, a Fact sheet, an identit
 96. As the Client, I want an edited Draft to pass the same code checks, with the subject and unsubscribe line kept by code, so that no edit can drop my name or the unsubscribe line, make a promise, or ask for customer details.
 97. As an approver, I want an edited Draft marked as edited by a person, with the Writer's original kept, so that I can see what came from the Writer and what came from a person.
 
+### Simulating the days
+
+98. As the owner showing the system to the client, I want to run each day from the dashboard with one button, so that the client can watch the brief's three runs happen.
+99. As the owner, I want the simulation to run the Client's inbox dates in order with the real model, so that what the client sees is the real system.
+100. As the owner, I want to show Run 3 (the Fact sheet removed) from the dashboard without moving files by hand, so that the safe failure is part of the walk-through.
+101. As the owner, I want to start the walk-through over, so that I can show it again.
+
 ## Implementation Decisions
 
 ### Stack
@@ -298,7 +305,7 @@ The dashboard's design shows all of the above, so each is stored when it happens
 
 ### Dashboard
 
-Three screens: Threads, Runs and Setup. The top bar of each shows the latest run's date and status.
+Three screens: Threads, Runs and Setup. The top bar of each shows the latest run's date and status, and the simulation control (see "Simulating the days").
 
 **Threads** is the one place a person works.
 
@@ -322,7 +329,18 @@ Three screens: Threads, Runs and Setup. The top bar of each shows the latest run
 - No endpoint changes a rule, the Skill, the Fact sheet or any setting; the Client's files stay the only place those change. No secret is ever returned or shown.
 - A rules or identity file that fails validation is reported on the setup screen with the same message a run would stop with.
 
-**API.** Read endpoints for the list of Threads (each row carrying whether a Draft is waiting and any open Hand-off, so one request fills the list and its counts), a Thread, the Outbox, runs, one run's decisions, and the Client's setup. Write endpoints for approve (one or all), edit, reject, resolve and draft from a Hand-off. All take the Client's name. There is no endpoint that starts a run.
+**API.** Read endpoints for the list of Threads (each row carrying whether a Draft is waiting and any open Hand-off, so one request fills the list and its counts), a Thread, the Outbox, runs, one run's decisions, and the Client's setup. Write endpoints for approve (one or all), edit, reject, resolve and draft from a Hand-off, and the simulation's run and start-over. All take the Client's name.
+
+### Simulating the days
+
+This whole build is a trial, shown to the client by walking through the brief's three runs from the dashboard.
+
+- The top bar of every screen has a simulation control. "Run <date>" runs the next inbox date the Client has not yet run, in date order. The run date is the inbox folder's date, never the clock. It calls the same core function as the command line, with the real model from the environment file, so the same rules, Guarantees and safe failure apply.
+- After the last inbox date has been run, "Run <last date> again without the Fact sheet" runs it with the Fact sheet file moved aside for that run only, so the brief's Run 3 can be shown: the run stops with its alert. The file is put back afterwards, whatever happens.
+- "Start over" clears the Client's memory, its Outbox file and its alerts, after a confirmation, so the walk-through can be shown again. The Client's input files are never changed.
+- One run at a time: a request while a run is going is refused with a reason.
+- While a run is going the control says so; when it ends, the Runs screen opens on that run.
+- Between days the person approves on the Threads screen, as the brief assumes every Day 1 Draft is approved before Day 2.
 
 - Short wording the design shows but nothing stores (the line under each row of the Threads list, the three lines beside a Draft, the line under each run's date) is composed by the dashboard from stored fields. No role returns text only for display.
 
@@ -370,7 +388,7 @@ Run 3 (2026-12-22 again, Fact sheet removed): stops with an alert and the error 
 2. The real model implementation and the three real runs.
 3. Run log with tokens and cost; the documented schedule.
 4. Answering a Hand-off with Guidance.
-5. Dashboard API and dashboard, with editing a Draft.
+5. Dashboard API and dashboard, with editing a Draft and simulating the days.
 6. MCP server.
 7. README and committed run outputs.
 
@@ -405,7 +423,7 @@ Run 3 (2026-12-22 again, Fact sheet removed): stops with an alert and the error 
 - An email written wholly by hand. Every email starts as a Writer's Draft; a person steers the Writer with Guidance and can edit a waiting Draft's text.
 - Changing a rule, the Skill, the Fact sheet or any setting from the dashboard. The setup screen is read-only.
 - Logins, roles, or hosting; the dashboard runs locally for one person.
-- Starting a run from the dashboard.
+- A run date taken from the clock, from the dashboard or anywhere else: the simulation runs the Client's inbox dates in order.
 - A way to add new Field rule operators without code.
 - Docker, a hosted schedule, and any production deployment.
 
