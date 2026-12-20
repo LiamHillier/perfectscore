@@ -488,6 +488,30 @@
         "title": "BusinessState",
         "description": "Where a Business stands. A Business never drafted for is new and has no record."
       },
+      "CheckResult": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "passed": {
+            "type": "boolean",
+            "title": "Passed"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "passed",
+          "reason"
+        ],
+        "title": "CheckResult",
+        "description": "One check a Draft was put through: its name, whether it passed, and why in one line."
+      },
       "ClientName": {
         "properties": {
           "name": {
@@ -594,6 +618,13 @@
           },
           "status": {
             "$ref": "#/components/schemas/DraftStatus"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/CheckResult"
+            },
+            "type": "array",
+            "title": "Checks"
           }
         },
         "type": "object",
@@ -605,7 +636,8 @@
           "subject",
           "text",
           "facts_used",
-          "status"
+          "status",
+          "checks"
         ],
         "title": "Draft",
         "description": "A proposed email in a Thread, awaiting a person's approval."
@@ -615,7 +647,8 @@
         "enum": [
           "queued",
           "approved",
-          "rejected"
+          "rejected",
+          "failed"
         ],
         "title": "DraftStatus",
         "description": "Only a queued Draft can be approved or rejected."
@@ -636,7 +669,8 @@
       "ItemKind": {
         "type": "string",
         "enum": [
-          "prospect"
+          "prospect",
+          "reply"
         ],
         "title": "ItemKind",
         "description": "What a decision is about."
@@ -740,7 +774,8 @@
           "eligible",
           "draft",
           "skip",
-          "hand off"
+          "hand off",
+          "deferred"
         ],
         "title": "Outcome",
         "description": "What a run decided for an item."

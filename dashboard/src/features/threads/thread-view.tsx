@@ -318,6 +318,7 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
 
 function DraftLines({ heading, written }: { heading: string; written: ThreadDraft }) {
   const lines = draftLines(written)
+  if (lines === null) return null
   return (
     <div className="flex flex-col gap-3">
       <h2 className="m-0 text-13 font-semibold text-ink">{heading}</h2>

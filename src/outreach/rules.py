@@ -122,6 +122,12 @@ class SystemRule(StrEnum):
     ONE_CONTACT_PER_BUSINESS = "One contact per Business"
     ALL_PASSED = "Passed all rules"
     DECIDER_UNSURE = "Decider unsure"
+    #: The item's Draft failed a code check, so it went to a person.
+    DRAFT_CHECK = "Draft check"
+    #: The item's Draft failed the Reviewer, so it went to a person.
+    REVIEWER = "Reviewer"
+    #: A model gave no usable answer about the item, so it was deferred.
+    MODEL_ERROR = "Model error"
 
 
 @dataclass(frozen=True)

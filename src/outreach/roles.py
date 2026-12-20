@@ -1,8 +1,8 @@
-"""Roles: the Decider and the Writer (the Reviewer follows). Each is a function from typed input
-to typed output over the model interface, and these are the only words a model is sent.
+"""Roles: the Decider, the Writer and the Reviewer. Each is a function from typed input to typed
+output over the model interface, and these are the only words a model is sent.
 
 Every Prospect field reaches a model as data, in a data block. A Prospect's notes go to the
-Decider only: the Writer never receives them.
+Decider only: neither the Writer nor the Reviewer receives them.
 """
 
 import json
@@ -12,7 +12,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from outreach.client import Identity
-from outreach.domain import Decision, ItemKind, Outcome, Prospect
+from outreach.domain import CheckResult, Decision, ItemKind, Outcome, Prospect
 from outreach.model import DataBlock, Model, ModelError, ModelRequest, Role
 from outreach.rules import SystemRule
 
@@ -73,7 +73,7 @@ def decide_prospect(model: Model, prospect: Prospect, judgement_rules: Sequence[
         output=ProspectVerdict,
     )
     verdict = model.ask(request).output
-    reason = _one_line(verdict.reason)
+    reason = _one_line(verdict.reason).rstrip(".")
     flagged = [name for name in prospect.fields if name in verdict.instruction_like_fields]
     if flagged:
         reason += f"; instruction-like text in {', '.join(flagged)} ignored"
@@ -161,9 +161,7 @@ def write_first_email(
             task=_FIRST_EMAIL.format(name=identity.name),
         ),
         data=(
-            DataBlock(
-                "fact sheet", "\n".join(f"{name}: {detail}" for name, detail in facts.items())
-            ),
+            DataBlock("fact sheet", _fact_sheet(facts)),
             DataBlock("business", _as_json(business)),
         ),
         output=WrittenEmail,
@@ -175,7 +173,61 @@ def write_first_email(
     return email
 
 
+# --- The Reviewer ---------------------------------------------------------------------------
+
+
+class DraftReview(BaseModel):
+    """The Reviewer's verdict on one Draft."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    verdict: Literal["pass", "fail"] = Field(
+        description=(
+            '"fail" when the email makes any claim the fact sheet does not support; '
+            'otherwise "pass".'
+        )
+    )
+    reason: str = Field(
+        description="Why, in one short line. For a fail, name the claim the fact sheet lacks."
+    )
+
+
+_REVIEWER = """\
+You are the Reviewer in a pipeline that writes emails for {name}. No email reaches the person
+who approves them unless you pass it.
+
+Compare the email in the "draft" data block with the Facts in the "fact sheet" data block.
+Every claim the email makes about {name} (what it is, what it offers, what it does and does
+not do, how, when, and at what cost) must be supported by a Fact. Answer "fail" if any claim
+is not: something added, changed or overstated, a promise the Facts do not make, or a web
+address, phone number, price, person's name or time they do not give. Otherwise answer
+"pass". Give your reason in one short line, naming the claim for a fail.
+
+Greetings, courtesies, the sign-off ({sign_off}) and the closing unsubscribe line are not
+claims: do not judge them."""
+
+
+def review_draft(
+    model: Model, identity: Identity, facts: Mapping[str, str], text: str
+) -> CheckResult:
+    """The Reviewer's verdict on a Draft's full text against the Facts it was written from."""
+    request = ModelRequest(
+        role=Role.REVIEWER,
+        instructions=_REVIEWER.format(name=identity.name, sign_off=identity.sign_off),
+        data=(DataBlock("fact sheet", _fact_sheet(facts)), DataBlock("draft", text)),
+        output=DraftReview,
+    )
+    review = model.ask(request).output
+    return CheckResult(
+        name=SystemRule.REVIEWER, passed=review.verdict == "pass", reason=_one_line(review.reason)
+    )
+
+
 # --- Shared ---------------------------------------------------------------------------------
+
+
+def _fact_sheet(facts: Mapping[str, str]) -> str:
+    return "\n".join(f"{name}: {detail}" for name, detail in facts.items())
 
 
 def _as_json(fields: Mapping[str, str]) -> str:

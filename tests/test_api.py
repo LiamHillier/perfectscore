@@ -9,8 +9,10 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from outreach import Draft, list_queue, reject, run_day
+from outreach import Draft, list_handoffs, list_queue, reject, run_day
 from outreach.api import OPENAPI_FILE, Clock, create_app, get_clock, openapi_document
+from outreach.model import Role
+from tests.conftest import FIRST_EMAIL
 from tests.fakes.model import FakeModel
 
 DAY_1 = date(2026, 12, 21)
@@ -144,6 +146,13 @@ def test_a_thread_is_read_with_its_draft_why_it_was_drafted_and_its_prospects(
     assert written["draft"]["subject"] == "Introducing Perfect Score"
     assert written["run_date"] == "2026-12-21"
     assert written["reason"] == "Eligible; instruction-like text in notes ignored"
+    assert [(check["name"], check["passed"]) for check in written["draft"]["checks"]] == [
+        ("Client's name", True),
+        ("Unsubscribe line", True),
+        ("Promise wording", True),
+        ("Customer details", True),
+        ("Reviewer", True),
+    ]
     [prospect] = thread["prospects"]
     assert prospect["prospect"]["fields"]["suburb"] == "Burleigh Heads"
     assert prospect["decision"]["outcome"] == "draft"
@@ -227,6 +236,26 @@ def test_approving_a_draft_for_a_business_suppressed_since_it_was_queued_is_refu
     assert outbox_file(perfect_score) == []
 
 
+def test_approving_a_draft_that_failed_its_checks_is_refused(
+    api: TestClient, perfect_score: Path, model: FakeModel
+) -> None:
+    promise = "Hello,\n\nPerfect Score will fix your credit. We guarantee it.\n\nThe team"
+    model.script(
+        Role.WRITER, {**FIRST_EMAIL, "body": promise}, matching="hello@northsidefinance.example"
+    )
+    run_day(perfect_score, DAY_1, model)
+    [handoff] = list_handoffs(perfect_score)
+    assert handoff.draft is not None
+
+    response = api.post(f"{CLIENT}/drafts/{handoff.draft.id}/approve")
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": f"Draft {handoff.draft.id} is failed; only a queued Draft can be approved"
+    }
+    assert outbox_file(perfect_score) == []
+
+
 def test_reject_leaves_the_draft_rejected_and_writes_nothing(
     api: TestClient, day_1: list[Draft], perfect_score: Path
 ) -> None:
@@ -253,8 +282,7 @@ def test_the_dashboards_types_come_from_the_current_openapi_document() -> None:
     committed = OPENAPI_FILE.read_text(encoding="utf-8").replace("\r\n", "\n")
 
     assert committed == openapi_document(), (
-        "dashboard/openapi.json is out of date: run `uv run scripts/export_openapi.py`, "
-        "then `npm run api:types` in dashboard/"
+        "dashboard/openapi.json is out of date: run `uv run scripts/build_dashboard.py`"
     )
 
 

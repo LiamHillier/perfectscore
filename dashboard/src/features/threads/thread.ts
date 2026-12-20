@@ -10,6 +10,7 @@ export type Thread = Schemas['Thread']
 export type ThreadDraft = Schemas['ThreadDraft']
 export type Message = Schemas['Message']
 export type DraftStatus = Schemas['DraftStatus']
+export type CheckResult = Schemas['CheckResult']
 
 /** What a person did to a Draft on this screen, shown until they leave the page. */
 export type Decided = { action: 'approved' } | { action: 'rejected' } | { action: 'refused'; reason: string }
@@ -146,20 +147,33 @@ export function prospectLines(thread: Thread): string[] {
 }
 
 /** The three lines beside a Draft: why it was drafted, what it was checked against, and what
- * it was written from. Only what is stored is shown. */
+ * it was written from. Only what is stored is shown. A Draft with a failed check has no lines:
+ * a failed check is never folded into them (ticket 13 shows it in full). */
 export function draftLines(written: ThreadDraft): {
   why: string | null
   checked: string
   facts: string[]
   writtenFrom: string
-} {
-  const facts = written.draft.facts_used
+} | null {
+  const { checks, facts_used: facts } = written.draft
+  if (written.draft.status === 'failed' || checks.some((check) => !check.passed)) return null
   return {
     why: written.reason,
-    checked: 'No check results are stored for this Draft',
+    checked: checkedLine(checks),
     facts,
     writtenFrom: facts.length === 0 ? 'No Facts' : plural(facts.length, 'Fact'),
   }
+}
+
+/** The name the Reviewer's verdict carries among a Draft's checks; the others are code checks. */
+const REVIEWER = 'Reviewer'
+
+/** What a Draft passed, from its stored check results: "Passed 4 code checks and the Reviewer". */
+function checkedLine(checks: readonly CheckResult[]): string {
+  const code = checks.filter((check) => check.name !== REVIEWER).length
+  const reviewed = checks.length > code
+  if (code === 0) return reviewed ? 'Passed the Reviewer' : 'No check results are stored for this Draft'
+  return `Passed ${plural(code, 'code check')}${reviewed ? ' and the Reviewer' : ''}`
 }
 
 /** The status pill on a Draft card. */

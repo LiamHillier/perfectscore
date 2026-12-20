@@ -24,11 +24,11 @@ A daily pipeline, run from the command line for one Client and one run date. Eac
 6. Withdraws anything queued that no longer holds.
 7. Reports every decision, the queue, the Hand-offs, and the run's counts, tokens and cost.
 
-A person then approves or rejects each Draft. Approved Drafts are written to the Outbox. Nothing is ever sent.
+A person then approves, edits or rejects each Draft. An edit is checked by the same code checks before it is saved. Approved Drafts are written to the Outbox. Nothing is ever sent.
 
 A person can also answer a Hand-off from inside it: they type Guidance, the Writer drafts an email from it, and that Draft goes through the same checks and the same Approval queue.
 
-A small dashboard has three screens. Threads is the one place a person works: every Business that needs them in one list, and each Thread with its waiting Draft and open Hand-off inside it, where they approve, reject, answer or close. Runs shows what each run decided and why, and what it cost. Setup shows the Client's identity, Skill, rules, Fact sheet and never-contact list, read-only.
+A small dashboard has three screens. Threads is the one place a person works: every Business that needs them in one list, and each Thread with its waiting Draft and open Hand-off inside it, where they approve, edit, reject, answer or close. Runs shows what each run decided and why, and what it cost. Setup shows the Client's identity, Skill, rules, Fact sheet and never-contact list, read-only.
 
 Each Client is a folder of plain files (rules, a Skill, a Fact sheet, an identity, and dated inboxes), so pointing the pipeline at a new Client or changing a rule is a file edit, not a code change.
 
@@ -185,6 +185,12 @@ Each Client is a folder of plain files (rules, a Skill, a Fact sheet, an identit
 93. As a reviewer, I want a setup screen showing the Client's identity, Skill, three kinds of rule, Hand-off topics, Fact sheet in force and never-contact list (the do-not-contact list and the Suppressions together), so that I can see what the pipeline is working from and check that a rule change took.
 94. As an operator, I want the setup screen to be read-only and never to show a secret, so that the Client's files stay the only place a rule changes.
 
+### Editing a Draft
+
+95. As an approver, I want to edit a waiting Draft's text before I approve it, so that I can fix a word without asking the Writer.
+96. As the Client, I want an edited Draft to pass the same code checks, with the subject and unsubscribe line kept by code, so that no edit can drop my name or the unsubscribe line, make a promise, or ask for customer details.
+97. As an approver, I want an edited Draft marked as edited by a person, with the Writer's original kept, so that I can see what came from the Writer and what came from a person.
+
 ## Implementation Decisions
 
 ### Stack
@@ -201,7 +207,7 @@ Each Client is a folder of plain files (rules, a Skill, a Fact sheet, an identit
 
 ### Modules
 
-- **Core**: one package with a small public interface that the command line, the API and the MCP server all call. It has no knowledge of any of them. Its interface: run a day; list the queue; approve; reject; list the Outbox; list and resolve Hand-offs; draft from a Hand-off; list decisions; list runs; list Threads; read a Thread; read the Client's setup.
+- **Core**: one package with a small public interface that the command line, the API and the MCP server all call. It has no knowledge of any of them. Its interface: run a day; list the queue; approve; edit a Draft; reject; list the Outbox; list and resolve Hand-offs; draft from a Hand-off; list decisions; list runs; list Threads; read a Thread; read the Client's setup.
 - **Client loading**: reads a Client folder into a validated object (rules, identity, Skill text, Fact sheet, inbox for a date). All file reading happens here.
 - **Rules**: evaluates Field rules in code and returns an outcome with the rule's name and reason. Holds the Guarantees.
 - **Roles**: Decider, Writer and Reviewer, each a function from typed input to typed output over the model interface.
@@ -248,7 +254,7 @@ Each Client is a folder of plain files (rules, a Skill, a Fact sheet, an identit
 
 ### What memory holds
 
-Prospects seen; Businesses and their state; Threads and their messages in order; Drafts with subject, status, Facts used, the result of each code check, the Reviewer's verdict and reason, any Guidance it was written from, and the time of approval; Outbox entries; Hand-offs with what caused each (a Hand-off topic, a failed check, an unsure Decider, or an unknown or Suppressed sender), the Guidance given on each and the Draft written from it; Suppressions with their source and date; one decision row per item per run (subject, outcome, rule, one-line reason), where an item is a Prospect, a reply or a Fact change; the Facts in force at each run; processed-item keys; and runs with the Prospects and replies read, counts by outcome, calls, tokens and cost per role with the model used, total cost and status.
+Prospects seen; Businesses and their state; Threads and their messages in order; Drafts with subject, status, Facts used, the result of each code check, the Reviewer's verdict and reason, any Guidance it was written from, the Writer's original text and the time of any edit by a person, and the time of approval; Outbox entries; Hand-offs with what caused each (a Hand-off topic, a failed check, an unsure Decider, or an unknown or Suppressed sender), the Guidance given on each and the Draft written from it; Suppressions with their source and date; one decision row per item per run (subject, outcome, rule, one-line reason), where an item is a Prospect, a reply or a Fact change; the Facts in force at each run; processed-item keys; and runs with the Prospects and replies read, counts by outcome, calls, tokens and cost per role with the model used, total cost and status.
 
 The dashboard's design shows all of the above, so each is stored when it happens and not worked out later.
 
@@ -257,7 +263,7 @@ The dashboard's design shows all of the above, so each is stored when it happens
 - One core function approves a Draft. In one transaction it marks the Draft approved, appends its message to the Thread, marks the Business Contacted, and records the Outbox entry; it then appends the same entry to the Client's Outbox file (JSON Lines). No other code writes to the Outbox.
 - Approval re-checks the Guarantees, so a Draft for a Business Suppressed since it was queued is refused.
 - Approval records the real time it happened, and the Outbox entry carries that time and the subject. Approval is a person's action and not part of a run, so replaying a run date is still exact. The core takes the time as an argument; the command line and the API read the clock and pass it in.
-- Commands: run, queue, approve (one or all), reject, outbox, handoffs, resolve, draft (from a Hand-off, with Guidance), decisions, runs, thread, and serve for the dashboard. `serve` takes the Client's name, and the dashboard shows that one Client.
+- Commands: run, queue, approve (one or all), edit, reject, outbox, handoffs, resolve, draft (from a Hand-off, with Guidance), decisions, runs, thread, and serve for the dashboard. `serve` takes the Client's name, and the dashboard shows that one Client.
 
 ### Answering a Hand-off
 
@@ -273,6 +279,17 @@ The dashboard's design shows all of the above, so each is stored when it happens
 - Resolving with a note and no email works as before.
 - The brief says to answer only from the Fact sheet and hand the rest to a person. This keeps to it: the person supplies the answer, the Writer only words it, the queue shows which part came from the person, and a person approves it. The README says so.
 
+### Editing a Draft
+
+- A person can edit the text of a queued Draft before approving it. Only a queued Draft can be edited; any other is refused with a reason, as is a Draft whose Business is Suppressed.
+- One core function edits a Draft. It takes the Draft, the new body and the time (passed in, as for approval).
+- Only the body is edited. Code keeps the subject and appends the exact unsubscribe line, so neither can be edited away.
+- Every code check runs on the edited text. A failed check refuses the edit with the check and its reason, and the Draft stays as it was. The Reviewer is not re-run: the person who approves wrote the change. The Draft keeps the Reviewer's verdict, shown as applying to the Writer's version.
+- The Writer's original text is kept, with the edited text and the time of the edit. Editing again replaces the edited text and keeps the original. The Facts used and any Guidance stay recorded as the Writer's.
+- Approving an edited Draft writes the edited text to the Thread and the Outbox.
+- An edited Draft that is replaced (a Fact change, a new reply on its Thread, or Guidance on its Thread's Hand-off) is withdrawn like any other, and the new Draft is the Writer's: the edits are not carried over, and the withdrawal reason says so.
+- This keeps to the brief's rule to answer only from the Fact sheet in the same way as Guidance: the person who changed the words approves them, code still enforces the Guarantees and the fixed checks, and the Draft shows which version came from the Writer. The README says so.
+
 ### Failure
 
 - A missing, empty or unparseable Fact sheet stops the run before any model call: an alert file is written to the Client's alerts folder with the date, the path and the cause, a stopped run is logged, and the process exits with the error code. Nothing else in memory changes.
@@ -287,7 +304,7 @@ Three screens: Threads, Runs and Setup. The top bar of each shows the latest run
 
 - A list has one row per Business. Picking a row shows that Thread: its messages in order, then any open Hand-off, then any waiting Draft, each with its action beneath it. Beside the Thread are the Business's details and, for a Draft, three lines: why it was drafted, what it was checked against, and what it was written from (the Facts by name, and any Guidance).
 - The list has five filters, each with a count. Needs you (a Draft waiting or a Hand-off to answer) is the default. Approval queue is every Thread with a Draft waiting. Hand-offs is every Thread with an open Hand-off that no waiting Draft was written from. Outbox is every approved email, one row per email in the order approved, with its recipient, subject and time; picking one opens its Thread. All is every Business with at least one message or a queued Draft, so a Claimed Business whose first email is still waiting is in it.
-- Approve and reject sit under a waiting Draft. "Approve all" approves every waiting Draft.
+- Approve, Edit and Reject sit under a waiting Draft. "Approve all" approves every waiting Draft. Edit opens the body in a text box with Save and Cancel; the subject and unsubscribe line are shown but cannot be edited. A refused edit shows its reason beside the buttons. An edited Draft says so in its "written from" line.
 - An open Hand-off has one text box and two actions. The first sends the text as Guidance: it reads "Draft a reply from this", or "Rewrite the Draft with this" when a Draft is already waiting on the Thread, or "Draft again from this" under a failed Draft. The second, "Close without an email", resolves the Hand-off with the text as its note. Both need text in the box.
 - A Hand-off that has been answered shows its Guidance above the Draft written from it, and offers no box until that Draft is approved or rejected.
 - A Draft that failed a check is shown in full in its Thread with the check that failed and the reason. It cannot be approved. Its Hand-off sits beneath it.
@@ -305,7 +322,7 @@ Three screens: Threads, Runs and Setup. The top bar of each shows the latest run
 - No endpoint changes a rule, the Skill, the Fact sheet or any setting; the Client's files stay the only place those change. No secret is ever returned or shown.
 - A rules or identity file that fails validation is reported on the setup screen with the same message a run would stop with.
 
-**API.** Read endpoints for the list of Threads (each row carrying whether a Draft is waiting and any open Hand-off, so one request fills the list and its counts), a Thread, the Outbox, runs, one run's decisions, and the Client's setup. Write endpoints for approve (one or all), reject, resolve and draft from a Hand-off. All take the Client's name. There is no endpoint that starts a run.
+**API.** Read endpoints for the list of Threads (each row carrying whether a Draft is waiting and any open Hand-off, so one request fills the list and its counts), a Thread, the Outbox, runs, one run's decisions, and the Client's setup. Write endpoints for approve (one or all), edit, reject, resolve and draft from a Hand-off. All take the Client's name. There is no endpoint that starts a run.
 
 - Short wording the design shows but nothing stores (the line under each row of the Threads list, the three lines beside a Draft, the line under each run's date) is composed by the dashboard from stored fields. No role returns text only for display.
 
@@ -353,7 +370,7 @@ Run 3 (2026-12-22 again, Fact sheet removed): stops with an alert and the error 
 2. The real model implementation and the three real runs.
 3. Run log with tokens and cost; the documented schedule.
 4. Answering a Hand-off with Guidance.
-5. Dashboard API and dashboard.
+5. Dashboard API and dashboard, with editing a Draft.
 6. MCP server.
 7. README and committed run outputs.
 
@@ -369,6 +386,7 @@ Run 3 (2026-12-22 again, Fact sheet removed): stops with an alert and the error 
   - Failure: Fact sheet missing, empty, and unparseable; a bad rules file; a model error deferring one item and a re-run picking it up.
   - Draft checks: a scripted Draft with promise wording, without the Client's name, or asking for customer details becomes a Hand-off.
   - Answering a Hand-off: a Draft from Guidance is queued and approving it resolves the Hand-off; a Draft with promise wording fails and leaves the Hand-off open with the reason; a Suppressed Business and a missing Fact sheet are each refused before any model call; the fake's recorded inputs show the Guidance reached the Writer and the Reviewer and a Prospect's notes did not.
+  - Editing a Draft: an edit that passes is saved and approving it writes the edited text to the Outbox; an edit that adds promise wording, removes the Client's name or asks for customer details is refused and the Draft is unchanged; editing a Draft that is not queued is refused.
   - A second, made-up Client with different column names, types and a Judgement rule, to prove nothing about Perfect Score lives in code.
 - Field rule operators get direct unit tests, since they are pure functions with many edge values (range boundaries such as 4299 and 4300, 2486 and 2487).
 - The API gets a few tests through FastAPI's test client: the queue lists, approve writes the Outbox, approve of a withdrawn Draft is refused.
@@ -384,7 +402,7 @@ Run 3 (2026-12-22 again, Fact sheet removed): stops with an alert and the error 
 - Follow-up emails to Businesses that don't reply.
 - Correction emails when a Fact changes after an email was approved; the decision log flags them for a person.
 - Acting on a Hand-off closed with a note only; what the person does next is outside the system.
-- An email written wholly by hand. A person steers the Writer with Guidance and does not type the email.
+- An email written wholly by hand. Every email starts as a Writer's Draft; a person steers the Writer with Guidance and can edit a waiting Draft's text.
 - Changing a rule, the Skill, the Fact sheet or any setting from the dashboard. The setup screen is read-only.
 - Logins, roles, or hosting; the dashboard runs locally for one person.
 - Starting a run from the dashboard.

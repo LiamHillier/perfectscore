@@ -16,6 +16,13 @@ const b01Draft: Schemas['Draft'] = {
   text: 'Hello,\n\nI am writing from Perfect Score.\n\nThe Perfect Score team\n\nReply "remove me" to stop.',
   facts_used: ['Who we are', 'Free review'],
   status: 'queued',
+  checks: [
+    { name: "Client's name", passed: true, reason: 'Names Perfect Score' },
+    { name: 'Unsubscribe line', passed: true, reason: 'Has the unsubscribe line' },
+    { name: 'Promise wording', passed: true, reason: 'Uses no promise wording' },
+    { name: 'Customer details', passed: true, reason: 'Asks for no customer details' },
+    { name: 'Reviewer', passed: true, reason: 'Every claim is in the Facts used' },
+  ],
 }
 
 const b04Email: Schemas['OutboxEntry'] = {
@@ -87,6 +94,7 @@ test('Threads lists what needs a person and approves the Draft shown', async () 
   expect(await within(thread).findByRole('heading', { name: 'Gold Coast Prestige Cars' })).toBeInTheDocument()
   expect(within(thread).getByText('Draft waiting for approval')).toBeInTheDocument()
   expect(screen.getByText('Eligible')).toBeInTheDocument()
+  expect(screen.getByText('Passed 4 code checks and the Reviewer')).toBeInTheDocument()
   expect(screen.getByRole('list', { name: 'Facts used' })).toHaveTextContent('Who we areFree review')
 
   await userEvent.keyboard('a')

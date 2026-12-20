@@ -200,6 +200,18 @@ export interface components {
          */
         BusinessState: "claimed" | "contacted";
         /**
+         * CheckResult
+         * @description One check a Draft was put through: its name, whether it passed, and why in one line.
+         */
+        CheckResult: {
+            /** Name */
+            name: string;
+            /** Passed */
+            passed: boolean;
+            /** Reason */
+            reason: string;
+        };
+        /**
          * ClientName
          * @description The Client's name as it must appear, and the short line shown under it, if any.
          */
@@ -253,13 +265,15 @@ export interface components {
             /** Facts Used */
             facts_used: string[];
             status: components["schemas"]["DraftStatus"];
+            /** Checks */
+            checks: components["schemas"]["CheckResult"][];
         };
         /**
          * DraftStatus
          * @description Only a queued Draft can be approved or rejected.
          * @enum {string}
          */
-        DraftStatus: "queued" | "approved" | "rejected";
+        DraftStatus: "queued" | "approved" | "rejected" | "failed";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -270,7 +284,7 @@ export interface components {
          * @description What a decision is about.
          * @enum {string}
          */
-        ItemKind: "prospect";
+        ItemKind: "prospect" | "reply";
         /**
          * Message
          * @description One message in a Thread.
@@ -323,7 +337,7 @@ export interface components {
          * @description What a run decided for an item.
          * @enum {string}
          */
-        Outcome: "eligible" | "draft" | "skip" | "hand off";
+        Outcome: "eligible" | "draft" | "skip" | "hand off" | "deferred";
         /**
          * Problem
          * @description Why a request was refused or found nothing, in one line.
