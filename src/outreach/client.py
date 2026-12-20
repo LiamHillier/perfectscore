@@ -1,6 +1,7 @@
 """Client loading: reads a Client folder into a validated object. All file reading is here."""
 
 import csv
+import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -10,13 +11,15 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
 
-from outreach.domain import Prospect
+from outreach.domain import Fact, Prospect
 from outreach.rules import FieldRule, build_check
 
 # The files of a Client folder.
 IDENTITY_FILE = "identity.toml"
 RULES_FILE = "rules.toml"
 DO_NOT_CONTACT_FILE = "do-not-contact.csv"
+FACT_SHEET_FILE = "fact-sheet.csv"
+SKILL_FILE = "SKILL.md"
 INBOX_DIR = "inbox"  # one folder per run date, named YYYY-MM-DD
 PROSPECTS_FILE = "prospects.csv"
 
@@ -54,6 +57,20 @@ class Rules:
     columns: Mapping[str, str]
     #: In file order, which is the order they run in.
     field_rules: tuple[FieldRule, ...]
+    #: Plain sentences the Decider applies, in file order.
+    judgement_rules: tuple[str, ...]
+    #: Names of Facts the Writer is never shown when it writes a first email.
+    first_email_leaves_out: frozenset[str]
+
+
+@dataclass(frozen=True)
+class Skill:
+    """The Client's Skill: a Claude Skill file holding its business rules and tone."""
+
+    name: str
+    description: str
+    #: Everything after the frontmatter: what the Writer writes under.
+    body: str
 
 
 @dataclass(frozen=True)
@@ -61,6 +78,7 @@ class Client:
     folder: Path
     identity: Identity
     rules: Rules
+    skill: Skill
     #: Lower-cased email domains of the Businesses never to contact.
     do_not_contact: frozenset[str]
 
@@ -72,14 +90,21 @@ class Inbox:
     prospects: tuple[Prospect, ...]
 
 
-def load_client(folder: Path) -> Client:
-    """Read and validate a Client folder. Raises ClientFolderError naming the problem."""
+def require_client_folder(folder: Path) -> Path:
+    """The folder, if it is there. Raises ClientFolderError naming it if not."""
     if not folder.is_dir():
         raise ClientFolderError(f"{folder}: there is no Client folder here")
+    return folder
+
+
+def load_client(folder: Path) -> Client:
+    """Read and validate a Client folder. Raises ClientFolderError naming the problem."""
+    require_client_folder(folder)
     return Client(
         folder=folder,
         identity=_validate(Identity, _read_toml(folder / IDENTITY_FILE), folder / IDENTITY_FILE),
         rules=_load_rules(folder / RULES_FILE),
+        skill=_read_skill(folder / SKILL_FILE),
         do_not_contact=_read_do_not_contact(folder / DO_NOT_CONTACT_FILE),
     )
 
@@ -88,6 +113,14 @@ def read_inbox(client: Client, run_date: date) -> Inbox:
     """The Prospects that arrived for a run date. A date with no inbox has none."""
     path = client.folder / INBOX_DIR / run_date.isoformat() / PROSPECTS_FILE
     return Inbox(prospects=_read_prospects(path, client.rules.columns))
+
+
+def read_fact_sheet(client: Client) -> tuple[Fact, ...]:
+    """The Client's Fact sheet, in file order. Read fresh from the file every time."""
+    path = client.folder / FACT_SHEET_FILE
+    if not path.exists():
+        raise ClientFolderError(f"{path}: file is missing")
+    return tuple(Fact(row["fact"], row["detail"]) for row in _read_csv(path, ["fact", "detail"]))
 
 
 class _FieldRuleEntry(BaseModel):
@@ -100,11 +133,25 @@ class _FieldRuleEntry(BaseModel):
     reason: str
 
 
+class _JudgementRuleEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    rule: _Text
+
+
+class _FirstEmailEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    leave_out_facts: list[_Text] = []
+
+
 class _RulesFile(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     columns: dict[str, str]
     field_rules: list[_FieldRuleEntry] = []
+    judgement_rules: list[_JudgementRuleEntry] = []
+    first_email: _FirstEmailEntry = _FirstEmailEntry()
 
 
 def _load_rules(path: Path) -> Rules:
@@ -115,6 +162,8 @@ def _load_rules(path: Path) -> Rules:
     return Rules(
         columns=parsed.columns,
         field_rules=tuple(_field_rule(entry, parsed.columns, path) for entry in parsed.field_rules),
+        judgement_rules=tuple(entry.rule for entry in parsed.judgement_rules),
+        first_email_leaves_out=frozenset(parsed.first_email.leave_out_facts),
     )
 
 
@@ -150,6 +199,39 @@ def _validate[M: BaseModel](model: type[M], data: dict[str, Any], path: Path) ->
             for problem in error.errors()
         )
         raise ClientFolderError(f"{path}: {problems}") from None
+
+
+#: A Skill file: frontmatter between ``---`` lines, then the body.
+_SKILL_FILE = re.compile(r"---\n(.*?)\n---(?:\n(.*))?", re.DOTALL)
+#: A Claude Skill's name: lower-case letters, digits and single hyphens.
+_SKILL_NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+
+
+def _read_skill(path: Path) -> Skill:
+    """A Skill file: frontmatter giving its name and description, then its body."""
+    try:
+        text = path.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+    except FileNotFoundError:
+        raise ClientFolderError(f"{path}: file is missing") from None
+    match = _SKILL_FILE.fullmatch(text)
+    if match is None:
+        raise ClientFolderError(f"{path}: must start with frontmatter between '---' lines")
+    frontmatter = {
+        key.strip(): value.strip()
+        for key, colon, value in (line.partition(":") for line in match[1].splitlines())
+        if colon
+    }
+    name, description = frontmatter.get("name", ""), frontmatter.get("description", "")
+    body = (match[2] or "").strip()
+    if not _SKILL_NAME.fullmatch(name) or len(name) > 64:
+        raise ClientFolderError(
+            f"{path}: the frontmatter needs a name of lower-case letters, digits and hyphens"
+        )
+    if not description or len(description) > 1024:
+        raise ClientFolderError(f"{path}: the frontmatter needs a description")
+    if not body:
+        raise ClientFolderError(f"{path}: there is nothing after the frontmatter")
+    return Skill(name=name, description=description, body=body)
 
 
 def _read_do_not_contact(path: Path) -> frozenset[str]:

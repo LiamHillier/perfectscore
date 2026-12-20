@@ -1,6 +1,7 @@
 """The command line: a thin adapter over the core.
 
     outreach run <client> <run date> [--clients DIR]
+    outreach queue <client> [--clients DIR]
 
 A Client is named by its folder under the clients folder.
 """
@@ -11,21 +12,35 @@ from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 
-from outreach import ClientFolderError, render_run_report, run_day
+from outreach import (
+    ClientFolderError,
+    Model,
+    list_queue,
+    render_queue,
+    render_run_report,
+    run_day,
+)
 
 #: The project's clients folder, wherever the command is run from.
 DEFAULT_CLIENTS_DIR = Path(__file__).resolve().parents[2] / "clients"
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(argv: Sequence[str] | None = None, *, model: Model | None = None) -> int:
+    """Run one command. ``model`` is the model a run asks; tests pass a fake."""
     args = _parser().parse_args(argv)
     folder: Path = args.clients / args.client
     try:
-        result = run_day(folder, args.run_date)
+        match args.command:
+            case "run":
+                if model is None:
+                    sys.stderr.write("error: no model is configured, so nothing can be decided\n")
+                    return 1
+                sys.stdout.write(render_run_report(run_day(folder, args.run_date, model)))
+            case "queue":
+                sys.stdout.write(render_queue(list_queue(folder)))
     except ClientFolderError as error:
         sys.stderr.write(f"error: {error}\n")
         return 1
-    sys.stdout.write(render_run_report(result))
     return 0
 
 
@@ -45,6 +60,9 @@ def _parser() -> argparse.ArgumentParser:
         "run", parents=[client], help="run the pipeline for one Client and one run date"
     )
     run.add_argument("run_date", type=_run_date, help="the day to run, as YYYY-MM-DD")
+    commands.add_parser(
+        "queue", parents=[client], help="list the Drafts waiting in the Approval queue"
+    )
     return parser
 
 

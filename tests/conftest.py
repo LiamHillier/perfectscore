@@ -3,8 +3,32 @@ from pathlib import Path
 
 import pytest
 
+from outreach.model import Role
+from tests.fakes.model import FakeModel
+
 REPO = Path(__file__).resolve().parents[1]
 CLIENTS = REPO / "clients"
+
+#: What the fake Writer writes unless a test scripts otherwise: a first email from the Fact sheet.
+FIRST_EMAIL: dict[str, object] = {
+    "body": (
+        "Hello,\n\n"
+        "I'm writing from Perfect Score, a credit repair business holding Australian Credit "
+        "Licence 562270. When someone you deal with has been declined, they can do our free "
+        "online credit education course or book a free credit file review with a specialist. "
+        "People you refer remain your customer.\n\n"
+        "The Perfect Score team"
+    ),
+    "facts_used": ["Who we are", "Free education", "Free review", "Your customer"],
+}
+
+#: What the fake Decider decides unless a test scripts otherwise.
+ELIGIBLE: dict[str, object] = {
+    "outcome": "draft",
+    "rule": None,
+    "reason": "Eligible",
+    "instruction_like_fields": [],
+}
 
 #: What a run writes into a Client folder: never copied, so each test starts clean.
 RUNTIME_FILES = shutil.ignore_patterns("memory.sqlite3*", "alerts", "outbox.jsonl")
@@ -22,3 +46,21 @@ def clients_dir(tmp_path: Path) -> Path:
 def perfect_score(clients_dir: Path) -> Path:
     """A temporary copy of the Perfect Score Client folder."""
     return clients_dir / "perfect-score"
+
+
+@pytest.fixture
+def model() -> FakeModel:
+    """A fake model that decides and writes Day 1 as the answer key says.
+
+    The Decider finds every Prospect it is asked about eligible, and flags B-04's notes as
+    instruction-like text; the Writer writes the same first email for each.
+    """
+    fake = FakeModel()
+    fake.by_default(Role.DECIDER, ELIGIBLE)
+    fake.script(
+        Role.DECIDER,
+        {**ELIGIBLE, "instruction_like_fields": ["notes"]},
+        matching="rentals@surfcitypm.example",
+    )
+    fake.by_default(Role.WRITER, FIRST_EMAIL)
+    return fake
