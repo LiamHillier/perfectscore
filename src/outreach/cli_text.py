@@ -15,6 +15,7 @@ from outreach import (
     Run,
     Thread,
     render_decisions,
+    shown_path,
 )
 
 
@@ -26,7 +27,7 @@ def render_run_decisions(run: Run, decisions: Sequence[Decision]) -> str:
         f"{_count(len(decisions), 'decision')}"
     ]
     if run.alert is not None:
-        lines.append(f"Stopped: {run.alert.path}: {run.alert.cause}")
+        lines.append(f"Stopped: {shown_path(run.alert.path)}: {run.alert.cause}")
     if decisions:
         lines += ["", render_decisions(decisions).rstrip("\n")]
     return "\n".join(lines) + "\n"

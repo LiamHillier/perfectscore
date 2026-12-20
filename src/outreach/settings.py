@@ -19,16 +19,19 @@ from pydantic import SecretStr
 from outreach.core import HandOffOpener
 from outreach.mcp_handoffs import McpHandOffs
 from outreach.model import ModelSettings, Role, RoleSettings
+from outreach.paths import CLIENTS_DIR, ENV_FILE, PROJECT_ROOT
 
-#: The project's folder: the one holding ``src``.
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-
-#: The project's clients folder, wherever a command is run from.
-CLIENTS_DIR = PROJECT_ROOT / "clients"
-
-#: The project's environment file: the API key, each role's model and prices, and how a run
-#: opens its Hand-offs.
-ENV_FILE = PROJECT_ROOT / ".env"
+__all__ = [
+    "API_KEY_SETTING",
+    "CLIENTS_DIR",
+    "ENV_FILE",
+    "HANDOFFS_SETTING",
+    "PROJECT_ROOT",
+    "Settings",
+    "SettingsError",
+    "now",
+    "read_settings",
+]
 
 #: The environment file's name for the Anthropic API key.
 API_KEY_SETTING = "ANTHROPIC_API_KEY"

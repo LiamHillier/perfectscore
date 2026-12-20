@@ -1,5 +1,7 @@
 """Every run's report is saved as a file in the Client's reports folder, as well as printed."""
 
+import shutil
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -8,6 +10,7 @@ import pytest
 from outreach import approve_all
 from outreach.cli import ExitCode, main
 from tests.answer_key import answer_day_2
+from tests.conftest import CLIENTS, REPO, RUNTIME_FILES
 from tests.fakes.model import FakeModel
 
 
@@ -95,3 +98,36 @@ def test_a_date_with_nothing_new_saves_no_report(
     assert [file.name for file in (clients_dir / "perfect-score" / "reports").iterdir()] == [
         "run-1-2026-12-21.txt"
     ]
+
+
+def test_a_client_folder_inside_the_project_is_shown_by_its_path_from_the_project(
+    model: FakeModel, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with tempfile.TemporaryDirectory(dir=REPO) as inside:
+        clients_dir = Path(inside)
+        shutil.copytree(
+            CLIENTS / "perfect-score", clients_dir / "perfect-score", ignore=RUNTIME_FILES
+        )
+        (clients_dir / "perfect-score" / "fact-sheet.csv").unlink()
+
+        status = run(clients_dir, "2026-12-22", model)
+
+        err = capsys.readouterr().err
+        folder = f"{clients_dir.name}/perfect-score"
+        alert = (clients_dir / "perfect-score" / "alerts" / "2026-12-22-run-1.txt").read_text(
+            encoding="utf-8"
+        )
+        report = (clients_dir / "perfect-score" / "reports" / "run-1-2026-12-22.txt").read_text(
+            encoding="utf-8"
+        )
+        main(["runs", "perfect-score", "--clients", str(clients_dir)])
+        runs = capsys.readouterr().out
+    assert status == ExitCode.ERROR
+    assert f"Path: {folder}/fact-sheet.csv\n" in alert
+    assert f"Stopped before drafting anything: {folder}/fact-sheet.csv: file is missing" in report
+    assert f"Alert written to {folder}/alerts/2026-12-22-run-1.txt" in report
+    assert f"Alert: {folder}/fact-sheet.csv: file is missing" in runs
+    assert f"{folder}/fact-sheet.csv: file is missing" in err
+    assert f"Report saved to {folder}/reports/run-1-2026-12-22.txt" in err
+    for shown in (alert, report, runs, err):
+        assert str(REPO) not in shown

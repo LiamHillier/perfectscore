@@ -62,6 +62,7 @@ from outreach import (
     render_runs,
     resolve_handoff,
     run_day,
+    shown_path,
     usage_outside_runs,
     write_run_report,
 )
@@ -159,15 +160,19 @@ def main(
     if result.alert is not None:
         sys.stderr.write(
             f"error: run of {result.run_date.isoformat()} stopped: "
-            f"{result.alert.path}: {result.alert.cause}\n"
-            f"alert written to {result.alert.file}\n"
-            f"Report saved to {report.file}\n"
+            f"{shown_path(result.alert.path)}: {result.alert.cause}\n"
+            f"alert written to {shown_path(result.alert.file)}\n"
+            f"Report saved to {_shown(report.file)}\n"
         )
     else:
         sys.stdout.write(report.text)
         if report.file is not None:
-            sys.stdout.write(f"\nReport saved to {report.file}\n")
+            sys.stdout.write(f"\nReport saved to {shown_path(report.file)}\n")
     return _exit_code(result.status)
+
+
+def _shown(file: Path | None) -> str:
+    return "nowhere" if file is None else shown_path(file)
 
 
 def _decisions(folder: Path, run_id: int | None) -> ExitCode:

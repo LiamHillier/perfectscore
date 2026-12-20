@@ -66,6 +66,7 @@ from outreach.domain import (
 )
 from outreach.memory import Memory, open_memory
 from outreach.model import Model, ModelError, ModelReply, ModelRequest, Role, Usage
+from outreach.paths import shown_path
 from outreach.roles import (
     GuidanceOn,
     decide_prospect,
@@ -1903,8 +1904,8 @@ def draft_from_handoff(
     except ClientFolderError as error:
         alert = write_refusal_alert(client_folder, f"hand-off-{handoff_id}", as_at, error)
         raise RefusedWithAlertError(
-            f"Nothing was drafted from Hand-off {handoff_id}: {error.path}: {error.cause}; "
-            f"alert written to {alert.file}",
+            f"Nothing was drafted from Hand-off {handoff_id}: {shown_path(error.path)}: "
+            f"{error.cause}; alert written to {shown_path(alert.file)}",
             alert,
         ) from None
     with open_memory(client_folder) as memory:

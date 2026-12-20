@@ -11,6 +11,7 @@ from pathlib import Path
 from outreach.client import write_report
 from outreach.core import RunResult, list_handoffs, list_queue
 from outreach.domain import Decision, Draft, HandOff, ItemKind, Outcome, RoleUsage, Run
+from outreach.paths import shown_path
 
 
 @dataclass(frozen=True)
@@ -52,8 +53,9 @@ def render_run_report(
     if result.alert is not None:
         lines += [
             "",
-            f"Stopped before drafting anything: {result.alert.path}: {result.alert.cause}",
-            f"Alert written to {result.alert.file}",
+            "Stopped before drafting anything: "
+            f"{shown_path(result.alert.path)}: {result.alert.cause}",
+            f"Alert written to {shown_path(result.alert.file)}",
             "No model was asked and nothing else was read or changed: memory, the Approval "
             "queue, the Hand-offs and the Outbox are as the run before it left them.",
         ]
@@ -92,8 +94,8 @@ def render_runs(runs: Sequence[Run], outside_runs: Sequence[RoleUsage] = ()) -> 
         lines = [f"Run {run.run_id}  {run.run_date.isoformat()}  {run.status}"]
         if run.alert is not None:
             lines += [
-                f"Alert: {run.alert.path}: {run.alert.cause}",
-                f"Alert file: {run.alert.file}",
+                f"Alert: {shown_path(run.alert.path)}: {run.alert.cause}",
+                f"Alert file: {shown_path(run.alert.file)}",
             ]
         lines += _figures(run.prospects_read, run.replies_read, run.outcomes, run.usage)
         blocks.append("\n".join(lines))

@@ -30,6 +30,7 @@ from outreach.domain import (
     RefusedError,
     Reply,
 )
+from outreach.paths import shown_path
 from outreach.rules import FieldRule, build_check
 
 # The files of a Client folder.
@@ -351,7 +352,8 @@ def _write_alert(
     alerts.mkdir(exist_ok=True)
     file = alerts / f"{run_date.isoformat()}-{name}.txt"
     file.write_text(
-        f"{heading}\nRun date: {run_date.isoformat()}\nPath: {error.path}\nCause: {error.cause}\n",
+        f"{heading}\nRun date: {run_date.isoformat()}\nPath: {shown_path(error.path)}\n"
+        f"Cause: {error.cause}\n",
         encoding="utf-8",
     )
     return Alert(path=error.path, cause=error.cause, file=file)

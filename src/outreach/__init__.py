@@ -88,6 +88,7 @@ from outreach.domain import (
 )
 from outreach.mcp_handoffs import McpHandOffs
 from outreach.model import AnthropicModel, Model, ModelError
+from outreach.paths import shown_path
 from outreach.report import (
     RunReport,
     render_decisions,
@@ -212,6 +213,7 @@ __all__ = [
     "run_again_without_fact_sheet",
     "run_day",
     "run_next_date",
+    "shown_path",
     "start_over",
     "usage_outside_runs",
     "write_run_report",
