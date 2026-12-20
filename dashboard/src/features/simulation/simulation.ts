@@ -49,9 +49,9 @@ export function startOverConfirmation(name: string): Confirmation {
   return {
     title: 'Start the walk-through over?',
     description:
-      `${name}’s memory, its Outbox file and its alerts are cleared: every run, Draft, Hand-off ` +
-      'and approval. Its rules, Skill, Fact sheet, do-not-contact list and inboxes are not changed. ' +
-      'Nothing is sent.',
+      `${name}’s memory, its Outbox file, its alerts and its run reports are cleared: every run, ` +
+      'Draft, Hand-off and approval. Its rules, Skill, Fact sheet, do-not-contact list and inboxes ' +
+      'are not changed. Nothing is sent.',
     confirmLabel: 'Start over',
   }
 }

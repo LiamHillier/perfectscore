@@ -343,8 +343,9 @@ def simulate_without_fact_sheet(
 
 @_api.post("/clients/{client}/simulation/start-over", status_code=204, responses=_REFUSED)
 def simulate_start_over(folder: ClientFolder) -> None:
-    """Clear the Client's memory, its Outbox file and its alerts, so the walk-through can be
-    shown again. The Client's own files are never changed. Refused (409) while a run is going."""
+    """Clear the Client's memory, its Outbox file, its alerts and its run reports, so the
+    walk-through can be shown again. The Client's own files are never changed. Refused (409) while
+    a run is going."""
     start_over(folder)
 
 

@@ -151,7 +151,9 @@ test('Start over asks first: Esc sends nothing, and confirming clears the walk-t
   })
   await userEvent.click(startOver)
   const dialog = await screen.findByRole('alertdialog', { name: 'Start the walk-through over?' })
-  expect(dialog).toHaveTextContent('Perfect Score’s memory, its Outbox file and its alerts are cleared')
+  expect(dialog).toHaveTextContent(
+    'Perfect Score’s memory, its Outbox file, its alerts and its run reports are cleared',
+  )
   expect(dialog).toHaveTextContent('Its rules, Skill, Fact sheet, do-not-contact list and inboxes are not changed.')
   await userEvent.keyboard('{Escape}')
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
