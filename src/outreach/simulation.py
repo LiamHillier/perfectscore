@@ -1,8 +1,9 @@
 """Simulating the days: walking a client through the brief's runs from the dashboard.
 
 The owner runs the Client's inbox dates in order, each through the same ``run_day`` as the
-command line, then the last date again without the Fact sheet, then starts the walk-through over.
-The run date is always an inbox folder's date, never the clock.
+command line, with its report saved as the command line saves it, then the last date again without
+the Fact sheet, then starts the walk-through over. The run date is always an inbox folder's date,
+never the clock.
 """
 
 import shutil
@@ -13,11 +14,18 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-from outreach.client import ALERTS_DIR, FACT_SHEET_FILE, OUTBOX_FILE, read_inbox_dates
+from outreach.client import (
+    ALERTS_DIR,
+    FACT_SHEET_FILE,
+    OUTBOX_FILE,
+    REPORTS_DIR,
+    read_inbox_dates,
+)
 from outreach.core import HandOffOpener, RunResult, run_day
 from outreach.domain import RefusedError, RunStatus
 from outreach.memory import DATABASE_FILE, open_memory
 from outreach.model import Model
+from outreach.report import write_run_report
 
 #: Where the Fact sheet file waits, beside itself in the Client folder, while the last date is
 #: run again without it. Found there at the start of a run or of starting over, it is put back.
@@ -61,7 +69,7 @@ def run_next_date(
         if simulation.next_date is None:
             raise RefusedError(_every_date_run(simulation))
         going.run(simulation.next_date)
-        return run_day(client_folder, simulation.next_date, model, handoff_opener)
+        return _run_and_report(client_folder, simulation.next_date, model, handoff_opener)
 
 
 def run_again_without_fact_sheet(
@@ -93,7 +101,7 @@ def run_again_without_fact_sheet(
         if moved:
             fact_sheet.rename(aside)
         try:
-            return run_day(client_folder, last, model, handoff_opener)
+            return _run_and_report(client_folder, last, model, handoff_opener)
         finally:
             if moved:
                 aside.replace(fact_sheet)
@@ -101,8 +109,8 @@ def run_again_without_fact_sheet(
 
 def start_over(client_folder: Path) -> None:
     """Clear what the runs wrote into the Client folder, so the walk-through can be shown again:
-    its memory, its Outbox file and its alerts. The Client's input files (rules, identity, Skill,
-    Fact sheet, do-not-contact list, inboxes) are never changed.
+    its memory, its Outbox file, its alerts and its run reports. The Client's input files (rules,
+    identity, Skill, Fact sheet, do-not-contact list, inboxes) are never changed.
 
     Refused, with the reason, while a run is going, or when memory cannot be cleared, such as
     while another program has it open; then nothing is cleared.
@@ -121,6 +129,16 @@ def start_over(client_folder: Path) -> None:
             leftover.unlink(missing_ok=True)
         (client_folder / OUTBOX_FILE).unlink(missing_ok=True)
         shutil.rmtree(client_folder / ALERTS_DIR, ignore_errors=True)
+        shutil.rmtree(client_folder / REPORTS_DIR, ignore_errors=True)
+
+
+def _run_and_report(
+    client_folder: Path, run_date: date, model: Model, handoff_opener: HandOffOpener | None
+) -> RunResult:
+    """Run a date through ``run_day`` and save its report in the Client's reports folder."""
+    result = run_day(client_folder, run_date, model, handoff_opener)
+    write_run_report(client_folder, result)
+    return result
 
 
 @dataclass

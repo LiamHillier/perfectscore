@@ -240,10 +240,30 @@ def test_a_fact_sheet_moved_aside_beside_another_one_refuses_every_action_with_t
     assert model.requests == []
 
 
+def test_each_run_saves_its_report_as_a_run_from_the_command_line_does(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    run_next_date(perfect_score, model)
+    approve_all(perfect_score, APPROVED_AT)
+    answer_day_2(model)
+    run_next_date(perfect_score, model)
+    run_again_without_fact_sheet(perfect_score, model)
+
+    reports = perfect_score / "reports"
+    assert sorted(file.name for file in reports.iterdir()) == [
+        "run-1-2026-12-21.txt",
+        "run-2-2026-12-22.txt",
+        "run-3-2026-12-22.txt",
+    ]
+    assert "Outcomes: draft 6, skip 8" in (reports / "run-1-2026-12-21.txt").read_text("utf-8")
+    assert "Approval queue: 4 Drafts" in (reports / "run-2-2026-12-22.txt").read_text("utf-8")
+    assert "(stopped)" in (reports / "run-3-2026-12-22.txt").read_text("utf-8")
+
+
 # --- Starting over ---------------------------------------------------------------------------
 
 
-def test_start_over_clears_memory_the_outbox_and_alerts_and_leaves_every_input_file_as_it_was(
+def test_start_over_clears_memory_the_outbox_alerts_and_reports_and_leaves_every_input_file(
     perfect_score: Path, model: FakeModel
 ) -> None:
     as_supplied = every_file(perfect_score)
@@ -254,12 +274,14 @@ def test_start_over_clears_memory_the_outbox_and_alerts_and_leaves_every_input_f
     run_again_without_fact_sheet(perfect_score, model)
     assert {"outbox.jsonl", "memory.sqlite3"} <= set(every_file(perfect_score))
     assert any(name.startswith("alerts/") for name in every_file(perfect_score))
+    assert any(name.startswith("reports/") for name in every_file(perfect_score))
 
     start_over(perfect_score)
 
     # Exactly the files the Client was supplied with are left, each byte for byte as it was.
     assert every_file(perfect_score) == as_supplied
     assert not (perfect_score / "alerts").exists()
+    assert not (perfect_score / "reports").exists()
     assert list_runs(perfect_score) == []
     assert list_threads(perfect_score) == []
     assert list_outbox(perfect_score) == []
@@ -366,9 +388,10 @@ def every_file(client_folder: Path) -> dict[str, bytes]:
 
 
 def input_files(client_folder: Path) -> dict[str, bytes]:
-    """Every file in the Client folder but those a run writes (memory, alerts, the Outbox)."""
+    """Every file in the Client folder but those a run writes (memory, alerts, reports, the
+    Outbox)."""
     return {
         name: content
         for name, content in every_file(client_folder).items()
-        if not name.startswith(("memory.sqlite3", "alerts/", "outbox.jsonl"))
+        if not name.startswith(("memory.sqlite3", "alerts/", "reports/", "outbox.jsonl"))
     }

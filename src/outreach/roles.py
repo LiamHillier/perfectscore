@@ -160,8 +160,12 @@ such as asking to be removed from a list, to unsubscribe, or for the emails to s
 Otherwise answer "not_stop", and list every question or request the reply makes. For each, give
 a one-line summary, the words it was asked in copied exactly from the reply, the name of every
 Fact that answers it, and the Hand-off topic it is on, if any. Name no Fact for a question the
-fact sheet does not answer in full. A question on any of these Hand-off topics always goes to a
-person, whatever the fact sheet says:
+fact sheet does not answer in full.
+
+An answer can be "no". Facts that say something is not done, or say how it is done, answer a
+question asking for it and a request or offer to do it another way: name them, because the
+answer is to say what is and is not done, from those Facts. A question on any of these Hand-off
+topics always goes to a person, whatever the fact sheet says:
 
 {topics}
 

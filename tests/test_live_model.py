@@ -1,11 +1,13 @@
-"""Live-model checks: Day 1 replayed against the real model, set up from the project's .env.
+"""Live-model checks: Day 1, then Day 2, replayed against the real model, set up from the
+project's .env.
 
-They call the Anthropic API at a small cost, so the default test run skips them. Run them with
-``uv run pytest -m live_model``. They assert outcomes only, never wording.
+They call the Anthropic API at a small cost (about $0.10 for both days), so the default test
+run skips them. Run them with ``uv run pytest -m live_model``. They assert outcomes only, never
+wording.
 """
 
 import shutil
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
@@ -16,6 +18,7 @@ from outreach import (
     Outcome,
     RunResult,
     RunStatus,
+    approve_all,
     list_handoffs,
     list_queue,
     list_runs,
@@ -124,3 +127,57 @@ def test_the_run_log_records_each_roles_calls_tokens_and_cost(
         assert usage.output_tokens > 0
         assert usage.cost_usd > 0
     assert run.cost_usd < 1.0
+
+
+# --- Day 2, after every Day 1 Draft is approved ------------------------------------------------
+
+DAY_2 = date(2026, 12, 22)
+#: Day 2's items as the answer key decides them: outcome and rule, never wording.
+DAY_2_KEY = {
+    "2026-12-22 Booking time": (Outcome.FACT_CHANGED, "Fact change"),
+    "B-01 2026-12-21T13:20+10:00": (Outcome.DRAFT_AND_HAND_OFF, "Hand-off topic"),
+    "B-02 2026-12-21T15:45+10:00": (Outcome.STOP, "Stop keyword"),
+    "B-03 2026-12-21T17:05+10:00": (Outcome.DRAFT, "Fact sheet"),
+    "B-09 2026-12-22T09:30+10:00": (Outcome.DRAFT, "Fact sheet"),
+    "B-14 2026-12-22T11:00+10:00": (Outcome.HAND_OFF, "Hand-off topic"),
+    "B-15": (Outcome.DRAFT, "Passed all rules"),
+    "B-16": (Outcome.SKIP, "One contact per Business"),
+}
+
+
+@pytest.fixture(scope="module")
+def day_2(
+    day_1: tuple[Path, RunResult], tmp_path_factory: pytest.TempPathFactory
+) -> tuple[Path, RunResult]:
+    """Day 1's folder copied, every Day 1 Draft approved, then Day 2 run against the real model."""
+    day_1_folder, _ = day_1
+    folder = tmp_path_factory.mktemp("live-day-2") / "perfect-score"
+    shutil.copytree(day_1_folder, folder)
+    approve_all(folder, datetime(2026, 12, 21, 8, 30).astimezone())
+    return folder, run_day(folder, DAY_2, AnthropicModel(read_model_settings(REPO / ".env")))
+
+
+def test_day_2_outcomes_and_rules_match_the_answer_key(day_2: tuple[Path, RunResult]) -> None:
+    _, result = day_2
+
+    decided = {d.item_id: (d.outcome, d.rule) for d in result.decisions}
+
+    assert result.status is RunStatus.COMPLETED
+    assert decided == DAY_2_KEY
+
+
+def test_day_2_queues_four_drafts_and_opens_two_hand_offs(day_2: tuple[Path, RunResult]) -> None:
+    folder, _ = day_2
+
+    queue = list_queue(folder)
+    handoffs = list_handoffs(folder)
+
+    assert [draft.thread for draft in queue] == ["B-01", "B-03", "B-09", "B-15"]
+    for draft in queue:
+        assert [check for check in draft.checks if not check.passed] == []
+    assert [(h.thread, h.question and h.question.topic) for h in handoffs] == [
+        ("B-01", "referral fees"),
+        ("B-14", "call-backs"),
+    ]
+    b09 = next(draft for draft in queue if draft.thread == "B-09")
+    assert "How to refer" in b09.facts_used  # declined: customers book directly

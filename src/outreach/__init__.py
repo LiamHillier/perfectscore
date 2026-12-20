@@ -92,6 +92,7 @@ from outreach.model import (
     read_model_settings,
 )
 from outreach.report import (
+    RunReport,
     render_approved,
     render_edited,
     render_guidance_draft,
@@ -101,6 +102,7 @@ from outreach.report import (
     render_run_report,
     render_runs,
     render_thread,
+    write_run_report,
 )
 from outreach.simulation import (
     Simulation,
@@ -153,6 +155,7 @@ __all__ = [
     "RuleFailure",
     "Run",
     "RunDecision",
+    "RunReport",
     "RunResult",
     "RunStatus",
     "Setup",
@@ -206,4 +209,5 @@ __all__ = [
     "run_next_date",
     "start_over",
     "usage_outside_runs",
+    "write_run_report",
 ]

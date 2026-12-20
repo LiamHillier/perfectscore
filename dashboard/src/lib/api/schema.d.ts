@@ -370,8 +370,9 @@ export interface paths {
         put?: never;
         /**
          * Simulate Start Over
-         * @description Clear the Client's memory, its Outbox file and its alerts, so the walk-through can be
-         *     shown again. The Client's own files are never changed. Refused (409) while a run is going.
+         * @description Clear the Client's memory, its Outbox file, its alerts and its run reports, so the
+         *     walk-through can be shown again. The Client's own files are never changed. Refused (409) while
+         *     a run is going.
          */
         post: operations["simulate_start_over"];
         delete?: never;

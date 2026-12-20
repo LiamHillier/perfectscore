@@ -19,8 +19,10 @@ dashboard/.tanstack/
 clients/*/memory.sqlite3
 clients/*/memory.sqlite3-*
 clients/*/alerts/
+clients/*/reports/
 clients/*/outbox.jsonl
 tests/clients/*/memory.sqlite3
 tests/clients/*/memory.sqlite3-*
 tests/clients/*/alerts/
+tests/clients/*/reports/
 tests/clients/*/outbox.jsonl

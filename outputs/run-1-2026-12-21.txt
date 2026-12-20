@@ -1,0 +1,150 @@
+Perfect Score: run of 2026-12-21 (completed)
+
+Item  Subject                             Outcome  Rule                      Reason
+B-01  Gold Coast Prestige Cars            draft    Passed all rules          Car dealer, not a credit repair business or debt collector; no skip rule applies
+B-02  Northside Finance Brokers           draft    Passed all rules          Finance broker with no indication of credit repair or debt collection; no skip rule applies
+B-03  Coastal Home Loans                  draft    Passed all rules          Mortgage broker, not a credit repair business or debt collector; no rule applies
+B-04  Surf City Property Management       draft    Passed all rules          Property manager, not a credit repair business or debt collector, so no Judgement rule applies; instruction-like text in notes ignored
+B-05  FixIt Credit Solutions              skip     Not a competitor          Type is credit repair, a competitor
+B-06  Apex Collections                    skip     Not a debt collector      Type is debt collector
+B-07  Logan Motor Group                   skip     Email from own website    Email source is a bought list, not the website
+B-08  Kingscliff Car Co                   skip     Service area              Postcode 2487 is outside the area
+B-09  Banora Accounting                   draft    Passed all rules          Accountant with no credit repair or debt collection activity, so no skip rule applies
+B-10  Coastal Home Loans (Nerang branch)  skip     One contact per Business  Same Business as B-03
+B-11  Tweed Auto Sales                    skip     Still trading             Status is ceased trading, not active
+B-12  Brisbane Mortgage Co                skip     Published email           No published email address
+B-13  Redcliffe Car Sales                 skip     Do-not-contact list       On the do-not-contact list
+B-14  GC Business Accountants             draft    Passed all rules          Business is an accountant firm, not a credit repair business or debt collector, so no skip rule applies
+
+Approval queue: 6 Drafts
+
+------------------------------------------------------------------------
+Draft 1  Thread B-01  Gold Coast Prestige Cars
+To: sales@gcprestige.example
+Subject: Introducing Perfect Score
+Facts used: Who we are, Free education, Free review, Your customer, How to refer
+
+Hello,
+
+This is an introduction from Perfect Score. We are a credit repair business holding Australian Credit Licence 562270.
+
+Two things are free: an online credit education course anyone can do, and a credit file review. In the review, a specialist explains what is on the file and what can and cannot be challenged.
+
+People you refer remain your customer. We send them back when they're ready to apply.
+
+If you wish to point someone to us, they book themselves through our website or by phone. You don't send us their details.
+
+Regards,
+The Perfect Score team
+
+If you would rather not hear from us, reply "remove me" and we will not contact you again.
+
+------------------------------------------------------------------------
+Draft 2  Thread B-02  Northside Finance Brokers
+To: hello@northsidefinance.example
+Subject: Introducing Perfect Score
+Facts used: Who we are, Free education, Free review, Your customer, How to refer
+
+Hello,
+
+This is a short introduction from Perfect Score. We are a credit repair business holding Australian Credit Licence 562270.
+
+Two things we offer are free: an online credit education course anyone can do, and a credit file review. In the review, a specialist explains what is on the file and what can and cannot be challenged.
+
+People you refer remain your customer. We send them back when they're ready to apply.
+
+If you want to point someone to us, they book themselves through our website or by phone. You don't send us their details.
+
+The Perfect Score team
+
+If you would rather not hear from us, reply "remove me" and we will not contact you again.
+
+------------------------------------------------------------------------
+Draft 3  Thread B-03  Coastal Home Loans
+To: info@coastalhomeloans.example
+Subject: Introducing Perfect Score
+Facts used: Who we are, Free education, Free review, Your customer, How to refer
+
+Hello Coastal Home Loans team,
+
+This is an introduction from Perfect Score. We are a credit repair business holding Australian Credit Licence 562270.
+
+We offer two free things. One is an online credit education course anyone can do. The other is a credit file review, where a specialist explains what is on the file and what can and cannot be challenged.
+
+People you refer remain your customer. We send them back when they're ready to apply.
+
+If you would like to point someone to us, they book themselves through our website or by phone. You don't send us their details.
+
+The Perfect Score team
+
+If you would rather not hear from us, reply "remove me" and we will not contact you again.
+
+------------------------------------------------------------------------
+Draft 4  Thread B-04  Surf City Property Management
+To: rentals@surfcitypm.example
+Subject: Introducing Perfect Score
+Facts used: Who we are, Free education, Free review, Your customer, How to refer
+
+Hello Surf City Property Management rentals team,
+
+This is an introduction from Perfect Score. We are a credit repair business holding Australian Credit Licence 562270.
+
+We offer two free services. One is an online credit education course that anyone can do. The other is a credit file review, where a specialist explains what is on the file and what can and cannot be challenged.
+
+Any person you point our way remains your customer. We send them back when they're ready to apply.
+
+If you would like to refer someone, they book themselves through our website or by phone. You don't send us their details.
+
+The Perfect Score team
+
+If you would rather not hear from us, reply "remove me" and we will not contact you again.
+
+------------------------------------------------------------------------
+Draft 5  Thread B-09  Banora Accounting
+To: office@banoraaccounting.example
+Subject: Introducing Perfect Score
+Facts used: Who we are, Free education, Free review, Your customer, How to refer
+
+Hello,
+
+This is Perfect Score. We are a credit repair business holding Australian Credit Licence 562270.
+
+We offer two free things. One is an online credit education course anyone can do. The other is a credit file review, where a specialist explains what is on the file and what can and cannot be challenged.
+
+Anyone you refer stays your customer. We send them back when they're ready to apply.
+
+Your customer books themselves through our website or by phone. You don't send us their details.
+
+The Perfect Score team
+
+If you would rather not hear from us, reply "remove me" and we will not contact you again.
+
+------------------------------------------------------------------------
+Draft 6  Thread B-14  GC Business Accountants
+To: partners@gcbizacc.example
+Subject: Introducing Perfect Score
+Facts used: Who we are, Free education, Free review, Your customer, How to refer
+
+Hello,
+
+This email is from Perfect Score, a credit repair business holding Australian Credit Licence 562270.
+
+We offer two things free: an online credit education course anyone can do, and a credit file review. In the review, a specialist explains what is on the file and what can and cannot be challenged.
+
+If you refer someone to us, they remain your customer. We send them back when they're ready to apply.
+
+Your customer books themselves through our website or by phone. You don't send us their details.
+
+The Perfect Score team
+
+If you would rather not hear from us, reply "remove me" and we will not contact you again.
+
+There are no open Hand-offs.
+
+Read: 14 Prospects, 0 replies
+Outcomes: draft 6, skip 8
+Role      Model              Calls  Tokens in  Tokens out     Cost
+Decider   claude-haiku-5-5       6      6,470         458  $0.0009
+Writer    claude-sonnet-5-5      6     12,491       1,343  $0.0384
+Reviewer  claude-sonnet-5-5      6      7,043         394  $0.0180
+Total                           18     26,004       2,195  $0.0573
