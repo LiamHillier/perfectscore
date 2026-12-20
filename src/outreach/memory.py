@@ -1164,6 +1164,8 @@ class Memory:
                     rows.append(RunDecision(decision, thread, received_at=_received_at(received)))
                 case ItemKind.DRAFT:
                     rows.append(RunDecision(decision, drafts.get(int(decision.item_id))))
+                case ItemKind.THREAD:
+                    rows.append(RunDecision(decision, decision.item_id))
                 case ItemKind.FACT_CHANGE:
                     rows.append(RunDecision(decision, None))
         return rows

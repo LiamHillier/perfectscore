@@ -242,6 +242,119 @@
         }
       }
     },
+    "/api/clients/{client}/runs": {
+      "get": {
+        "summary": "Get Runs",
+        "description": "Every run, oldest first: its status, any alert, what it read, its counts by outcome and\neach role's calls, tokens and cost with the model that answered; and, on its own, what\ndrafting from Guidance outside the runs cost.",
+        "operationId": "get_runs",
+        "parameters": [
+          {
+            "name": "client",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Client"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunLog"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/clients/{client}/runs/{run_id}/decisions": {
+      "get": {
+        "summary": "Get Run Decisions",
+        "description": "One run's decisions, in the order made: each item's outcome, rule and one-line reason,\nwith the Thread its Business has now, the Prospect it was about and when a reply came.",
+        "operationId": "get_run_decisions",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "client",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Client"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RunDecision"
+                  },
+                  "title": "Response Get Run Decisions"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/clients/{client}/setup": {
       "get": {
         "summary": "Get Setup",
@@ -650,10 +763,115 @@
           }
         }
       }
+    },
+    "/api/clients/{client}/handoffs/{handoff_id}/resolve": {
+      "post": {
+        "summary": "Resolve",
+        "description": "Close an open Hand-off with a person's note. No email is drafted. A Hand-off that is not\nopen, or a note with nothing in it, is refused with its reason.",
+        "operationId": "resolve",
+        "parameters": [
+          {
+            "name": "handoff_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Handoff Id"
+            }
+          },
+          {
+            "name": "client",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Client"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandOffNote"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HandOff"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "Alert": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "path",
+            "title": "Path"
+          },
+          "cause": {
+            "type": "string",
+            "title": "Cause"
+          },
+          "file": {
+            "type": "string",
+            "format": "path",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "cause",
+          "file"
+        ],
+        "title": "Alert",
+        "description": "Why a run stopped: the Client file at fault and what is wrong with it.\n\n``file`` is the alert file the run wrote to the Client's alerts folder."
+      },
       "ApproveAllResult": {
         "properties": {
           "approved": {
@@ -705,11 +923,12 @@
           "state"
         ],
         "title": "Business",
-        "description": "A Business that has been drafted for, identified by its lower-cased email domain."
+        "description": "A Business, identified by its lower-cased email domain. One that has been drafted for has\na record; a new one is known only from a Hand-off on its Thread."
       },
       "BusinessState": {
         "type": "string",
         "enum": [
+          "new",
           "claimed",
           "contacted",
           "suppressed"
@@ -798,6 +1017,16 @@
             "type": "array",
             "title": "Failures",
             "default": []
+          },
+          "role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Role"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -1064,6 +1293,142 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "HandOff": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "thread": {
+            "type": "string",
+            "title": "Thread"
+          },
+          "business": {
+            "type": "string",
+            "title": "Business"
+          },
+          "cause": {
+            "$ref": "#/components/schemas/HandOffCause"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "status": {
+            "$ref": "#/components/schemas/HandOffStatus"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "item_kind": {
+            "$ref": "#/components/schemas/ItemKind"
+          },
+          "item_id": {
+            "type": "string",
+            "title": "Item Id"
+          },
+          "draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Draft"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Question"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "guidance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guidance"
+          },
+          "guidance_draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Draft"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "guidance_failure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guidance Failure"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "thread",
+          "business",
+          "cause",
+          "summary",
+          "status",
+          "run_id",
+          "item_kind",
+          "item_id"
+        ],
+        "title": "HandOff",
+        "description": "An item passed to a person, with a one-line summary of why."
+      },
+      "HandOffCause": {
+        "type": "string",
+        "enum": [
+          "draft check",
+          "reviewer",
+          "decider unsure",
+          "unknown thread",
+          "suppressed sender",
+          "hand-off topic",
+          "uncovered question",
+          "agent"
+        ],
+        "title": "HandOffCause",
+        "description": "What sent an item to a person."
+      },
       "HandOffGuidance": {
         "properties": {
           "guidance": {
@@ -1077,6 +1442,28 @@
         ],
         "title": "HandOffGuidance",
         "description": "What a person types on an open Hand-off to tell the Writer what to say: their own answer,\nused for one Draft only. It never becomes a Fact."
+      },
+      "HandOffNote": {
+        "properties": {
+          "note": {
+            "type": "string",
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "note"
+        ],
+        "title": "HandOffNote",
+        "description": "What a person writes to close a Hand-off without an email: what they did about it."
+      },
+      "HandOffStatus": {
+        "type": "string",
+        "enum": [
+          "open",
+          "resolved"
+        ],
+        "title": "HandOffStatus"
       },
       "Identity": {
         "properties": {
@@ -1478,6 +1865,149 @@
           }
         ]
       },
+      "Run": {
+        "properties": {
+          "run_id": {
+            "type": "integer",
+            "title": "Run Id"
+          },
+          "run_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Run Date"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatus"
+          },
+          "alert": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Alert"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prospects_read": {
+            "type": "integer",
+            "title": "Prospects Read",
+            "default": 0
+          },
+          "replies_read": {
+            "type": "integer",
+            "title": "Replies Read",
+            "default": 0
+          },
+          "outcomes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/Outcome"
+            },
+            "type": "object",
+            "title": "Outcomes"
+          },
+          "usage": {
+            "items": {
+              "$ref": "#/components/schemas/RoleUsage"
+            },
+            "type": "array",
+            "title": "Usage",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "run_date",
+          "status"
+        ],
+        "title": "Run",
+        "description": "One run of the pipeline as the run log keeps it."
+      },
+      "RunDecision": {
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/Decision"
+          },
+          "thread": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread"
+          },
+          "prospect": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Prospect"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "received_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "decision",
+          "thread"
+        ],
+        "title": "RunDecision",
+        "description": "One of a run's decisions as a person reads it: with the Thread its item's Business has\nnow, the Prospect it was about, and when a reply was received."
+      },
+      "RunLog": {
+        "properties": {
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/Run"
+            },
+            "type": "array",
+            "title": "Runs"
+          },
+          "outside_runs": {
+            "items": {
+              "$ref": "#/components/schemas/RoleUsage"
+            },
+            "type": "array",
+            "title": "Outside Runs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "runs",
+          "outside_runs"
+        ],
+        "title": "RunLog",
+        "description": "Every run of the Client, oldest first, and what drafting outside the runs cost."
+      },
+      "RunStatus": {
+        "type": "string",
+        "enum": [
+          "completed",
+          "completed with deferred items",
+          "stopped"
+        ],
+        "title": "RunStatus"
+      },
       "ServedClient": {
         "properties": {
           "client": {
@@ -1736,6 +2266,51 @@
         "title": "Skill",
         "description": "The Client's Skill: a Claude Skill file holding its business rules and tone."
       },
+      "Suppression": {
+        "properties": {
+          "domain": {
+            "type": "string",
+            "title": "Domain"
+          },
+          "business": {
+            "type": "string",
+            "title": "Business"
+          },
+          "thread": {
+            "type": "string",
+            "title": "Thread"
+          },
+          "suppressed_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Suppressed On"
+          },
+          "reply": {
+            "type": "string",
+            "title": "Reply"
+          },
+          "rule": {
+            "type": "string",
+            "title": "Rule"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "domain",
+          "business",
+          "thread",
+          "suppressed_on",
+          "reply",
+          "rule",
+          "reason"
+        ],
+        "title": "Suppression",
+        "description": "A Business Suppressed by a Stop: never contacted again. Nothing undoes it.\n\nThe do-not-contact list, read from the Client's folder, is the other source of\nBusinesses never to contact."
+      },
       "Thread": {
         "properties": {
           "business": {
@@ -1761,6 +2336,24 @@
             },
             "type": "array",
             "title": "Prospects"
+          },
+          "handoffs": {
+            "items": {
+              "$ref": "#/components/schemas/HandOff"
+            },
+            "type": "array",
+            "title": "Handoffs",
+            "default": []
+          },
+          "stop": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Suppression"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -1862,6 +2455,14 @@
                 "type": "null"
               }
             ]
+          },
+          "handoffs": {
+            "items": {
+              "$ref": "#/components/schemas/HandOff"
+            },
+            "type": "array",
+            "title": "Handoffs",
+            "default": []
           }
         },
         "type": "object",
@@ -1872,7 +2473,7 @@
           "last_message"
         ],
         "title": "ThreadSummary",
-        "description": "One row of the list of Threads: a Business, and whether a Draft waits on its Thread."
+        "description": "One row of the list of Threads: a Business, and whether a Draft or a Hand-off waits on\nits Thread."
       },
       "ValidationError": {
         "properties": {

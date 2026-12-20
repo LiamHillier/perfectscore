@@ -1,26 +1,45 @@
 import { useQuery } from '@tanstack/react-query'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useId, useState } from 'react'
 
 import { Scroll } from '@/components/layout'
 import { Button, Kbd } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Pill } from '@/components/ui/pill'
-import { shortDate, time } from '@/lib/format'
-import { clientQueries, useApprove, useClient, useEdit, useReject } from '@/lib/queries'
+import { longDate, sentence, shortDate, time } from '@/lib/format'
+import {
+  clientQueries,
+  useApprove,
+  useClient,
+  useDraftFromHandoff,
+  useEdit,
+  useReject,
+  useResolveHandoff,
+} from '@/lib/queries'
 
+import { handOffPill } from './lists'
 import {
   businessDetails,
+  closeConfirmation,
   type Decided,
   type Draft,
   draftConfirmation,
   draftLines,
   draftStatus,
   editableParts,
+  failure,
+  type HandOff,
+  handOffAction,
+  handOffExplanation,
+  handOffState,
+  handOffWhy,
   type Message,
+  openedBy,
   paragraphs,
   preview,
   prospectLines,
+  resolvedLines,
   shownDraft,
+  type Stop,
   type Thread,
   type ThreadDraft,
   threadAddress,
@@ -41,6 +60,8 @@ export function ThreadView({
   const client = useClient()
   const clientName = useQuery(clientQueries.name(client)).data?.name ?? client
   const { data: thread, error } = useQuery(clientQueries.thread(client, name))
+  const runs = useQuery(clientQueries.runs(client)).data?.runs
+  const runDates = new Map(runs?.map((run) => [run.run_id, run.run_date]))
 
   if (error) {
     return (
@@ -54,7 +75,8 @@ export function ThreadView({
   }
 
   const shown = shownDraft(thread, decided)
-  const items = timeline(thread, shown)
+  const items = timeline(thread, shown, runDates)
+  const open = thread.handoffs.filter((handOff) => handOff.status === 'open')
   const latestEmail = thread.messages.findLast((message) => message.kind === 'email')
   const aboutEmail =
     shown === undefined && latestEmail
@@ -91,8 +113,47 @@ export function ThreadView({
                       message={item.message}
                       first={item.first}
                       folded={item.folded}
+                      marks={item.marks}
                     />
                   )
+                case 'earlier':
+                  return (
+                    <EarlierDraftCard
+                      key={item.key}
+                      clientName={clientName}
+                      draft={item.written.draft}
+                      first={item.first}
+                    />
+                  )
+                case 'failed':
+                  return (
+                    <FailedDraftCard
+                      key={item.key}
+                      clientName={clientName}
+                      draft={item.draft}
+                      first={item.first}
+                    />
+                  )
+                case 'handoff':
+                  switch (item.state) {
+                    case 'open':
+                      return (
+                        <HandOffCard
+                          key={item.key}
+                          thread={thread}
+                          handOff={item.handOff}
+                          failedAbove={item.failedAbove}
+                          marked={item.marked}
+                        />
+                      )
+                    case 'answered':
+                      return <AnsweredHandOff key={item.key} thread={thread} handOff={item.handOff} />
+                    case 'resolved':
+                      return <ResolvedHandOff key={item.key} handOff={item.handOff} />
+                  }
+                  return null
+                case 'stop':
+                  return <StopCard key={item.key} />
                 case 'draft':
                   return (
                     <DraftCard
@@ -106,7 +167,7 @@ export function ThreadView({
                   )
               }
             })}
-            {shown === undefined && (
+            {shown === undefined && open.length === 0 && (
               <p className="m-0 text-13 text-fg-muted">
                 {thread.messages.at(-1)?.kind === 'email' ? 'No reply yet. ' : ''}Nothing is waiting
                 for you on this Thread.
@@ -119,6 +180,8 @@ export function ThreadView({
             thread={thread}
             written={shown ?? aboutEmail}
             heading={shown ? 'This Draft' : 'This email'}
+            handOff={open[0]}
+            runDates={runDates}
           />
         </Scroll>
       </div>
@@ -133,18 +196,26 @@ function EmailCard({
   message,
   first,
   folded: foldedAtFirst,
+  marks = [],
 }: {
   clientName: string
   businessName: string
   message: Message
   first: boolean
   folded: boolean
+  marks?: string[]
 }) {
   const [folded, setFolded] = useState(foldedAtFirst)
   const received = message.kind === 'reply'
   const when = `${shortDate(message.at)}, ${time(message.at)}`
   return (
-    <article className="rounded-md border border-line bg-white px-5 py-[18px]">
+    <article
+      className={
+        received
+          ? 'rounded-md border border-transparent bg-neutral-bg px-5 py-[18px]'
+          : 'rounded-md border border-line bg-white px-5 py-[18px]'
+      }
+    >
       <div className="flex flex-wrap justify-between gap-2 text-12 font-medium">
         <span className="text-ink">
           {received
@@ -166,26 +237,51 @@ function EmailCard({
           </Button>
         </>
       ) : (
-        <EmailBody text={message.text} className="mt-2.5" />
+        <EmailBody text={message.text} className="mt-2.5" ours={!received} marks={marks} />
       )}
     </article>
   )
 }
 
-function EmailBody({ text, className = '' }: { text: string; className?: string }) {
+/** An email's text in paragraphs. `marks` are words to highlight, as a Hand-off's question. */
+function EmailBody({
+  text,
+  className = '',
+  ours = true,
+  marks = [],
+}: {
+  text: string
+  className?: string
+  ours?: boolean
+  marks?: string[]
+}) {
   return (
     <div className={`flex flex-col gap-2.5 text-14 text-fg-body ${className}`}>
-      {paragraphs(text).map((block, index) => (
+      {paragraphs(text, ours).map((block, index) => (
         <p key={index} className={block.unsubscribe ? 'm-0 text-13 text-fg-muted' : 'm-0'}>
           {block.lines.map((line, at) => (
             <span key={at}>
               {at > 0 && <br />}
-              {line}
+              <Marked text={line} marks={marks} />
             </span>
           ))}
         </p>
       ))}
     </div>
+  )
+}
+
+/** A line of text with each of `marks` found in it highlighted. */
+function Marked({ text, marks }: { text: string; marks: string[] }) {
+  const mark = marks.find((quote) => text.includes(quote))
+  if (mark === undefined) return text
+  const at = text.indexOf(mark)
+  return (
+    <>
+      {text.slice(0, at)}
+      <mark className="rounded-[3px] bg-warn-bg px-[3px] py-px text-inherit">{mark}</mark>
+      <Marked text={text.slice(at + mark.length)} marks={marks} />
+    </>
   )
 }
 
@@ -252,17 +348,10 @@ function DraftCard({
       className="flex flex-col gap-3.5 rounded-md border border-dashed border-brand bg-white p-5 shadow-draft"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-12 font-medium text-ink">
-          {clientName} · {first ? 'first email' : 'draft reply'}
-        </span>
+        <span className="text-12 font-medium text-ink">{kindOf(clientName, first)}</span>
         <Pill tone={pill.tone}>{pill.label}</Pill>
       </div>
-      <dl className="m-0 grid grid-cols-[60px_1fr] gap-x-3 gap-y-1.5 text-13">
-        <dt className="text-fg-muted">To</dt>
-        <dd className="m-0 font-mono text-12 leading-[18px]">{draft.recipient}</dd>
-        <dt className="text-fg-muted">Subject</dt>
-        <dd className="m-0 font-medium">{draft.subject}</dd>
-      </dl>
+      <Addressed draft={draft} />
       {waiting && editing ? (
         // The editor has its own Save and Cancel in place of the actions below.
         <DraftEditor draft={draft} onDone={() => setEditing(false)} />
@@ -402,12 +491,19 @@ function Aside({
   thread,
   written,
   heading,
+  handOff,
+  runDates,
 }: {
   thread: Thread
   written: ThreadDraft | undefined
   heading: string
+  handOff: HandOff | undefined
+  runDates: ReadonlyMap<number, string>
 }) {
   const prospects = prospectLines(thread)
+  const first =
+    written !== undefined &&
+    thread.messages.every((message) => message.kind !== 'email' || message.draft_id === written.draft.id)
   return (
     <aside className="flex flex-col gap-7 px-6 pt-7 pb-8">
       <div className="flex flex-col gap-3">
@@ -433,7 +529,18 @@ function Aside({
           )}
         </dl>
       </div>
-      {written && <DraftLines heading={heading} written={written} />}
+      {handOff && (
+        <div className="flex flex-col gap-3">
+          <h2 className="m-0 text-13 font-semibold text-ink">This Hand-off</h2>
+          <Line label="Opened by">{openedBy(handOff, runDates)}</Line>
+          <Line label="Why">{handOffWhy(handOff)}</Line>
+          {handOffState(thread, handOff) === 'answered' && (
+            <Line label="Now">Answered. Resolves when the Draft is approved.</Line>
+          )}
+        </div>
+      )}
+      {thread.stop && <StopLines stop={thread.stop} />}
+      {written && <DraftLines heading={heading} written={written} first={first} />}
     </aside>
   )
 }
@@ -447,8 +554,26 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function DraftLines({ heading, written }: { heading: string; written: ThreadDraft }) {
-  const lines = draftLines(written)
+function StopLines({ stop }: { stop: Stop }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <h2 className="m-0 text-13 font-semibold text-ink">This Stop</h2>
+      <Line label="Opened by">The run of {longDate(stop.suppressed_on)}</Line>
+      <Line label="Why">{stop.reason}</Line>
+    </div>
+  )
+}
+
+function DraftLines({
+  heading,
+  written,
+  first,
+}: {
+  heading: string
+  written: ThreadDraft
+  first: boolean
+}) {
+  const lines = draftLines(written, first)
   if (lines === null) return null
   return (
     <div className="flex flex-col gap-3">
@@ -477,6 +602,296 @@ function Line({ label, children }: { label: string; children: ReactNode }) {
     <div>
       <div className="text-12 text-fg-muted">{label}</div>
       <div className="text-13 text-ink">{children}</div>
+    </div>
+  )
+}
+
+/** The heading of a card for an email the Client wrote: a first email or a reply. */
+function kindOf(clientName: string, first: boolean): string {
+  return `${clientName} · ${first ? 'first email' : 'draft reply'}`
+}
+
+function Addressed({ draft }: { draft: Draft }) {
+  return (
+    <dl className="m-0 grid grid-cols-[60px_1fr] gap-x-3 gap-y-1.5 text-13">
+      <dt className="text-fg-muted">To</dt>
+      <dd className="m-0 font-mono text-12 leading-[18px]">{draft.recipient}</dd>
+      <dt className="text-fg-muted">Subject</dt>
+      <dd className="m-0 font-medium">{draft.subject}</dd>
+    </dl>
+  )
+}
+
+/** A Draft that never went out (withdrawn, rejected, or failed and no longer on an open
+ * Hand-off), folded, with the design's neutral pill. */
+function EarlierDraftCard({
+  clientName,
+  draft,
+  first,
+}: {
+  clientName: string
+  draft: Draft
+  first: boolean
+}) {
+  const [folded, setFolded] = useState(true)
+  const failed = draft.status === 'failed' ? failure(draft) : undefined
+  return (
+    <article
+      aria-label="Earlier Draft"
+      className="flex flex-col gap-2.5 rounded-md border border-line bg-white px-5 py-[18px]"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-12 font-medium text-ink">{kindOf(clientName, first)}</span>
+        <Pill>{sentence(draft.status)}</Pill>
+      </div>
+      <div className="text-14 font-medium">{draft.subject}</div>
+      {draft.withdrawn_reason && (
+        <p className="m-0 text-13 text-fg-secondary">Withdrawn: {draft.withdrawn_reason}</p>
+      )}
+      {failed && (
+        <p className="m-0 text-13 text-fg-secondary">
+          Failed {failed.check}: {failed.reason}
+        </p>
+      )}
+      {folded ? (
+        <div className="flex flex-col items-start">
+          <p className="m-0 text-14 text-fg-secondary">{preview(draft.text)}</p>
+          <Button variant="link" size="link" onClick={() => setFolded(false)}>
+            Show full Draft
+          </Button>
+        </div>
+      ) : (
+        <EmailBody text={draft.text} />
+      )}
+    </article>
+  )
+}
+
+/** A Draft that failed a check, shown in full above its Hand-off. It cannot be approved. */
+function FailedDraftCard({
+  clientName,
+  draft,
+  first,
+}: {
+  clientName: string
+  draft: Draft
+  first: boolean
+}) {
+  const failed = failure(draft)
+  return (
+    <article
+      aria-label="Failed Draft"
+      className="flex flex-col gap-3.5 rounded-md border border-danger-line-strong bg-white p-5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-12 font-medium text-ink">{kindOf(clientName, first)}</span>
+        <Pill tone="red">Cannot be approved</Pill>
+      </div>
+      {failed && (
+        <div role="status" className="flex flex-col gap-1 rounded bg-danger-bg px-3.5 py-3">
+          <span className="text-12 font-medium text-danger-fg">
+            Failed {failed.check} · kept out of the Approval queue
+          </span>
+          <span className="text-14 text-danger-deep">{failed.reason}</span>
+        </div>
+      )}
+      <Addressed draft={draft} />
+      <EmailBody text={draft.text} className="border-t border-line pt-3.5" />
+    </article>
+  )
+}
+
+/**
+ * An open Hand-off: why it came to a person, and one box with two actions. The first drafts from
+ * the text as Guidance; the second closes the Hand-off with the text as its note, after asking.
+ * Both need text. A refusal or a model error shows beside the actions, and the text stays.
+ */
+function HandOffCard({
+  thread,
+  handOff,
+  failedAbove,
+  marked,
+}: {
+  thread: Thread
+  handOff: HandOff
+  failedAbove: boolean
+  marked: boolean
+}) {
+  const client = useClient()
+  const drafting = useDraftFromHandoff(client)
+  const closing = useResolveHandoff(client)
+  // After a Draft from Guidance failed, the box holds that Guidance, to change and try again.
+  const [text, setText] = useState(handOff.guidance_failure ? (handOff.guidance ?? '') : '')
+  const [asking, setAsking] = useState(false)
+  const [problem, setProblem] = useState<{ title: string; reason: string }>()
+  const id = useId()
+  const action = handOffAction(thread, handOff)
+  const pill = handOffPill(handOff)
+  const pending = drafting.isPending || closing.isPending
+  const empty = text.trim() === ''
+
+  const draft = () => {
+    if (empty || pending) return
+    setProblem(undefined)
+    drafting.mutate(
+      { handoffId: handOff.id, guidance: text },
+      {
+        onSuccess: ({ draft: written }) => {
+          const failed = written.status === 'failed' ? failure(written) : undefined
+          if (failed) {
+            setProblem({
+              title: `The new Draft failed ${failed.check} · the Hand-off stays open`,
+              reason: failed.reason,
+            })
+          }
+        },
+        onError: (error) =>
+          setProblem({ title: 'Nothing was drafted · the Hand-off stays open', reason: error.message }),
+      },
+    )
+  }
+
+  const close = () => {
+    setProblem(undefined)
+    closing.mutate(
+      { handoffId: handOff.id, note: text },
+      {
+        onError: (error) =>
+          setProblem({ title: 'Not closed · the Hand-off stays open', reason: error.message }),
+      },
+    )
+  }
+
+  return (
+    <article
+      aria-label="Hand-off"
+      className="flex flex-col gap-3.5 rounded-md border border-warn-line bg-white p-5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-12 font-medium text-ink">Hand-off · for you</span>
+        <Pill tone={pill.tone}>{pill.label}</Pill>
+      </div>
+      <h3 className="serif m-0 text-24 font-normal">{handOff.summary}</h3>
+      <p className="m-0 text-13 leading-5 text-fg-secondary">
+        {handOffExplanation(thread, handOff, { marked, failedAbove })}
+      </p>
+      <div className="flex flex-col gap-2">
+        <label htmlFor={id} className="text-13 text-fg-secondary">
+          Your answer, or a note
+        </label>
+        <textarea
+          id={id}
+          rows={3}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          placeholder="What to tell them, or what you did about it"
+          className="w-full resize-y rounded-md border border-line-input bg-white px-3 py-2.5 text-14 text-fg-body"
+        />
+      </div>
+      <p className="m-0 text-13 text-fg-muted">{action.helper}</p>
+      {problem && (
+        <div role="alert" className="flex flex-col gap-1 rounded bg-danger-bg px-3.5 py-3">
+          <span className="text-12 font-medium text-danger-fg">{problem.title}</span>
+          <span className="text-14 text-danger-deep">{problem.reason}</span>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2.5">
+        {action.label && (
+          <Button
+            variant={action.outlined ? 'outline' : 'default'}
+            disabled={empty || pending}
+            onClick={draft}
+          >
+            {drafting.isPending ? 'Drafting…' : action.label}
+          </Button>
+        )}
+        <Button variant="secondary" disabled={empty || pending} onClick={() => setAsking(true)}>
+          {closing.isPending ? 'Closing…' : 'Close without an email'}
+        </Button>
+      </div>
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        {...closeConfirmation(thread, handOff)}
+        onConfirm={close}
+      />
+    </article>
+  )
+}
+
+/** A Hand-off answered with Guidance whose Draft waits below: no box until it is decided. */
+function AnsweredHandOff({ thread, handOff }: { thread: Thread; handOff: HandOff }) {
+  const pill = handOffPill(handOff)
+  const answer = thread.drafts
+    .map((written) => written.draft)
+    .find(
+      (draft) =>
+        draft.status === 'queued' && draft.guidance.some((given) => given.handoff_id === handOff.id),
+    )
+  const guidance =
+    answer?.guidance.find((given) => given.handoff_id === handOff.id)?.text ?? handOff.guidance
+  const when = handOff.guidance_draft?.written_at ?? answer?.written_at
+  return (
+    <article
+      aria-label="Hand-off answered by you"
+      className="flex flex-col gap-2.5 rounded-md border border-line bg-white px-5 py-[18px]"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-12 font-medium text-ink">Hand-off · answered by you</span>
+        <Pill tone={pill.tone}>{pill.label}</Pill>
+      </div>
+      <div className="text-14 font-medium">{handOff.summary}</div>
+      <blockquote className="m-0 border-0 border-l-[3px] border-solid border-warn-dot py-0.5 pl-3">
+        <div className="text-12 text-fg-muted">
+          Your Guidance{when ? `, ${shortDate(when)}, ${time(when)}` : ''}
+        </div>
+        <div className="mt-0.5 text-14 text-fg-body">{guidance}</div>
+      </blockquote>
+      <p className="m-0 text-13 text-fg-muted">
+        The Draft below was written from this. Approving it resolves this Hand-off. Rejecting it
+        leaves the Hand-off open for another answer.
+      </p>
+    </article>
+  )
+}
+
+/** A resolved Hand-off: its summary and what it was closed with. */
+function ResolvedHandOff({ handOff }: { handOff: HandOff }) {
+  const { line, label, text } = resolvedLines(handOff)
+  return (
+    <article
+      aria-label="Hand-off resolved"
+      className="flex flex-col gap-1.5 rounded-md border border-line bg-white px-5 py-3.5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-13 text-fg-secondary">{line}</span>
+        <Pill>Resolved</Pill>
+      </div>
+      {text && (
+        <p className="m-0 text-13 text-fg-muted">
+          {label}: {text}
+        </p>
+      )}
+    </article>
+  )
+}
+
+/** The Stop a reply caused. A Stop is permanent, so nothing here can be done. */
+function StopCard() {
+  return (
+    <div
+      role="status"
+      aria-label="Stop"
+      className="flex flex-col gap-1 rounded-md border border-danger-line bg-danger-bg px-5 py-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-12 font-medium text-danger-fg">Stop · no reply drafted</span>
+        <Pill tone="red">Suppressed</Pill>
+      </div>
+      <p className="m-0 text-14 text-danger-deep">
+        Asked to be removed. The Business is Suppressed: no reply was drafted and nothing further
+        will be written to it. A Stop is permanent.
+      </p>
     </div>
   )
 }

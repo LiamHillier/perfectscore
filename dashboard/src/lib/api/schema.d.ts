@@ -104,6 +104,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/clients/{client}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Runs
+         * @description Every run, oldest first: its status, any alert, what it read, its counts by outcome and
+         *     each role's calls, tokens and cost with the model that answered; and, on its own, what
+         *     drafting from Guidance outside the runs cost.
+         */
+        get: operations["get_runs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clients/{client}/runs/{run_id}/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Run Decisions
+         * @description One run's decisions, in the order made: each item's outcome, rule and one-line reason,
+         *     with the Thread its Business has now, the Prospect it was about and when a reply came.
+         */
+        get: operations["get_run_decisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/clients/{client}/setup": {
         parameters: {
             query?: never;
@@ -230,10 +273,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/clients/{client}/handoffs/{handoff_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve
+         * @description Close an open Hand-off with a person's note. No email is drafted. A Hand-off that is not
+         *     open, or a note with nothing in it, is refused with its reason.
+         */
+        post: operations["resolve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * Alert
+         * @description Why a run stopped: the Client file at fault and what is wrong with it.
+         *
+         *     ``file`` is the alert file the run wrote to the Client's alerts folder.
+         */
+        Alert: {
+            /**
+             * Path
+             * Format: path
+             */
+            path: string;
+            /** Cause */
+            cause: string;
+            /**
+             * File
+             * Format: path
+             */
+            file: string;
+        };
         /**
          * ApproveAllResult
          * @description What approving every queued Draft did.
@@ -248,7 +332,8 @@ export interface components {
         };
         /**
          * Business
-         * @description A Business that has been drafted for, identified by its lower-cased email domain.
+         * @description A Business, identified by its lower-cased email domain. One that has been drafted for has
+         *     a record; a new one is known only from a Hand-off on its Thread.
          */
         Business: {
             /** Domain */
@@ -264,7 +349,7 @@ export interface components {
          * @description Where a Business stands. A Business never drafted for is new and has no record.
          * @enum {string}
          */
-        BusinessState: "claimed" | "contacted" | "suppressed";
+        BusinessState: "new" | "claimed" | "contacted" | "suppressed";
         /**
          * CheckResult
          * @description One check a Draft was put through: its name, whether it passed, and why in one line.
@@ -310,6 +395,7 @@ export interface components {
              * @default []
              */
             failures: components["schemas"]["RuleFailure"][];
+            role?: components["schemas"]["Role"] | null;
         };
         /**
          * Draft
@@ -411,6 +497,42 @@ export interface components {
             detail?: components["schemas"]["ValidationError"][];
         };
         /**
+         * HandOff
+         * @description An item passed to a person, with a one-line summary of why.
+         */
+        HandOff: {
+            /** Id */
+            id: number;
+            /** Thread */
+            thread: string;
+            /** Business */
+            business: string;
+            cause: components["schemas"]["HandOffCause"];
+            /** Summary */
+            summary: string;
+            status: components["schemas"]["HandOffStatus"];
+            /** Run Id */
+            run_id: number | null;
+            item_kind: components["schemas"]["ItemKind"];
+            /** Item Id */
+            item_id: string;
+            draft?: components["schemas"]["Draft"] | null;
+            /** Note */
+            note?: string | null;
+            question?: components["schemas"]["Question"] | null;
+            /** Guidance */
+            guidance?: string | null;
+            guidance_draft?: components["schemas"]["Draft"] | null;
+            /** Guidance Failure */
+            guidance_failure?: string | null;
+        };
+        /**
+         * HandOffCause
+         * @description What sent an item to a person.
+         * @enum {string}
+         */
+        HandOffCause: "draft check" | "reviewer" | "decider unsure" | "unknown thread" | "suppressed sender" | "hand-off topic" | "uncovered question" | "agent";
+        /**
          * HandOffGuidance
          * @description What a person types on an open Hand-off to tell the Writer what to say: their own answer,
          *     used for one Draft only. It never becomes a Fact.
@@ -419,6 +541,19 @@ export interface components {
             /** Guidance */
             guidance: string;
         };
+        /**
+         * HandOffNote
+         * @description What a person writes to close a Hand-off without an email: what they did about it.
+         */
+        HandOffNote: {
+            /** Note */
+            note: string;
+        };
+        /**
+         * HandOffStatus
+         * @enum {string}
+         */
+        HandOffStatus: "open" | "resolved";
         /**
          * Identity
          * @description How the Client appears in every email, from its identity file.
@@ -593,6 +728,68 @@ export interface components {
         };
         RuleValue: string | string[] | null;
         /**
+         * Run
+         * @description One run of the pipeline as the run log keeps it.
+         */
+        Run: {
+            /** Run Id */
+            run_id: number;
+            /**
+             * Run Date
+             * Format: date
+             */
+            run_date: string;
+            status: components["schemas"]["RunStatus"];
+            alert?: components["schemas"]["Alert"] | null;
+            /**
+             * Prospects Read
+             * @default 0
+             */
+            prospects_read: number;
+            /**
+             * Replies Read
+             * @default 0
+             */
+            replies_read: number;
+            /** Outcomes */
+            outcomes?: {
+                [key: string]: number;
+            };
+            /**
+             * Usage
+             * @default []
+             */
+            usage: components["schemas"]["RoleUsage"][];
+        };
+        /**
+         * RunDecision
+         * @description One of a run's decisions as a person reads it: with the Thread its item's Business has
+         *     now, the Prospect it was about, and when a reply was received.
+         */
+        RunDecision: {
+            decision: components["schemas"]["Decision"];
+            /** Thread */
+            thread: string | null;
+            prospect?: components["schemas"]["Prospect"] | null;
+            /** Received At */
+            received_at?: string | null;
+        };
+        /**
+         * RunLog
+         * @description Every run of the Client, oldest first, and what drafting outside the runs cost.
+         */
+        RunLog: {
+            /** Runs */
+            runs: components["schemas"]["Run"][];
+            /** Outside Runs */
+            outside_runs: components["schemas"]["RoleUsage"][];
+        };
+        /**
+         * RunStatus
+         * @enum {string}
+         */
+        RunStatus: "completed" | "completed with deferred items" | "stopped";
+        /**
          * ServedClient
          * @description The Client this process serves, named as the API names it: its folder's name.
          */
@@ -691,6 +888,32 @@ export interface components {
             body: string;
         };
         /**
+         * Suppression
+         * @description A Business Suppressed by a Stop: never contacted again. Nothing undoes it.
+         *
+         *     The do-not-contact list, read from the Client's folder, is the other source of
+         *     Businesses never to contact.
+         */
+        Suppression: {
+            /** Domain */
+            domain: string;
+            /** Business */
+            business: string;
+            /** Thread */
+            thread: string;
+            /**
+             * Suppressed On
+             * Format: date
+             */
+            suppressed_on: string;
+            /** Reply */
+            reply: string;
+            /** Rule */
+            rule: string;
+            /** Reason */
+            reason: string;
+        };
+        /**
          * Thread
          * @description The whole email conversation with one Business, its messages in order.
          */
@@ -702,6 +925,12 @@ export interface components {
             drafts: components["schemas"]["ThreadDraft"][];
             /** Prospects */
             prospects: components["schemas"]["ThreadProspect"][];
+            /**
+             * Handoffs
+             * @default []
+             */
+            handoffs: components["schemas"]["HandOff"][];
+            stop?: components["schemas"]["Suppression"] | null;
         };
         /**
          * ThreadDraft
@@ -729,7 +958,8 @@ export interface components {
         };
         /**
          * ThreadSummary
-         * @description One row of the list of Threads: a Business, and whether a Draft waits on its Thread.
+         * @description One row of the list of Threads: a Business, and whether a Draft or a Hand-off waits on
+         *     its Thread.
          */
         ThreadSummary: {
             business: components["schemas"]["Business"];
@@ -737,6 +967,11 @@ export interface components {
             /** Message Count */
             message_count: number;
             last_message: components["schemas"]["Message"] | null;
+            /**
+             * Handoffs
+             * @default []
+             */
+            handoffs: components["schemas"]["HandOff"][];
         };
         /** ValidationError */
         ValidationError: {
@@ -920,6 +1155,87 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OutboxEntry"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_runs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                client: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunLog"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_run_decisions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+                client: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunDecision"][];
                 };
             };
             /** @description Not Found */
@@ -1242,6 +1558,60 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    resolve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                handoff_id: number;
+                client: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HandOffNote"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HandOff"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
