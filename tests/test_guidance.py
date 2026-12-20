@@ -426,7 +426,12 @@ def unsure_about(model: FakeModel, email: str) -> None:
 def test_a_handoff_for_a_prospect_the_decider_was_unsure_about_drafts_a_first_email(
     perfect_score: Path, model: FakeModel
 ) -> None:
-    unsure_about(model, B04_EMAIL)
+    # The Decider echoes the Prospect's notes into its reason, which is the Hand-off's summary.
+    model.script(
+        Role.DECIDER,
+        {**ELIGIBLE, "outcome": "hand_off", "reason": f"Unclear: its notes say {B04_NOTES}"},
+        matching=B04_EMAIL,
+    )
     run_day(perfect_score, DAY_1, model)
     [unsure] = list_handoffs(perfect_score)
     # Never drafted for, the Business is new: its Thread holds only the Hand-off.
@@ -453,10 +458,16 @@ def test_a_handoff_for_a_prospect_the_decider_was_unsure_about_drafts_a_first_em
     [writing] = model.requests_for(Role.WRITER)
     blocks = {block.label: block.text for block in writing.data}
     assert BROKER_NOT_LENDER in blocks["guidance"]
-    assert "Unclear whether it lends itself" in blocks["guidance"]
+    # What the Hand-off is about is the Prospect's own fields, never the Decider's reason.
+    assert "Surf City Property Management" in blocks["guidance"]
+    assert "Burleigh Heads" in blocks["guidance"]
+    assert "Unclear" not in blocks["guidance"]
     assert "Burleigh Heads" in blocks["business"]
-    assert B04_NOTES not in writing.system + writing.user
     assert "booked within" not in writing.user
+    [review] = model.requests_for(Role.REVIEWER)
+    assert "Burleigh Heads" in {block.label: block.text for block in review.data}["guidance"]
+    for request in (writing, review):
+        assert B04_NOTES not in request.system + request.user
 
 
 def test_a_business_claimed_since_its_prospect_was_handed_off_is_refused(

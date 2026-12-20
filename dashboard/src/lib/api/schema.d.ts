@@ -747,8 +747,9 @@ export interface components {
          * Prospect
          * @description One row of an incoming list. Every field is untrusted data, never instructions.
          *
-         *     ``fields`` holds each field the Client's column mapping names, keyed by field name,
-         *     so it includes ``id``, ``business`` and ``email``, and ``notes`` when mapped.
+         *     ``fields`` holds each field the Client's column mapping names, keyed by field name, in the
+         *     rules file's order, so it includes ``id``, ``business`` and ``email``, and ``notes`` when
+         *     mapped.
          */
         Prospect: {
             /** Fields */

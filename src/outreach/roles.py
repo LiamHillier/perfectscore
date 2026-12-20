@@ -2,7 +2,8 @@
 output over the model interface, and these are the only words a model is sent.
 
 Every Prospect field and every reply reaches a model as data, in a data block. A Prospect's
-notes go to the Decider only: neither the Writer nor the Reviewer receives them.
+notes go to the Decider only: neither the Writer nor the Reviewer receives them, nor anything the
+Decider said about a Prospect, which may repeat them.
 """
 
 import json
@@ -28,10 +29,6 @@ from outreach.domain import (
 )
 from outreach.model import DataBlock, Model, ModelError, ModelRequest, Role
 from outreach.rules import SystemRule
-
-#: The field holding a Prospect's free text, which the Writer is never shown.
-NOTES_FIELD = "notes"
-
 
 # --- The Decider ----------------------------------------------------------------------------
 
@@ -289,6 +286,9 @@ class GuidanceOn:
     handoff: HandOff
     #: What the person typed.
     guidance: str
+    #: The Prospect a Hand-off on a Prospect is about. Its fields, never its notes nor the
+    #: Hand-off's summary (the Decider's reason), say what the Hand-off is about.
+    prospect: Prospect | None = None
 
 
 _WRITER = """\
@@ -333,11 +333,10 @@ def write_first_email(
 ) -> WrittenEmail:
     """The Writer's first email to a Prospect's Business, from the Skill, identity and Facts,
     and from a person's Guidance, if any, in a data block of its own."""
-    business = {name: value for name, value in prospect.fields.items() if name != NOTES_FIELD}
     task = _FIRST_EMAIL.format(name=identity.name)
     data = [
         DataBlock("fact sheet", _fact_sheet(facts)),
-        DataBlock("business", _as_json(business)),
+        DataBlock("business", _as_json(prospect.fields_shown)),
     ]
     if guidance:
         task += "\n\n" + _GUIDANCE.format(name=identity.name)
@@ -542,13 +541,22 @@ def _questions(questions: Sequence[Question], *, with_facts: bool) -> str:
 def _guidance(guidance: Sequence[GuidanceOn]) -> str:
     """Each Hand-off a person answered: what it is about, then what they said."""
     return "\n\n".join(
-        f"- On: {_about(given.handoff)}\n  What the person said: {given.guidance}"
-        for given in guidance
+        f"- On: {_about(given)}\n  What the person said: {given.guidance}" for given in guidance
     )
 
 
-def _about(handoff: HandOff) -> str:
-    """What a Hand-off is about, as the Writer and the Reviewer are shown it."""
+def _about(given: GuidanceOn) -> str:
+    """What a Hand-off is about, as the Writer and the Reviewer are shown it. One on a Prospect
+    is about the Prospect's fields, without its notes, and the checks a Draft for it failed, if
+    any: never its summary, which may be the Decider's reason and repeat the notes."""
+    handoff = given.handoff
+    checks = handoff.draft.checks if handoff.draft is not None else ()
+    failed = "; ".join(check.reason for check in checks if not check.passed)
+    if given.prospect is not None:
+        about = f"this business: {json.dumps(given.prospect.fields_shown, ensure_ascii=False)}"
+        if failed:
+            about += f"; an earlier Draft of this email to it failed its checks: {failed}"
+        return about
     if handoff.question is not None:
         return f'{handoff.question.summary} (asked as: "{handoff.question.quote}")'
     if handoff.cause in (HandOffCause.DRAFT_CHECK, HandOffCause.REVIEWER):

@@ -9,16 +9,26 @@ from pathlib import Path
 
 from outreach.model import Role
 
+#: The field holding a Prospect's free text, which only the Decider is ever shown.
+NOTES_FIELD = "notes"
+
 
 @dataclass(frozen=True)
 class Prospect:
     """One row of an incoming list. Every field is untrusted data, never instructions.
 
-    ``fields`` holds each field the Client's column mapping names, keyed by field name,
-    so it includes ``id``, ``business`` and ``email``, and ``notes`` when mapped.
+    ``fields`` holds each field the Client's column mapping names, keyed by field name, in the
+    rules file's order, so it includes ``id``, ``business`` and ``email``, and ``notes`` when
+    mapped.
     """
 
     fields: Mapping[str, str]
+
+    @property
+    def fields_shown(self) -> dict[str, str]:
+        """Every field but its notes, in the rules file's order: all the Writer, the Reviewer
+        and a person on the dashboard are shown of a Prospect."""
+        return {name: value for name, value in self.fields.items() if name != NOTES_FIELD}
 
     @property
     def id(self) -> str:

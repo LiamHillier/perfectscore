@@ -1255,10 +1255,19 @@ def _is_reply(draft: Draft) -> bool:
 def _guidance_on(memory: Memory, guidance: Sequence[Guidance]) -> tuple[GuidanceOn, ...]:
     """Each Guidance a Draft was written from, with the Hand-off it was given on."""
     return tuple(
-        GuidanceOn(handoff, given.text)
+        _on(memory, handoff, given.text)
         for given in guidance
         if (handoff := memory.handoff(given.handoff_id)) is not None
     )
+
+
+def _on(memory: Memory, handoff: HandOff, guidance: str) -> GuidanceOn:
+    """Guidance on a Hand-off as the Writer and the Reviewer are shown it: for a Hand-off on a
+    Prospect, with the Prospect it is about."""
+    prospect = None
+    if handoff.item_kind is ItemKind.PROSPECT:
+        prospect = memory.prospect(handoff.item_id, handoff.run_id)
+    return GuidanceOn(handoff, guidance, prospect)
 
 
 def _follow_up(
@@ -2006,7 +2015,7 @@ def _plan(memory: Memory, client: Client, handoff: HandOff, guidance: str) -> _P
     )
     on = (
         *_guidance_on(memory, [given for given in kept if given.handoff_id != handoff.id]),
-        GuidanceOn(handoff, guidance),
+        _on(memory, handoff, guidance),
     )
     if any(message.kind is MessageKind.EMAIL for message in thread.messages):
         reply = True
@@ -2059,7 +2068,7 @@ def _plan_first_contact(
         waiting=None,
         answers=(),
         follow_up=(),
-        guidance=(GuidanceOn(handoff, guidance),),
+        guidance=(GuidanceOn(handoff, guidance, prospect),),
     )
 
 
