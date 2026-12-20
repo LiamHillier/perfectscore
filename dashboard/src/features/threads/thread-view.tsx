@@ -1,7 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useState } from 'react'
 
+import { Scroll } from '@/components/layout'
 import { Button, Kbd } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Pill } from '@/components/ui/pill'
 import { shortDate, time } from '@/lib/format'
 import { clientQueries, useApprove, useClient, useEdit, useReject } from '@/lib/queries'
@@ -10,6 +12,7 @@ import {
   businessDetails,
   type Decided,
   type Draft,
+  draftConfirmation,
   draftLines,
   draftStatus,
   editableParts,
@@ -58,63 +61,68 @@ export function ThreadView({
       ? thread.drafts.find((written) => written.draft.id === latestEmail.draft_id)
       : undefined
 
+  // With room for both (the design's 440px and 280px), the Thread and the panel beside it each
+  // scroll on their own. Without it the panel goes under the Thread and they scroll together.
   return (
-    <div className="flex flex-1 flex-wrap items-stretch">
-      <section
-        aria-label="Thread"
-        className="flex min-w-0 flex-[3_1_440px] flex-col gap-4 px-8 pt-7 pb-8"
-      >
-        <div>
-          <div className="font-mono text-12 text-fg-muted">
-            {[thread.business.thread, threadAddress(thread)].filter(Boolean).join(' · ')}
-          </div>
-          <h2 className="serif mt-1 mb-0 text-30">{thread.business.name}</h2>
-        </div>
-        {items.map((item) => {
-          switch (item.kind) {
-            case 'date':
-              return (
-                <div key={item.key} className="self-center">
-                  <Pill>{item.label}</Pill>
-                </div>
-              )
-            case 'email':
-              return (
-                <EmailCard
-                  key={item.key}
-                  clientName={clientName}
-                  businessName={thread.business.name}
-                  message={item.message}
-                  first={item.first}
-                  folded={item.folded}
-                />
-              )
-            case 'draft':
-              return (
-                <DraftCard
-                  key={item.key}
-                  clientName={clientName}
-                  written={item.written}
-                  first={item.first}
-                  decided={decided.get(item.written.draft.id)}
-                  onDecided={onDecided}
-                />
-              )
-          }
-        })}
-        {shown === undefined && (
-          <p className="m-0 text-13 text-fg-muted">
-            {thread.messages.at(-1)?.kind === 'email' ? 'No reply yet. ' : ''}Nothing is waiting
-            for you on this Thread.
-          </p>
-        )}
-      </section>
-      <Aside
-        thread={thread}
-        written={shown ?? aboutEmail}
-        heading={shown ? 'This Draft' : 'This email'}
-      />
-    </div>
+    <Scroll className="@container">
+      <div className="@min-[720px]:flex @min-[720px]:h-full">
+        <Scroll className="@min-[720px]:flex-[3_1_440px]">
+          <section aria-label="Thread" className="flex flex-col gap-4 px-8 pt-7 pb-8">
+            <div>
+              <div className="font-mono text-12 text-fg-muted">
+                {[thread.business.thread, threadAddress(thread)].filter(Boolean).join(' · ')}
+              </div>
+              <h2 className="serif mt-1 mb-0 text-30">{thread.business.name}</h2>
+            </div>
+            {items.map((item) => {
+              switch (item.kind) {
+                case 'date':
+                  return (
+                    <div key={item.key} className="self-center">
+                      <Pill>{item.label}</Pill>
+                    </div>
+                  )
+                case 'email':
+                  return (
+                    <EmailCard
+                      key={item.key}
+                      clientName={clientName}
+                      businessName={thread.business.name}
+                      message={item.message}
+                      first={item.first}
+                      folded={item.folded}
+                    />
+                  )
+                case 'draft':
+                  return (
+                    <DraftCard
+                      key={item.key}
+                      clientName={clientName}
+                      written={item.written}
+                      first={item.first}
+                      decided={decided.get(item.written.draft.id)}
+                      onDecided={onDecided}
+                    />
+                  )
+              }
+            })}
+            {shown === undefined && (
+              <p className="m-0 text-13 text-fg-muted">
+                {thread.messages.at(-1)?.kind === 'email' ? 'No reply yet. ' : ''}Nothing is waiting
+                for you on this Thread.
+              </p>
+            )}
+          </section>
+        </Scroll>
+        <Scroll className="border-t border-line bg-white @min-[720px]:flex-[1_1_280px] @min-[720px]:border-t-0 @min-[720px]:border-l">
+          <Aside
+            thread={thread}
+            written={shown ?? aboutEmail}
+            heading={shown ? 'This Draft' : 'This email'}
+          />
+        </Scroll>
+      </div>
+    </Scroll>
   )
 }
 
@@ -198,12 +206,19 @@ function DraftCard({
   const approve = useApprove(client)
   const reject = useReject(client)
   const [editing, setEditing] = useState(false)
+  // Approving or rejecting cannot be undone, so each asks first.
+  const [asking, setAsking] = useState<'approved' | 'rejected'>()
   const { draft } = written
   const status =
     decided?.action === 'approved' || decided?.action === 'rejected' ? decided.action : draft.status
   const waiting = status === 'queued'
   const pending = approve.isPending || reject.isPending
   const pill = draftStatus(status)
+
+  const ask = (action: 'approved' | 'rejected') => {
+    if (!waiting || pending || editing) return
+    setAsking(action)
+  }
 
   const act = (action: 'approved' | 'rejected') => {
     if (!waiting || pending || editing) return
@@ -214,17 +229,18 @@ function DraftCard({
     })
   }
 
-  // The design's key hints: A approves and R rejects the Draft shown, but not while it is edited.
+  // The design's key hints: A and R ask to approve or reject the Draft shown, but not while it
+  // is edited or while a question is open.
   useEffect(() => {
-    if (!waiting || editing) return
+    if (!waiting || editing || asking) return
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey)
         return
       const target = event.target as HTMLElement | null
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
       const key = event.key.toLowerCase()
-      if (key === 'a') act('approved')
-      if (key === 'r') act('rejected')
+      if (key === 'a') ask('approved')
+      if (key === 'r') ask('rejected')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -271,13 +287,23 @@ function DraftCard({
                 <Button variant="secondary" disabled={pending} onClick={() => setEditing(true)}>
                   Edit
                 </Button>
-                <Button variant="secondary" disabled={pending} onClick={() => act('rejected')}>
+                <Button variant="secondary" disabled={pending} onClick={() => ask('rejected')}>
                   Reject <Kbd className="bg-neutral-bg text-neutral-fg">R</Kbd>
                 </Button>
-                <Button disabled={pending} onClick={() => act('approved')}>
+                <Button disabled={pending} onClick={() => ask('approved')}>
                   Approve <Kbd className="bg-white/20 text-white">A</Kbd>
                 </Button>
               </div>
+              <ConfirmDialog
+                open={asking !== undefined}
+                onOpenChange={(open) => {
+                  if (!open) setAsking(undefined)
+                }}
+                {...draftConfirmation(asking ?? 'approved', draft, first)}
+                onConfirm={() => {
+                  if (asking) act(asking)
+                }}
+              />
             </div>
           ) : (
             <p role="status" className="m-0 border-t border-line pt-3.5 text-13 text-fg-secondary">
@@ -383,7 +409,7 @@ function Aside({
 }) {
   const prospects = prospectLines(thread)
   return (
-    <aside className="flex min-w-0 flex-[1_1_280px] flex-col gap-7 border-l border-line bg-white px-6 pt-7 pb-8">
+    <aside className="flex flex-col gap-7 px-6 pt-7 pb-8">
       <div className="flex flex-col gap-3">
         <h2 className="m-0 text-13 font-semibold text-ink">Business</h2>
         <dl className="m-0 grid grid-cols-[68px_minmax(0,1fr)] gap-x-3 gap-y-2.5 text-13">

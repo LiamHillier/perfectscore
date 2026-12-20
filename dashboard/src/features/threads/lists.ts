@@ -1,3 +1,4 @@
+import type { Confirmation } from '@/components/ui/confirm-dialog'
 import type { Schemas } from '@/lib/api/client'
 import { plural } from '@/lib/format'
 
@@ -76,6 +77,28 @@ export function subtitle(filter: Filter, counts: Record<Filter, number>): string
       return `${plural(counts.outbox, 'approved email')}, in the order approved. This is the Outbox file; nothing is sent from it.`
     case 'all':
       return 'Every Business with a message or a waiting Draft'
+  }
+}
+
+/**
+ * What Approve all asks first, with the number of Drafts it approves. Approving a first email
+ * (its Business is Claimed) is what makes the Business Contacted.
+ */
+export function approveAllConfirmation(rows: ThreadRow[]): Confirmation {
+  const waiting = rows.filter(hasDraftWaiting)
+  const count = waiting.length
+  const firsts = waiting.filter((row) => row.business.state === 'claimed').length
+  const each = count === 1 ? 'It is' : 'Each is'
+  const description =
+    firsts === count
+      ? `${each} written to the Outbox file and its Business becomes Contacted. Nothing is sent.`
+      : firsts === 0
+        ? `${each} written to the Outbox file and added to its Thread. Nothing is sent.`
+        : `Each is written to the Outbox file and added to its Thread; the ${plural(firsts, 'Business', 'Businesses')} getting a first email ${firsts === 1 ? 'becomes' : 'become'} Contacted. Nothing is sent.`
+  return {
+    title: count === 1 ? 'Approve the one waiting Draft?' : `Approve all ${count} waiting Drafts?`,
+    description,
+    confirmLabel: count === 1 ? 'Approve' : `Approve all ${count}`,
   }
 }
 
