@@ -6,12 +6,11 @@ regenerate the dashboard's TypeScript types from it. No server is started.
 
 import sys
 
-from outreach.api import OPENAPI_FILE, openapi_document
+from dashboard_tools import write_openapi
 
 
 def main() -> int:
-    OPENAPI_FILE.write_text(openapi_document(), encoding="utf-8", newline="\n")
-    sys.stdout.write(f"wrote {OPENAPI_FILE}\n")
+    write_openapi()
     return 0
 
 
