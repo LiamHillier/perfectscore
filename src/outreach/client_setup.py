@@ -61,11 +61,21 @@ class SetupFieldRule:
 
 
 @dataclass(frozen=True)
+class SetupColumn:
+    """One line of the column mapping: which column of the Prospect list holds a field."""
+
+    #: The field's name, as the rules use it.
+    field: str
+    #: The column's heading in the Prospect list.
+    column: str
+
+
+@dataclass(frozen=True)
 class SetupRules:
     """The Client's rules file, as a person edits it."""
 
-    #: Field name -> the column heading of the Prospect list that holds it, in file order.
-    columns: dict[str, str]
+    #: The column mapping, in file order. A field mapped twice fails the run's reader.
+    columns: tuple[SetupColumn, ...]
     #: In file order, which is the order they run in.
     field_rules: tuple[SetupFieldRule, ...]
     #: Plain sentences the Decider applies, in file order.
@@ -207,7 +217,7 @@ def _rules(folder: Path) -> SetupRules:
 
 def _as_setup_rules(rules: Rules) -> SetupRules:
     return SetupRules(
-        columns=dict(rules.columns),
+        columns=tuple(SetupColumn(field, column) for field, column in rules.columns.items()),
         field_rules=tuple(
             SetupFieldRule(
                 name=rule.name,
@@ -369,7 +379,7 @@ def rules_file_text(client_name: str, rules: SetupRules) -> str:
         "\n".join(
             [
                 _COLUMNS_NOTE,
-                *(f"{_key(field)} = {_string(column)}" for field, column in rules.columns.items()),
+                *(f"{_key(mapped.field)} = {_string(mapped.column)}" for mapped in rules.columns),
             ]
         ),
         _FIELD_RULES_NOTE,

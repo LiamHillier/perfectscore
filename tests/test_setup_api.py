@@ -45,10 +45,10 @@ def test_the_setup_is_read_for_the_named_client(
         "withdraws_queued_draft": True,
     }
     assert setup["rules"]["field_rules"][4]["value"] is None
-    assert list(setup["rules"]["columns"].items())[:3] == [
-        ("id", "biz_id"),
-        ("business", "business"),
-        ("type", "type"),
+    assert setup["rules"]["columns"][:3] == [
+        {"field": "id", "column": "biz_id"},
+        {"field": "business", "column": "business"},
+        {"field": "type", "column": "type"},
     ]
     assert setup["rules"]["first_email_leaves_out"] == ["Booking time"]
     assert setup["rules"]["field_rules"][4]["withdraws_queued_draft"] is False

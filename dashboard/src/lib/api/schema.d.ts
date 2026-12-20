@@ -994,6 +994,16 @@ export interface components {
             problems: components["schemas"]["SetupProblem"][];
         };
         /**
+         * SetupColumn
+         * @description One line of the column mapping: which column of the Prospect list holds a field.
+         */
+        SetupColumn: {
+            /** Field */
+            field: string;
+            /** Column */
+            column: string;
+        };
+        /**
          * SetupFactSheet
          * @description The Fact sheet in force: the Fact sheet file with every Fact change dated on or before
          *     the latest run's date applied. The file itself is never rewritten.
@@ -1070,9 +1080,7 @@ export interface components {
          */
         SetupRules: {
             /** Columns */
-            columns: {
-                [key: string]: string;
-            };
+            columns: components["schemas"]["SetupColumn"][];
             /** Field Rules */
             field_rules: components["schemas"]["SetupFieldRule"][];
             /** Judgement Rules */

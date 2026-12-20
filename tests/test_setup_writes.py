@@ -13,6 +13,7 @@ from outreach import (
     Identity,
     Outcome,
     RefusedError,
+    SetupColumn,
     SetupIdentity,
     Skill,
     approve_all,
@@ -125,13 +126,29 @@ def test_a_column_mapping_without_a_required_field_is_refused_and_changes_no_fil
 ) -> None:
     rules = read_setup(perfect_score).rules
     assert rules is not None
-    columns = {field: column for field, column in rules.columns.items() if field != "email"}
+    columns = tuple(mapped for mapped in rules.columns if mapped.field != "email")
     before = _files(perfect_score)
 
     with pytest.raises(ClientFolderError) as refused:
         save_rules(perfect_score, replace(rules, columns=columns))
 
     assert refused.value.cause == "[columns] must map email"
+    assert _files(perfect_score) == before
+
+
+def test_a_field_mapped_twice_is_refused_as_the_run_would_refuse_the_file(
+    perfect_score: Path,
+) -> None:
+    rules = read_setup(perfect_score).rules
+    assert rules is not None
+    before = _files(perfect_score)
+
+    with pytest.raises(ClientFolderError) as refused:
+        save_rules(
+            perfect_score, replace(rules, columns=(*rules.columns, SetupColumn("type", "kind")))
+        )
+
+    assert refused.value.cause.startswith("not valid TOML: Cannot overwrite a value")
     assert _files(perfect_score) == before
 
 

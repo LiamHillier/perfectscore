@@ -2604,6 +2604,25 @@
         "title": "Setup",
         "description": "What the pipeline works from for one Client, as its folder holds it now. A part is None\nwhen its file fails validation; ``problems`` says why."
       },
+      "SetupColumn": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "column": {
+            "type": "string",
+            "title": "Column"
+          }
+        },
+        "type": "object",
+        "required": [
+          "field",
+          "column"
+        ],
+        "title": "SetupColumn",
+        "description": "One line of the column mapping: which column of the Prospect list holds a field."
+      },
       "SetupFactSheet": {
         "properties": {
           "as_at": {
@@ -2756,10 +2775,10 @@
       "SetupRules": {
         "properties": {
           "columns": {
-            "additionalProperties": {
-              "type": "string"
+            "items": {
+              "$ref": "#/components/schemas/SetupColumn"
             },
-            "type": "object",
+            "type": "array",
             "title": "Columns"
           },
           "field_rules": {
