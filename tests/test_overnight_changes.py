@@ -10,6 +10,7 @@ from outreach import (
     Draft,
     DraftStatus,
     Fact,
+    HandOffCause,
     ItemKind,
     Outcome,
     RefusedError,
@@ -18,6 +19,7 @@ from outreach import (
     approve_all,
     list_decisions,
     list_facts_in_force,
+    list_handoffs,
     list_outbox,
     list_queue,
     read_draft,
@@ -205,6 +207,107 @@ def test_a_withdrawn_draft_can_be_neither_approved_nor_rejected(
     assert approving.value.reason == f"{refusal} approved"
     assert rejecting.value.reason == f"{refusal} rejected"
     assert list_outbox(perfect_score) == []
+    assert read_draft(perfect_score, old.id).status is DraftStatus.WITHDRAWN
+
+
+def test_a_redraft_that_fails_its_checks_goes_to_a_person_and_the_old_draft_stays_withdrawn(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    let_first_emails_quote_the_booking_time(perfect_score)
+    model.script(Role.WRITER, quoting(2), matching="sales@gcprestige.example")
+    run_day(perfect_score, DAY_1, model)
+    old = queued(perfect_score, "B-01")
+    promise = {**quoting(5), "body": "Hello,\n\nPerfect Score: we guarantee approval.\n\nThe team"}
+    model.script(Role.WRITER, promise, matching="sales@gcprestige.example")
+
+    day_2 = run_day(perfect_score, DAY_2, model)
+
+    assert "B-01" not in [draft.thread for draft in list_queue(perfect_score)]
+    withdrawn = read_draft(perfect_score, old.id)
+    assert withdrawn.status is DraftStatus.WITHDRAWN
+    assert withdrawn.withdrawn_reason is not None
+    assert withdrawn.withdrawn_reason.startswith(
+        "Used Booking time, which changed on 2026-12-22; "
+        "the redraft failed its checks and went to a person: "
+    )
+    [handoff] = [h for h in list_handoffs(perfect_score) if h.thread == "B-01"]
+    assert (handoff.cause, handoff.item_kind, handoff.item_id) == (
+        HandOffCause.DRAFT_CHECK,
+        ItemKind.DRAFT,
+        str(old.id),
+    )
+    assert handoff.draft is not None
+    assert (handoff.draft.status, "we guarantee approval" in handoff.draft.text) == (
+        DraftStatus.FAILED,
+        True,
+    )
+    assert day_2.decisions[-1].reason == withdrawn.withdrawn_reason
+
+
+def test_the_redraft_is_reviewed_against_the_current_facts(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    let_first_emails_quote_the_booking_time(perfect_score)
+    model.script(Role.WRITER, quoting(2), matching="sales@gcprestige.example")
+    run_day(perfect_score, DAY_1, model)
+    model.script(Role.WRITER, quoting(5), matching="sales@gcprestige.example")
+    model.requests.clear()
+
+    run_day(perfect_score, DAY_2, model)
+
+    [review] = [
+        request
+        for request in model.requests_for(Role.REVIEWER)
+        if "currently booked within 5 business days.\n\nThe Perfect Score team" in request.user
+    ]
+    assert FIVE_DAYS in review.user
+    assert TWO_DAYS not in review.user
+
+
+def test_a_redraft_the_model_gives_no_answer_for_is_deferred_unapprovable_and_taken_up_again(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    let_first_emails_quote_the_booking_time(perfect_score)
+    model.script(Role.WRITER, quoting(2), matching="sales@gcprestige.example")
+    run_day(perfect_score, DAY_1, model)
+    old = queued(perfect_score, "B-01")
+    model.fail(
+        Role.WRITER,
+        "the Writer could not be reached: overloaded",
+        matching="sales@gcprestige.example",
+    )
+
+    day_2 = run_day(perfect_score, DAY_2, model)
+
+    change = day_2.decisions[0]
+    assert day_2.status is RunStatus.COMPLETED_WITH_DEFERRED
+    assert (change.item_kind, change.outcome, change.rule) == (
+        ItemKind.FACT_CHANGE,
+        Outcome.DEFERRED,
+        "Model error",
+    )
+    assert change.reason == (
+        f'Now "{FIVE_DAYS}"; queued Drafts that used it, not yet redrafted, so not approvable: '
+        f"Draft {old.id} (B-01): the Writer could not be reached: overloaded; "
+        "no approved email quoted it"
+    )
+    assert queued(perfect_score, "B-01") == old
+    with pytest.raises(RefusedError) as approving:
+        approve(perfect_score, old.id, APPROVED_AT)
+    assert approving.value.reason == (
+        f"Draft {old.id} used Booking time, which has changed since it was written; "
+        "a run of the date of the change redrafts it"
+    )
+
+    model.script(Role.WRITER, quoting(5), matching="sales@gcprestige.example")
+    again = run_day(perfect_score, DAY_2, model)
+
+    assert [(d.item_kind, d.outcome) for d in again.decisions] == [
+        (ItemKind.FACT_CHANGE, Outcome.FACT_CHANGED),
+        (ItemKind.DRAFT, Outcome.WITHDRAWN),
+    ]
+    assert again.status is RunStatus.COMPLETED
+    assert "within 5 business days" in queued(perfect_score, "B-01").text
     assert read_draft(perfect_score, old.id).status is DraftStatus.WITHDRAWN
 
 
