@@ -54,6 +54,7 @@ from outreach.domain import (
     Reply,
     RoleUsage,
     Run,
+    RunDecision,
     RunStatus,
     Suppression,
     Thread,
@@ -106,6 +107,8 @@ class _Meter:
         try:
             reply = self._model.ask(request)
         except ModelError as error:
+            if error.role is None:
+                error.role = request.role
             if error.usage is not None:
                 self._calls.append((request.role, error.usage))
             raise
@@ -973,6 +976,7 @@ def _deferred(kind: ItemKind, item_id: str, subject: str, error: ModelError) -> 
         outcome=Outcome.DEFERRED,
         rule=SystemRule.MODEL_ERROR,
         reason=" ".join(str(error).split()),
+        role=error.role,
     )
 
 
@@ -1259,6 +1263,7 @@ def _fact_change_decision(
         outcome=Outcome.DEFERRED if not_redrafted else Outcome.FACT_CHANGED,
         rule=SystemRule.MODEL_ERROR if not_redrafted else SystemRule.FACT_CHANGE,
         reason=reason,
+        role=next((error.role for _, error in not_redrafted), None),
     )
 
 
@@ -1760,6 +1765,19 @@ def list_decisions(client_folder: Path, run_id: int) -> list[Decision]:
     """One run's decisions, in the order they were made."""
     with open_memory(client_folder) as memory:
         return memory.decisions(run_id)
+
+
+def list_run_decisions(client_folder: Path, run_id: int) -> list[RunDecision]:
+    """One run's decisions, in the order they were made, each with the Thread its item's Business
+    has now (where a person reads it), the Prospect it was about, and when a reply was received.
+
+    Raises NotFoundError when there is no such run.
+    """
+    with open_memory(require_client_folder(client_folder)) as memory:
+        found = memory.run_decisions(run_id)
+    if found is None:
+        raise NotFoundError(f"there is no run {run_id}")
+    return found
 
 
 def list_suppressions(client_folder: Path) -> list[Suppression]:

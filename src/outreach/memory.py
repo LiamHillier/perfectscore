@@ -38,6 +38,7 @@ from outreach.domain import (
     RoleUsage,
     RuleFailure,
     Run,
+    RunDecision,
     RunStatus,
     Suppression,
     Thread,
@@ -217,6 +218,15 @@ CREATE TABLE IF NOT EXISTS drafts_outside_runs (
                                 -- "output_tokens", "cost_usd"}, in role order
 );
 
+-- For each item a run deferred, the role whose call gave no usable answer.
+CREATE TABLE IF NOT EXISTS deferred_roles (
+    run_id INTEGER NOT NULL REFERENCES runs (id),
+    item_kind TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    role TEXT NOT NULL,         -- a Role
+    PRIMARY KEY (run_id, item_kind, item_id)
+);
+
 -- Every approved Draft, in the order approved (id). Only approval writes here.
 CREATE TABLE IF NOT EXISTS outbox (
     id INTEGER PRIMARY KEY,
@@ -255,6 +265,17 @@ def _question(stored: dict[str, Any]) -> Question:
 
 def _message(kind: str, at: str, subject: str | None, text: str, draft_id: int | None) -> Message:
     return Message(MessageKind(kind), datetime.fromisoformat(at), subject, text, draft_id)
+
+
+def _received_at(text: str | None) -> datetime | None:
+    """When a reply was received, from the part of its identifier after its Thread: the time as
+    the replies file gave it, with " #2" after it for a second reply at the same time."""
+    if text is None:
+        return None
+    try:
+        return datetime.fromisoformat(text.split(" #")[0])
+    except ValueError:
+        return None
 
 
 def _role_usage(stored: dict[str, Any]) -> RoleUsage:
@@ -345,6 +366,14 @@ class Memory:
                     json.dumps([{"rule": f.rule, "reason": f.reason} for f in decision.failures]),
                 )
                 for decision in decisions
+            ],
+        )
+        self._db.executemany(
+            "INSERT INTO deferred_roles (run_id, item_kind, item_id, role) VALUES (?, ?, ?, ?)",
+            [
+                (run_id, decision.item_kind, decision.item_id, decision.role)
+                for decision in decisions
+                if decision.role is not None
             ],
         )
 
@@ -688,11 +717,17 @@ class Memory:
             (domain, suppressed_on.isoformat(), reply, rule),
         )
 
-    def suppressions(self) -> list[Suppression]:
-        """Every Suppression, in the order made."""
+    def suppressions(self, domain: str | None = None) -> list[Suppression]:
+        """Every Suppression, in the order made, each with the reason of the decision on the
+        reply that asked; with ``domain``, only that Business's."""
         rows = self._db.execute(
-            "SELECT s.domain, b.name, b.thread, s.suppressed_on, s.reply, s.rule"
-            " FROM suppressions s JOIN businesses b USING (domain) ORDER BY s.rowid"
+            "SELECT s.domain, b.name, b.thread, s.suppressed_on, s.reply, s.rule,"
+            " (SELECT dec.reason FROM decisions dec JOIN runs r ON r.id = dec.run_id"
+            "  WHERE r.run_date = s.suppressed_on AND dec.item_kind = ? AND dec.item_id = s.reply"
+            "  AND dec.outcome = ? ORDER BY dec.id DESC LIMIT 1)"
+            " FROM suppressions s JOIN businesses b USING (domain)"
+            " WHERE ?3 IS NULL OR s.domain = ?3 ORDER BY s.rowid",
+            (ItemKind.REPLY, Outcome.STOP, domain),
         )
         return [
             Suppression(
@@ -702,18 +737,29 @@ class Memory:
                 suppressed_on=date.fromisoformat(suppressed_on),
                 reply=reply,
                 rule=rule,
+                reason=reason or "",
             )
-            for domain, name, thread, suppressed_on, reply, rule in rows
+            for domain, name, thread, suppressed_on, reply, rule, reason in rows
         ]
 
     def thread(self, thread: str) -> Thread | None:
         """A Thread, by its name, with its messages, Drafts and Prospects, each in order.
         None when there is no such Thread."""
+        handoffs = tuple(self._handoffs("WHERE h.thread = ? ORDER BY h.id", (thread,)))
         row = self._db.execute(
             "SELECT domain, name, thread, state FROM businesses WHERE thread = ?", (thread,)
         ).fetchone()
         if row is None:
-            return None
+            if not handoffs:
+                return None
+            business = self._new_business(handoffs[0])
+            return Thread(
+                business=business,
+                messages=(),
+                drafts=(),
+                prospects=self._thread_prospects(business.domain) if business.domain else (),
+                handoffs=handoffs,
+            )
         domain, name, thread, state = row
         messages = self._db.execute(
             f"{_SELECT_MESSAGES} WHERE domain = ? ORDER BY id", (domain,)
@@ -727,27 +773,60 @@ class Memory:
                 for draft in self._drafts("WHERE d.domain = ? ORDER BY d.id", (domain,))
             ),
             prospects=self._thread_prospects(domain),
+            handoffs=handoffs,
+            stop=next(iter(self.suppressions(domain)), None),
         )
 
+    def _new_business(self, handoff: HandOff) -> Business:
+        """The Business of a Hand-off whose Thread no Business has, since none was drafted for:
+        new, and known by its Prospect's email domain. A reply naming a Thread that does not
+        exist gives no domain."""
+        prospect = None
+        if handoff.item_kind is ItemKind.PROSPECT:
+            prospect = self.prospect(handoff.item_id, handoff.run_id)
+        domain = prospect.domain if prospect is not None and prospect.domain else ""
+        return Business(domain, handoff.business, handoff.thread, BusinessState.NEW)
+
     def threads(self) -> list[ThreadSummary]:
-        """One row per Business with at least one message or a queued Draft, in the order the
-        Businesses were first drafted for."""
+        """One row per Business with at least one message, a queued Draft or an open Hand-off,
+        in the order the Businesses were first drafted for, each with its open Hand-offs; then
+        one per Thread with an open Hand-off that no Business has yet, in the order opened."""
         waiting = {draft.thread: draft for draft in self.queue()}
+        handoffs: defaultdict[str, list[HandOff]] = defaultdict(list)
+        for handoff in self.handoffs(HandOffStatus.OPEN):
+            handoffs[handoff.thread].append(handoff)
         counts: Counter[str] = Counter()
         latest: dict[str, Message] = {}
         for domain, *message in self._db.execute(f"{_SELECT_MESSAGES} ORDER BY id"):
             counts[domain] += 1
             latest[domain] = _message(*message)
-        rows = self._db.execute("SELECT domain, name, thread, state FROM businesses ORDER BY rowid")
+        rows = self._db.execute(
+            "SELECT domain, name, thread, state FROM businesses ORDER BY rowid"
+        ).fetchall()
+        recorded = {thread for _, _, thread, _ in rows}
         return [
-            ThreadSummary(
-                business=Business(domain, name, thread, BusinessState(state)),
-                waiting_draft=waiting.get(thread),
-                message_count=counts[domain],
-                last_message=latest.get(domain),
-            )
-            for domain, name, thread, state in rows
-            if counts[domain] or thread in waiting
+            *(
+                ThreadSummary(
+                    business=Business(domain, name, thread, BusinessState(state)),
+                    waiting_draft=waiting.get(thread),
+                    message_count=counts[domain],
+                    last_message=latest.get(domain),
+                    handoffs=tuple(handoffs[thread]),
+                )
+                for domain, name, thread, state in rows
+                if counts[domain] or thread in waiting or handoffs[thread]
+            ),
+            *(
+                ThreadSummary(
+                    business=self._new_business(on_thread[0]),
+                    waiting_draft=None,
+                    message_count=0,
+                    last_message=None,
+                    handoffs=tuple(on_thread),
+                )
+                for thread, on_thread in handoffs.items()
+                if thread not in recorded
+            ),
         ]
 
     def _draft_origins(self, domain: str) -> dict[int, tuple[date | None, str | None]]:
@@ -1000,8 +1079,10 @@ class Memory:
 
     def decisions(self, run_id: int) -> list[Decision]:
         rows = self._db.execute(
-            "SELECT item_kind, item_id, subject, outcome, rule, reason, failures"
-            " FROM decisions WHERE run_id = ? ORDER BY id",
+            "SELECT d.item_kind, d.item_id, d.subject, d.outcome, d.rule, d.reason, d.failures,"
+            " r.role FROM decisions d LEFT JOIN deferred_roles r"
+            " ON r.run_id = d.run_id AND r.item_kind = d.item_kind AND r.item_id = d.item_id"
+            " WHERE d.run_id = ? ORDER BY d.id",
             (run_id,),
         )
         return [
@@ -1013,6 +1094,50 @@ class Memory:
                 rule=rule,
                 reason=reason,
                 failures=tuple(RuleFailure(**failure) for failure in json.loads(failures)),
+                role=None if role is None else Role(role),
             )
-            for item_kind, item_id, subject, outcome, rule, reason, failures in rows
+            for item_kind, item_id, subject, outcome, rule, reason, failures, role in rows
         ]
+
+    def run_decisions(self, run_id: int) -> list[RunDecision] | None:
+        """A run's decisions in the order made, each with the Thread its item's Business has
+        now, the Prospect it was about and when a reply was received. None when there is no
+        such run."""
+        found = self._db.execute("SELECT run_date FROM runs WHERE id = ?", (run_id,)).fetchone()
+        if found is None:
+            return None
+        prospects = {
+            prospect.id: prospect for prospect in self.prospects(date.fromisoformat(found[0]))
+        }
+        threads = {business.domain: business.thread for business in self.businesses().values()}
+        on_handoffs = {
+            (ItemKind(kind), item_id): thread
+            for kind, item_id, thread in self._db.execute(
+                "SELECT item_kind, item_id, thread FROM handoffs ORDER BY id"
+            )
+        }
+        # Longest first, so that a reply is matched to the Thread its identifier names in full.
+        names = sorted({*threads.values(), *on_handoffs.values()}, key=len, reverse=True)
+        drafts = dict(
+            self._db.execute("SELECT d.id, b.thread FROM drafts d JOIN businesses b USING (domain)")
+        )
+        rows = []
+        for decision in self.decisions(run_id):
+            key = (decision.item_kind, decision.item_id)
+            match decision.item_kind:
+                case ItemKind.PROSPECT:
+                    prospect = prospects.get(decision.item_id)
+                    domain = None if prospect is None else prospect.domain
+                    thread = threads.get(domain or "") or on_handoffs.get(key)
+                    rows.append(RunDecision(decision, thread, prospect=prospect))
+                case ItemKind.REPLY:
+                    thread = next(
+                        (name for name in names if decision.item_id.startswith(f"{name} ")), None
+                    )
+                    received = None if thread is None else decision.item_id[len(thread) + 1 :]
+                    rows.append(RunDecision(decision, thread, received_at=_received_at(received)))
+                case ItemKind.DRAFT:
+                    rows.append(RunDecision(decision, drafts.get(int(decision.item_id))))
+                case ItemKind.FACT_CHANGE:
+                    rows.append(RunDecision(decision, None))
+        return rows

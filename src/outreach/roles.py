@@ -213,12 +213,18 @@ def decide_reply(
     for asked in verdict.questions:
         unknown = [name for name in asked.facts if name not in facts]
         if unknown:
-            raise ModelError(f"the Decider named Facts there are not: {', '.join(unknown)}")
+            raise ModelError(
+                f"the Decider named Facts there are not: {', '.join(unknown)}",
+                role=Role.DECIDER,
+            )
         topic = None
         if asked.topic is not None:
             topic = topics.get(asked.topic.strip().casefold())
             if topic is None:
-                raise ModelError(f"the Decider named a Hand-off topic there is not: {asked.topic}")
+                raise ModelError(
+                    f"the Decider named a Hand-off topic there is not: {asked.topic}",
+                    role=Role.DECIDER,
+                )
         questions.append(
             Question(
                 reply=reply.id,
@@ -246,7 +252,10 @@ def _listed(items: Sequence[str]) -> str:
 
 def _rule_applied(number: int | None, judgement_rules: Sequence[str]) -> str:
     if number is None or not 1 <= number <= len(judgement_rules):
-        raise ModelError(f"the Decider skipped by Judgement rule {number}, which does not exist")
+        raise ModelError(
+            f"the Decider skipped by Judgement rule {number}, which does not exist",
+            role=Role.DECIDER,
+        )
     return judgement_rules[number - 1]
 
 
@@ -422,7 +431,9 @@ def _written(
     email = model.ask(request).output
     unknown = [name for name in email.facts_used if name not in facts]
     if unknown:
-        raise ModelError(f"the Writer named Facts it was not given: {', '.join(unknown)}")
+        raise ModelError(
+            f"the Writer named Facts it was not given: {', '.join(unknown)}", role=Role.WRITER
+        )
     return email
 
 

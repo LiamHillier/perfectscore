@@ -241,11 +241,32 @@ class Decision:
     rule: str
     reason: str
     failures: tuple[RuleFailure, ...] = ()
+    #: For a deferred item, the role whose call gave no usable answer, when known.
+    role: Role | None = None
+
+
+@dataclass(frozen=True)
+class RunDecision:
+    """One of a run's decisions as a person reads it: with the Thread its item's Business has
+    now, the Prospect it was about, and when a reply was received."""
+
+    decision: Decision
+    #: The Thread of the item's Business as it stands now; None when it has none, as for a
+    #: Prospect skipped before anything was drafted for its Business, or a Fact change.
+    thread: str | None
+    #: For a Prospect, the Prospect as the run's list gave it.
+    prospect: Prospect | None = None
+    #: For a reply, the time it was received, as its identifier gives it.
+    received_at: datetime | None = None
 
 
 class BusinessState(StrEnum):
     """Where a Business stands. A Business never drafted for is new and has no record."""
 
+    #: Never drafted for, so memory keeps no record of it. A Thread shows one only while a
+    #: Hand-off is on it: a Prospect the Decider was unsure about, or a reply that named a Thread
+    #: that does not exist.
+    NEW = "new"
     #: Has a Draft in the Approval queue, or one that failed its checks and went to a person,
     #: so is never drafted for again.
     CLAIMED = "claimed"
@@ -258,8 +279,11 @@ class BusinessState(StrEnum):
 
 @dataclass(frozen=True)
 class Business:
-    """A Business that has been drafted for, identified by its lower-cased email domain."""
+    """A Business, identified by its lower-cased email domain. One that has been drafted for has
+    a record; a new one is known only from a Hand-off on its Thread."""
 
+    #: Empty for a new Business known only from a reply naming a Thread that does not exist: the
+    #: replies file gives no address.
     domain: str
     name: str
     #: The Thread: named by the Prospect the Business was first drafted for.
@@ -285,6 +309,8 @@ class Suppression:
     reply: str
     #: How the Stop was caught: the keyword check in code, or the Decider.
     rule: str
+    #: The one-line reason of the decision on that reply, such as the Stop keyword it matched.
+    reason: str
 
 
 class DraftStatus(StrEnum):
@@ -421,11 +447,16 @@ class Thread:
     drafts: tuple[ThreadDraft, ...]
     #: Every Prospect of the Business, in the order read, with what was decided about each.
     prospects: tuple[ThreadProspect, ...]
+    #: Every Hand-off on the Thread, open or resolved, in the order opened.
+    handoffs: tuple[HandOff, ...] = ()
+    #: The Stop that Suppressed the Business, for good. None for a Business not Suppressed by one.
+    stop: Suppression | None = None
 
 
 @dataclass(frozen=True)
 class ThreadSummary:
-    """One row of the list of Threads: a Business, and whether a Draft waits on its Thread."""
+    """One row of the list of Threads: a Business, and whether a Draft or a Hand-off waits on
+    its Thread."""
 
     business: Business
     #: The Draft waiting in the Approval queue for the Thread, if there is one.
@@ -434,6 +465,8 @@ class ThreadSummary:
     message_count: int
     #: The Thread's latest message, if it has any.
     last_message: Message | None
+    #: The Thread's open Hand-offs, oldest first.
+    handoffs: tuple[HandOff, ...] = ()
 
 
 class NotFoundError(LookupError):
