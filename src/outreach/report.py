@@ -1,11 +1,11 @@
-"""What the command line prints: the run report, the Approval queue, approvals, the Outbox
-and a Thread."""
+"""What the command line prints: the run report, the Approval queue, approvals, the Outbox,
+a Thread and the Hand-offs."""
 
 from collections import Counter
 from collections.abc import Sequence
 
 from outreach.core import RunResult
-from outreach.domain import Draft, MessageKind, OutboxEntry, Outcome, Thread
+from outreach.domain import Draft, HandOff, MessageKind, OutboxEntry, Outcome, Thread
 
 
 def render_run_report(result: RunResult) -> str:
@@ -102,6 +102,36 @@ def render_thread(thread: Thread) -> str:
 
 
 _MESSAGE_KINDS = {MessageKind.EMAIL: "Email approved and written to the Outbox"}
+
+
+def render_handoffs(handoffs: Sequence[HandOff]) -> str:
+    """The open Hand-offs: each with its Thread, cause and one-line summary, and the failed
+    Draft it carries in full, with every check's result."""
+    if not handoffs:
+        return "There are no open Hand-offs.\n"
+    lines = [f"{len(handoffs)} open Hand-off{'' if len(handoffs) == 1 else 's'}"]
+    for handoff in handoffs:
+        lines += [
+            "",
+            "-" * 72,
+            f"Hand-off {handoff.id}  Thread {handoff.thread}  {handoff.business}",
+            f"Cause: {handoff.cause}",
+            f"Summary: {handoff.summary}",
+        ]
+        if (draft := handoff.draft) is not None:
+            lines += [
+                "",
+                f"Failed Draft {draft.id}",
+                f"To: {draft.recipient}",
+                f"Subject: {draft.subject}",
+                *(
+                    f"  {'passed' if check.passed else 'FAILED'}  {check.name}: {check.reason}"
+                    for check in draft.checks
+                ),
+                "",
+                draft.text,
+            ]
+    return "\n".join(lines) + "\n"
 
 
 def _table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:

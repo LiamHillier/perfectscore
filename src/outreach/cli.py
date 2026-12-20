@@ -6,6 +6,8 @@
     outreach reject <client> <draft> [--clients DIR]
     outreach outbox <client> [--clients DIR]
     outreach thread <client> <thread> [--clients DIR]
+    outreach handoffs <client> [--clients DIR]
+    outreach resolve <client> <hand-off> --note TEXT [--clients DIR]
 
 A Client is named by its folder under the clients folder. Approval reads the clock here and
 passes the time to the core; nothing else does.
@@ -29,15 +31,18 @@ from outreach import (
     RunStatus,
     approve,
     approve_all,
+    list_handoffs,
     list_outbox,
     list_queue,
     read_thread,
     reject,
     render_approved,
+    render_handoffs,
     render_outbox,
     render_queue,
     render_run_report,
     render_thread,
+    resolve_handoff,
     run_day,
 )
 
@@ -67,21 +72,31 @@ def main(argv: Sequence[str] | None = None, *, model: Model | None = None) -> in
     args = _parser().parse_args(argv)
     folder: Path = args.clients / args.client
     try:
-        if args.command == "queue":
-            sys.stdout.write(render_queue(list_queue(folder)))
-            return ExitCode.COMPLETED
-        if args.command == "approve":
-            return _approve_all(folder) if args.all else _approve(folder, args.draft)
-        if args.command == "reject":
-            reject(folder, args.draft)
-            sys.stdout.write(f"Rejected Draft {args.draft}. Nothing was written to the Outbox.\n")
-            return ExitCode.COMPLETED
-        if args.command == "outbox":
-            sys.stdout.write(render_outbox(list_outbox(folder)))
-            return ExitCode.COMPLETED
-        if args.command == "thread":
-            sys.stdout.write(render_thread(read_thread(folder, args.thread)))
-            return ExitCode.COMPLETED
+        match args.command:
+            case "queue":
+                sys.stdout.write(render_queue(list_queue(folder)))
+                return ExitCode.COMPLETED
+            case "approve":
+                return _approve_all(folder) if args.all else _approve(folder, args.draft)
+            case "reject":
+                reject(folder, args.draft)
+                sys.stdout.write(
+                    f"Rejected Draft {args.draft}. Nothing was written to the Outbox.\n"
+                )
+                return ExitCode.COMPLETED
+            case "outbox":
+                sys.stdout.write(render_outbox(list_outbox(folder)))
+                return ExitCode.COMPLETED
+            case "thread":
+                sys.stdout.write(render_thread(read_thread(folder, args.thread)))
+                return ExitCode.COMPLETED
+            case "handoffs":
+                sys.stdout.write(render_handoffs(list_handoffs(folder)))
+                return ExitCode.COMPLETED
+            case "resolve":
+                resolved = resolve_handoff(folder, args.handoff, args.note)
+                sys.stdout.write(f"Hand-off {resolved.id} resolved: {resolved.note}\n")
+                return ExitCode.COMPLETED
         result = run_day(folder, args.run_date, model or NoModel())
     except (ClientFolderError, ModelError, NotFoundError) as error:
         sys.stderr.write(f"error: {error}\n")
@@ -168,6 +183,14 @@ def _parser() -> argparse.ArgumentParser:
         "thread", parents=[client], help="show a Business's Thread, its messages in order"
     )
     thread.add_argument("thread", help="the Thread, named as `queue` shows it (such as B-01)")
+    commands.add_parser(
+        "handoffs", parents=[client], help="list the open Hand-offs with their summaries"
+    )
+    resolve = commands.add_parser(
+        "resolve", parents=[client], help="close a Hand-off with a note; no email is drafted"
+    )
+    resolve.add_argument("handoff", type=int, help="the Hand-off's number, as handoffs lists it")
+    resolve.add_argument("--note", required=True, help="what was done about it")
     return parser
 
 
