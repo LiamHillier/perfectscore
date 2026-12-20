@@ -231,6 +231,26 @@ def read_fact_sheet_in_force(folder: Path, run_date: date) -> FactSheet:
     return FactSheet(facts=tuple(facts.values()), changes=tuple(changes))
 
 
+def read_inbox_dates(folder: Path) -> tuple[date, ...]:
+    """The run date of every inbox folder the Client has, oldest first: each folder under its
+    inbox named as a date (YYYY-MM-DD). Anything else there is not an inbox."""
+    inbox = folder / INBOX_DIR
+    if not inbox.is_dir():
+        return ()
+    return tuple(sorted(dated for day in inbox.iterdir() if (dated := _inbox_date(day))))
+
+
+def _inbox_date(day: Path) -> date | None:
+    """The date an inbox folder is named as, written exactly as a run reads it."""
+    if not day.is_dir():
+        return None
+    try:
+        dated = date.fromisoformat(day.name)
+    except ValueError:
+        return None
+    return dated if dated.isoformat() == day.name else None
+
+
 def _fact_changes_files(folder: Path, run_date: date) -> list[tuple[date, Path]]:
     """Each inbox's Fact changes file dated on or before the run date, oldest first."""
     inbox = folder / INBOX_DIR

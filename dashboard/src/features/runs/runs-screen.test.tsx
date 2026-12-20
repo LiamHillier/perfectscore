@@ -81,6 +81,7 @@ test('Runs lists every run, opens the latest, and shows what a picked run decide
     [`GET ${CLIENT}/threads`]: json(200, []),
     [`GET ${CLIENT}/outbox`]: json(200, []),
     [`GET ${CLIENT}/runs`]: json(200, runs),
+    [`GET ${CLIENT}/simulation`]: json(200, { dates: [], next_date: null, running: null }),
     [`GET ${CLIENT}/runs/2/decisions`]: json(200, day2),
   })
 

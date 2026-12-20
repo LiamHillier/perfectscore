@@ -74,6 +74,16 @@ export const clientQueries = {
         ),
     }),
 
+  /** The Client's inbox dates, which is next to run, and the date of any run going. While one
+   * is going, it is read again every two seconds, so a run started elsewhere is seen to end. */
+  simulation: (client: string) =>
+    queryOptions({
+      queryKey: [...clientQueries.all(client), 'simulation'] as const,
+      queryFn: async () =>
+        unwrap(await api.GET('/api/clients/{client}/simulation', { params: { path: { client } } })),
+      refetchInterval: (query) => (query.state.data?.running ? 2000 : false),
+    }),
+
   /** Read from the Client's folder every time the Setup screen loads, so a file edited since
    * shows at once. */
   setup: (client: string) =>
@@ -160,6 +170,48 @@ export function useDraftFromHandoff(client: string) {
           body: { guidance },
         }),
       ),
+    onSettled: refresh,
+  })
+}
+
+/**
+ * Run the Client's next inbox date with the real model; the server picks the date. The variable
+ * is only the date the button named, so the control can say which date is running.
+ */
+export function useRunNextDate(client: string) {
+  const refresh = useRefresh(client)
+  return useMutation({
+    mutationFn: async (_named: string) =>
+      unwrap(
+        await api.POST('/api/clients/{client}/simulation/run-next', { params: { path: { client } } }),
+      ),
+    onSettled: refresh,
+  })
+}
+
+/** Run the Client's last inbox date again with its Fact sheet moved aside: the brief's Run 3. */
+export function useRunAgainWithoutFactSheet(client: string) {
+  const refresh = useRefresh(client)
+  return useMutation({
+    mutationFn: async (_named: string) =>
+      unwrap(
+        await api.POST('/api/clients/{client}/simulation/run-again-without-fact-sheet', {
+          params: { path: { client } },
+        }),
+      ),
+    onSettled: refresh,
+  })
+}
+
+/** Clear the Client's memory, Outbox file and alerts, so the walk-through can be shown again. */
+export function useStartOver(client: string) {
+  const refresh = useRefresh(client)
+  return useMutation({
+    mutationFn: async () => {
+      unwrap(
+        await api.POST('/api/clients/{client}/simulation/start-over', { params: { path: { client } } }),
+      )
+    },
     onSettled: refresh,
   })
 }
