@@ -1,0 +1,134 @@
+"""Memory: every database read and write. One SQLite file per Client, inside its folder.
+
+The schema is created on open. There is no migrations tool: a table a later version
+adds is created with ``IF NOT EXISTS``.
+"""
+
+import json
+import sqlite3
+from collections.abc import Iterator, Sequence
+from contextlib import closing, contextmanager
+from datetime import date
+from pathlib import Path
+
+from outreach.domain import Decision, ItemKind, Outcome, Prospect, RuleFailure, RunStatus
+
+DATABASE_FILE = "memory.sqlite3"
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS runs (
+    id INTEGER PRIMARY KEY,
+    run_date TEXT NOT NULL,
+    status TEXT NOT NULL
+);
+
+-- Every Prospect read, keyed by run date and its identifier, in list order (rowid).
+CREATE TABLE IF NOT EXISTS prospects (
+    run_date TEXT NOT NULL,
+    prospect_id TEXT NOT NULL,
+    domain TEXT,                -- lower-cased email domain: the Business. NULL without one
+    fields TEXT NOT NULL,       -- JSON object: field name -> value, as the Client maps them
+    PRIMARY KEY (run_date, prospect_id)
+);
+
+-- One row per item per run, in the order decided (id).
+CREATE TABLE IF NOT EXISTS decisions (
+    id INTEGER PRIMARY KEY,
+    run_id INTEGER NOT NULL REFERENCES runs (id),
+    item_kind TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    rule TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    failures TEXT NOT NULL,     -- JSON list of {"rule", "reason"}, in the order checked
+    UNIQUE (run_id, item_kind, item_id)
+);
+"""
+
+
+@contextmanager
+def open_memory(client_folder: Path) -> Iterator[Memory]:
+    """Open the Client's memory, creating it on first use. Closed on leaving the block."""
+    path = client_folder / DATABASE_FILE
+    with closing(sqlite3.connect(path, autocommit=True)) as connection:
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.executescript(_SCHEMA)
+        yield Memory(connection)
+
+
+class Memory:
+    def __init__(self, connection: sqlite3.Connection) -> None:
+        self._db = connection
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Everything written inside the block is kept together, or not at all."""
+        self._db.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+        except BaseException:
+            self._db.execute("ROLLBACK")
+            raise
+        self._db.execute("COMMIT")
+
+    def add_run(self, run_date: date, status: RunStatus) -> int:
+        cursor = self._db.execute(
+            "INSERT INTO runs (run_date, status) VALUES (?, ?)", (run_date.isoformat(), status)
+        )
+        assert cursor.lastrowid is not None
+        return cursor.lastrowid
+
+    def add_prospects(self, run_date: date, prospects: Sequence[Prospect]) -> None:
+        self._db.executemany(
+            "INSERT INTO prospects (run_date, prospect_id, domain, fields) VALUES (?, ?, ?, ?)",
+            [
+                (run_date.isoformat(), prospect.id, prospect.domain, json.dumps(prospect.fields))
+                for prospect in prospects
+            ],
+        )
+
+    def add_decisions(self, run_id: int, decisions: Sequence[Decision]) -> None:
+        self._db.executemany(
+            "INSERT INTO decisions (run_id, item_kind, item_id, subject, outcome, rule, reason,"
+            " failures) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    run_id,
+                    decision.item_kind,
+                    decision.item_id,
+                    decision.subject,
+                    decision.outcome,
+                    decision.rule,
+                    decision.reason,
+                    json.dumps([{"rule": f.rule, "reason": f.reason} for f in decision.failures]),
+                )
+                for decision in decisions
+            ],
+        )
+
+    def prospects(self, run_date: date) -> list[Prospect]:
+        rows = self._db.execute(
+            "SELECT fields FROM prospects WHERE run_date = ? ORDER BY rowid",
+            (run_date.isoformat(),),
+        )
+        return [Prospect(json.loads(fields)) for (fields,) in rows]
+
+    def decisions(self, run_id: int) -> list[Decision]:
+        rows = self._db.execute(
+            "SELECT item_kind, item_id, subject, outcome, rule, reason, failures"
+            " FROM decisions WHERE run_id = ? ORDER BY id",
+            (run_id,),
+        )
+        return [
+            Decision(
+                item_kind=ItemKind(item_kind),
+                item_id=item_id,
+                subject=subject,
+                outcome=Outcome(outcome),
+                rule=rule,
+                reason=reason,
+                failures=tuple(RuleFailure(**failure) for failure in json.loads(failures)),
+            )
+            for item_kind, item_id, subject, outcome, rule, reason, failures in rows
+        ]

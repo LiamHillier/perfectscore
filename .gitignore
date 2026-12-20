@@ -1,1 +1,15 @@
 .env
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# What a run writes into a Client folder. The Client's input files stay tracked.
+clients/*/memory.sqlite3
+clients/*/memory.sqlite3-*
+clients/*/alerts/
+clients/*/outbox.jsonl
