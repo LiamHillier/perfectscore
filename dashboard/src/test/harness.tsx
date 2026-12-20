@@ -3,6 +3,7 @@ import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
 import { render } from '@testing-library/react'
 import { vi } from 'vitest'
 
+import type { Schemas } from '@/lib/api/client'
 import { createAppRouter } from '@/router'
 
 /**
@@ -16,6 +17,18 @@ export function json(status: number, body: unknown): Response {
     status,
     headers: { 'content-type': 'application/json' },
   })
+}
+
+/**
+ * `GET /api/clients`'s answer: the Clients in the clients folder, each named by its folder unless
+ * a name is given, with the dashboard opening on the first.
+ */
+export function clientList(...clients: Array<string | Partial<Schemas['ListedClient']> & { client: string }>): Response {
+  const listed = clients.map((each) => {
+    const given = typeof each === 'string' ? { client: each } : each
+    return { name: given.client, tagline: null, problem: null, ...given }
+  })
+  return json(200, { clients: listed, opens_on: listed[0]?.client ?? null })
 }
 
 type Answer = Response | ((request: Request) => Response | Promise<Response>)

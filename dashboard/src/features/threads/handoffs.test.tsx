@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 
 import type { Schemas } from '@/lib/api/client'
-import { json, renderApp, stubApi } from '@/test/harness'
+import { clientList, json, renderApp, stubApi } from '@/test/harness'
 
 const CLIENT = '/api/clients/perfect-score'
 
@@ -98,7 +98,7 @@ async function posts(requests: Request[]): Promise<[string, unknown][]> {
 }
 
 const api = {
-  'GET /api/served-client': json(200, { client: 'perfect-score' }),
+  'GET /api/clients': clientList('perfect-score'),
   [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
   [`GET ${CLIENT}/runs`]: json(200, runs),
   [`GET ${CLIENT}/simulation`]: json(200, { dates: [], next_date: null, running: null }),
@@ -119,7 +119,7 @@ test('An open Hand-off is answered in its Thread, and closing it without an emai
     },
   })
 
-  renderApp('/threads?filter=handoffs')
+  renderApp('/clients/perfect-score/threads?filter=handoffs')
 
   expect(await screen.findByRole('button', { name: 'Hand-offs, 1', pressed: true })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Needs you, 1' })).toBeInTheDocument()
@@ -200,7 +200,7 @@ test('Drafting from Guidance shows a model error beside the actions, then the an
     },
   })
 
-  renderApp('/threads?filter=needs&thread=B-14')
+  renderApp('/clients/perfect-score/threads?filter=needs&thread=B-14')
 
   const thread = await screen.findByRole('region', { name: 'Thread' })
   const handOff = await within(thread).findByRole('article', { name: 'Hand-off' })
@@ -273,7 +273,7 @@ test('A Draft that failed a check is shown in full above its Hand-off and cannot
     } satisfies Schemas['Thread']),
   })
 
-  renderApp('/threads?filter=handoffs&thread=B-03')
+  renderApp('/clients/perfect-score/threads?filter=handoffs&thread=B-03')
 
   const list = await screen.findByRole('list', { name: 'Threads' })
   expect(within(list).getByText('Failed check')).toBeInTheDocument()
@@ -316,7 +316,7 @@ test("A Suppressed Business's Thread shows its Stop after the reply that caused 
     } satisfies Schemas['Thread']),
   })
 
-  renderApp('/threads?filter=all&thread=B-02')
+  renderApp('/clients/perfect-score/threads?filter=all&thread=B-02')
 
   const list = await screen.findByRole('list', { name: 'Threads' })
   expect(within(list).getByText('Asked to be removed. No reply drafted.')).toBeInTheDocument()
@@ -366,7 +366,7 @@ test('A Hand-off for a Prospect the Decider was unsure about drafts a first emai
     } satisfies Schemas['Thread']),
   })
 
-  renderApp('/threads?filter=handoffs&thread=B-15')
+  renderApp('/clients/perfect-score/threads?filter=handoffs&thread=B-15')
 
   const list = await screen.findByRole('list', { name: 'Threads' })
   expect(within(list).getByText('Decider unsure')).toBeInTheDocument()

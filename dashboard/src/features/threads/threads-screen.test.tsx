@@ -4,7 +4,7 @@ import { expect, test } from 'vitest'
 
 import type { Schemas } from '@/lib/api/client'
 import { time } from '@/lib/format'
-import { json, renderApp, stubApi } from '@/test/harness'
+import { clientList, json, renderApp, stubApi } from '@/test/harness'
 
 const CLIENT = '/api/clients/perfect-score'
 
@@ -82,7 +82,7 @@ test('Threads lists what needs a person and approves the Draft shown', async () 
   const b01Approved: Schemas['Business'] = { ...threads[0]!.business, state: 'contacted' }
   const b01Email = { ...b04Email, draft_id: 1, thread: 'B-01', business: b01Draft.business, recipient: b01Draft.recipient }
   const requests = stubApi({
-    'GET /api/served-client': json(200, { client: 'perfect-score' }),
+    'GET /api/clients': clientList({ client: 'perfect-score', name: 'Perfect Score', tagline: 'ACL 562270' }),
     [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
     [`GET ${CLIENT}/runs`]: json(200, noRuns),
     [`GET ${CLIENT}/simulation`]: json(200, { dates: [], next_date: null, running: null }),
@@ -160,7 +160,7 @@ function posts(requests: Request[]): string[] {
 }
 
 const threadsApi = {
-  'GET /api/served-client': json(200, { client: 'perfect-score' }),
+  'GET /api/clients': clientList('perfect-score'),
   [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
   [`GET ${CLIENT}/runs`]: json(200, noRuns),
   [`GET ${CLIENT}/simulation`]: json(200, { dates: [], next_date: null, running: null }),
@@ -265,7 +265,7 @@ test('Edit opens the body in a text box, shows a refused edit, and saves one tha
   }
   let saved = false
   const requests = stubApi({
-    'GET /api/served-client': json(200, { client: 'perfect-score' }),
+    'GET /api/clients': clientList('perfect-score'),
     [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
     [`GET ${CLIENT}/runs`]: json(200, noRuns),
     [`GET ${CLIENT}/simulation`]: json(200, { dates: [], next_date: null, running: null }),
@@ -320,7 +320,7 @@ test('Edit opens the body in a text box, shows a refused edit, and saves one tha
 
 test('Picking another Thread shows it from its top and leaves the list where it was', async () => {
   stubApi({
-    'GET /api/served-client': json(200, { client: 'perfect-score' }),
+    'GET /api/clients': clientList('perfect-score'),
     [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
     [`GET ${CLIENT}/runs`]: json(200, noRuns),
     [`GET ${CLIENT}/simulation`]: json(200, { dates: [], next_date: null, running: null }),
@@ -337,7 +337,7 @@ test('Picking another Thread shows it from its top and leaves the list where it 
     } satisfies Schemas['Thread']),
   })
 
-  renderApp('/threads?filter=all')
+  renderApp('/clients/perfect-score/threads?filter=all')
 
   const list = await screen.findByRole('list', { name: 'Threads' })
   const listArea = scrollAreaOf(list)
@@ -377,7 +377,7 @@ test('A reply the Business sent shows when it was received, not as an approved e
     draft_id: 4,
   }
   stubApi({
-    'GET /api/served-client': json(200, { client: 'perfect-score' }),
+    'GET /api/clients': clientList('perfect-score'),
     [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
     [`GET ${CLIENT}/runs`]: json(200, noRuns),
     [`GET ${CLIENT}/simulation`]: json(200, { dates: [], next_date: null, running: null }),
@@ -397,7 +397,7 @@ test('A reply the Business sent shows when it was received, not as an approved e
     } satisfies Schemas['Thread']),
   })
 
-  renderApp('/threads?filter=all&thread=B-04')
+  renderApp('/clients/perfect-score/threads?filter=all&thread=B-04')
 
   const thread = await screen.findByRole('region', { name: 'Thread' })
   const reply = (await within(thread).findByText(/rather not hear from you/)).closest('article')!
@@ -414,7 +414,7 @@ test("A Thread shows the Business's fields as its Client's rules file maps them"
   const business: Schemas['Business'] = { domain: 'baysiderealty.example', name: 'Bayside Realty', thread: 'T-101', state: 'claimed' }
   const draft: Schemas['Draft'] = { ...b01Draft, thread: 'T-101', business: 'Bayside Realty', recipient: 'sales@baysiderealty.example' }
   stubApi({
-    'GET /api/served-client': json(200, { client: 'tidewater' }),
+    'GET /api/clients': clientList('tidewater'),
     [`GET ${tidewater}`]: json(200, { name: 'Tidewater Home Loans', tagline: null }),
     [`GET ${tidewater}/runs`]: json(200, noRuns),
     [`GET ${tidewater}/simulation`]: json(200, { dates: [], next_date: null, running: null }),
