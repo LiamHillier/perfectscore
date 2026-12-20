@@ -8,12 +8,15 @@ import { longDate, sentence } from '@/lib/format'
 import { clientQueries, useClient } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
+import { DoNotContactEditor, FactSheetEditor, InboxDaysSection } from './data-files'
+import { EditButton } from './edit-in-place'
+import { Section, TABLE, TD, TH } from './section'
 import { partName, problemWith, ruleValue, type Setup, type SetupProblem, validity } from './setup'
 
 /**
  * Setup: what the pipeline works from for this Client, read from its folder each time the screen
- * loads. Read-only: the one control folds the Skill. To change anything, edit the file. It scrolls
- * as one page under the top bar.
+ * loads. The Fact sheet, the do-not-contact list and the inbox days are edited in place; the rest
+ * is changed in its file. It scrolls as one page under the top bar.
  */
 export function SetupScreen() {
   const client = useClient()
@@ -28,12 +31,11 @@ export function SetupScreen() {
             <h1 className="serif m-0 text-34">Setup</h1>
             <p className="mt-1.5 mb-0 max-w-[720px] text-14 text-fg-secondary">
               What the pipeline works from for this Client. It is read from the Client's folder each
-              time this screen loads. To change anything, edit the file; the next run uses the new
-              value.
+              time this screen loads. Edit the Fact sheet, the never-contact list and the inbox days
+              here; change anything else in its file. The next run uses the new value.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Pill>Read-only</Pill>
             <Pill tone={valid.valid ? 'green' : 'red'} dot>
               {valid.label}
             </Pill>
@@ -47,6 +49,7 @@ export function SetupScreen() {
             <RulesSection setup={setup} />
             <FactSheetSection setup={setup} />
             <NeverContactSection setup={setup} />
+            <InboxDaysSection />
           </div>
           <div className="flex min-w-0 flex-[2_1_340px] flex-col gap-6">
             <SkillSection setup={setup} />
@@ -77,35 +80,6 @@ function StopBanner({ problem }: { problem: SetupProblem }) {
   )
 }
 
-function Section({
-  label,
-  note,
-  mono = false,
-  children,
-  className,
-}: {
-  label: string
-  note?: ReactNode
-  mono?: boolean
-  children: ReactNode
-  className?: string
-}) {
-  return (
-    <section
-      aria-label={label}
-      className={cn('flex flex-col rounded-md border border-line bg-white', className)}
-    >
-      <div className="flex flex-wrap items-baseline justify-between gap-2 px-5 pt-[18px] pb-3.5">
-        <h2 className="serif m-0 text-24">{label}</h2>
-        {note !== undefined && (
-          <span className={cn('text-12 text-fg-muted', mono && 'font-mono')}>{note}</span>
-        )}
-      </div>
-      {children}
-    </section>
-  )
-}
-
 /** In place of a part whose file a run would stop on. */
 function NotShown({ problem, children }: { problem: SetupProblem; children?: ReactNode }) {
   return (
@@ -118,10 +92,6 @@ function NotShown({ problem, children }: { problem: SetupProblem; children?: Rea
     </div>
   )
 }
-
-const TABLE = 'w-full border-separate border-spacing-0 text-13 [&_tbody_tr:last-child>*]:border-b-0'
-const TH = 'border-b border-line-subtle px-4 py-3 text-left align-top text-12 font-medium text-fg-muted'
-const TD = 'border-b border-line-subtle px-4 py-[13px] text-left align-top font-normal'
 
 function SubHeading({ title, note, children }: { title: string; note: string; children?: ReactNode }) {
   return (
@@ -228,6 +198,7 @@ function RulesSection({ setup }: { setup: Setup }) {
 }
 
 function FactSheetSection({ setup }: { setup: Setup }) {
+  const [editing, setEditing] = useState(false)
   const sheet = setup.fact_sheet
   const problem = problemWith(setup, 'fact sheet')
   const note =
@@ -237,11 +208,16 @@ function FactSheetSection({ setup }: { setup: Setup }) {
         ? 'No run yet, so no change is applied'
         : `In force for the run of ${longDate(sheet.as_at)}`
   return (
-    <Section label="Fact sheet" note={note}>
+    <Section
+      label="Fact sheet"
+      note={note}
+      action={!editing && <EditButton onClick={() => setEditing(true)} />}
+    >
       <p className="-mt-2.5 mb-0 px-5 pb-3.5 text-13 text-fg-muted">
-        The only source of answers. The file itself is never rewritten; changes are applied on top
-        of it by date.
+        The only source of answers. The file itself is never rewritten by a run; changes are applied
+        on top of it by date.
       </p>
+      {editing && <FactSheetEditor onDone={() => setEditing(false)} />}
       {sheet === null ? (
         problem && (
           <NotShown problem={problem}>
@@ -290,12 +266,18 @@ function FactSheetSection({ setup }: { setup: Setup }) {
 }
 
 function NeverContactSection({ setup }: { setup: Setup }) {
+  const [editing, setEditing] = useState(false)
   const problem = problemWith(setup, 'do-not-contact list')
   return (
-    <Section label="Never contact">
+    <Section
+      label="Never contact"
+      action={!editing && <EditButton onClick={() => setEditing(true)} />}
+    >
       <p className="-mt-2.5 mb-0 px-5 pb-3.5 text-13 text-fg-muted">
         Suppressed Businesses, by email domain. A Stop is permanent and nothing here undoes one.
+        Edit changes the do-not-contact list.
       </p>
+      {editing && <DoNotContactEditor onDone={() => setEditing(false)} />}
       {problem && <NotShown problem={problem} />}
       <div className="overflow-x-auto border-t border-line-subtle">
         <table className={cn(TABLE, 'min-w-[520px]')}>
