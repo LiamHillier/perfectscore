@@ -2,8 +2,10 @@
 
     outreach run <client> <run date> [--clients DIR]
     outreach queue <client> [--clients DIR]
+    outreach runs <client> [--clients DIR]
 
-A Client is named by its folder under the clients folder.
+A Client is named by its folder under the clients folder. A run asks the real model, set up
+from the project's environment file (.env; see .env.example).
 """
 
 import argparse
@@ -15,19 +17,27 @@ from pathlib import Path
 from typing import assert_never
 
 from outreach import (
+    AnthropicModel,
     ClientFolderError,
     Model,
-    ModelError,
-    NoModel,
+    ModelSettingsError,
     RunStatus,
     list_queue,
+    list_runs,
+    read_model_settings,
     render_queue,
     render_run_report,
+    render_runs,
     run_day,
 )
 
+_PROJECT = Path(__file__).resolve().parents[2]
+
 #: The project's clients folder, wherever the command is run from.
-DEFAULT_CLIENTS_DIR = Path(__file__).resolve().parents[2] / "clients"
+DEFAULT_CLIENTS_DIR = _PROJECT / "clients"
+
+#: The project's environment file: the API key, and each role's model and prices.
+DEFAULT_ENV_FILE = _PROJECT / ".env"
 
 
 class ExitCode(IntEnum):
@@ -43,11 +53,16 @@ class ExitCode(IntEnum):
     WARNING = 3
 
 
-def main(argv: Sequence[str] | None = None, *, model: Model | None = None) -> int:
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    model: Model | None = None,
+    env_file: Path = DEFAULT_ENV_FILE,
+) -> int:
     """Run one command. ``model`` is the model a run asks; tests pass a fake.
 
-    Without one, a run still checks the Client's files, and stops with an error at the
-    first item that needs a model.
+    Without one, a run asks the real model, set up from ``env_file``. A missing or
+    incomplete environment file stops the command before the run starts.
     """
     args = _parser().parse_args(argv)
     folder: Path = args.clients / args.client
@@ -55,8 +70,11 @@ def main(argv: Sequence[str] | None = None, *, model: Model | None = None) -> in
         if args.command == "queue":
             sys.stdout.write(render_queue(list_queue(folder)))
             return ExitCode.COMPLETED
-        result = run_day(folder, args.run_date, model or NoModel())
-    except (ClientFolderError, ModelError) as error:
+        if args.command == "runs":
+            sys.stdout.write(render_runs(list_runs(folder)))
+            return ExitCode.COMPLETED
+        result = run_day(folder, args.run_date, model or _real_model(env_file))
+    except (ClientFolderError, ModelSettingsError) as error:
         sys.stderr.write(f"error: {error}\n")
         return ExitCode.ERROR
     if result.alert is not None:
@@ -70,10 +88,16 @@ def main(argv: Sequence[str] | None = None, *, model: Model | None = None) -> in
     return _exit_code(result.status)
 
 
+def _real_model(env_file: Path) -> Model:
+    return AnthropicModel(read_model_settings(env_file))
+
+
 def _exit_code(status: RunStatus) -> ExitCode:
     match status:
         case RunStatus.COMPLETED:
             return ExitCode.COMPLETED
+        case RunStatus.COMPLETED_WITH_DEFERRED:
+            return ExitCode.WARNING
         case RunStatus.STOPPED:
             return ExitCode.ERROR
     assert_never(status)
@@ -97,6 +121,11 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("run_date", type=_run_date, help="the day to run, as YYYY-MM-DD")
     commands.add_parser(
         "queue", parents=[client], help="list the Drafts waiting in the Approval queue"
+    )
+    commands.add_parser(
+        "runs",
+        parents=[client],
+        help="list past runs with their status, counts, tokens and cost",
     )
     return parser
 

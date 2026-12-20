@@ -6,11 +6,17 @@ import pytest
 
 from outreach import list_queue, list_runs
 from outreach.cli import ExitCode, main
+from outreach.model import Role
 from tests.fakes.model import FakeModel
+
+B02 = "hello@northsidefinance.example"
 
 
 def run(clients_dir: Path, *args: str, model: FakeModel | None = None) -> int:
-    return main(["run", *args, "--clients", str(clients_dir)], model=model)
+    """Run the command with the fake model; without one there are no model settings, so a
+    test can never reach the real model."""
+    no_env_file = clients_dir / "no-such-folder" / ".env"
+    return main(["run", *args, "--clients", str(clients_dir)], model=model, env_file=no_env_file)
 
 
 def queue(clients_dir: Path, client: str) -> int:
@@ -60,15 +66,34 @@ def test_run_names_a_client_that_has_no_folder(
     assert "nobody" in capsys.readouterr().err
 
 
-def test_run_without_a_model_stops_at_the_first_decision_and_remembers_nothing(
-    clients_dir: Path, capsys: pytest.CaptureFixture[str]
+def test_run_without_the_model_settings_names_them_and_remembers_nothing(
+    clients_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    status = run(clients_dir, "perfect-score", "2026-12-21")
+    env_file = tmp_path / ".env"
+    env_file.write_text("ANTHROPIC_API_KEY=sk-test-not-a-real-key\n", encoding="utf-8")
 
+    status = main(
+        ["run", "perfect-score", "2026-12-21", "--clients", str(clients_dir)], env_file=env_file
+    )
+
+    err = capsys.readouterr().err
     assert status == ExitCode.ERROR
-    assert "no model is configured" in capsys.readouterr().err
+    assert f"{env_file}: no value for DECIDER_MODEL" in err
+    assert "sk-test-not-a-real-key" not in err
     assert list_runs(clients_dir / "perfect-score") == []
     assert list_queue(clients_dir / "perfect-score") == []
+
+
+def test_run_without_an_environment_file_says_so(
+    clients_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    status = main(
+        ["run", "perfect-score", "2026-12-21", "--clients", str(clients_dir)],
+        env_file=tmp_path / ".env",
+    )
+
+    assert status == ExitCode.ERROR
+    assert f"{tmp_path / '.env'}: file is missing" in capsys.readouterr().err
 
 
 def test_queue_lists_each_draft_with_its_recipient_subject_text_and_facts_used(
@@ -113,13 +138,86 @@ def test_queue_says_so_when_nothing_is_waiting(
     assert "empty" in capsys.readouterr().out.lower()
 
 
-def test_a_stopped_run_exits_with_the_error_code_and_says_why(
+def test_a_run_with_deferred_items_exits_with_the_warning_code(
+    clients_dir: Path, model: FakeModel, capsys: pytest.CaptureFixture[str]
+) -> None:
+    model.fail(Role.WRITER, "the Writer could not be reached", matching=B02)
+
+    status = run(clients_dir, "perfect-score", "2026-12-21", model=model)
+
+    report = capsys.readouterr().out
+    rows = {line.split()[0]: line for line in report.splitlines() if line.startswith("B-")}
+    assert status == ExitCode.WARNING
+    assert status not in (ExitCode.COMPLETED, ExitCode.ERROR)
+    assert "(completed with deferred items)" in report
+    assert "deferred" in rows["B-02"]
+    assert "the Writer could not be reached" in rows["B-02"]
+
+
+def test_the_run_report_ends_with_what_was_read_decided_and_spent(
+    clients_dir: Path, model: FakeModel, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(clients_dir, "perfect-score", "2026-12-21", model=model)
+
+    lines = capsys.readouterr().out.splitlines()
+
+    figures = lines[[n for n, line in enumerate(lines) if line.startswith("B-")][-1] + 1 :]
+    assert "Read: 14 Prospects, 0 replies" in figures
+    assert "Outcomes: draft 6, skip 8" in figures
+    assert figures[-3].split() == ["Decider", "fake-decider", "6", "600", "120", "$1.5000"]
+    assert figures[-2].split() == ["Writer", "fake-writer", "6", "600", "120", "$1.5000"]
+    assert figures[-1].split() == ["Total", "12", "1,200", "240", "$3.0000"]
+
+
+def test_runs_lists_every_run_with_its_status_and_figures(
+    clients_dir: Path, model: FakeModel, capsys: pytest.CaptureFixture[str]
+) -> None:
+    model.fail(Role.WRITER, "the Writer could not be reached", matching=B02)
+    run(clients_dir, "perfect-score", "2026-12-21", model=model)
+    (clients_dir / "perfect-score" / "fact-sheet.csv").unlink()
+    run(clients_dir, "perfect-score", "2026-12-22", model=model)
+    capsys.readouterr()
+
+    status = main(["runs", "perfect-score", "--clients", str(clients_dir)])
+
+    listing = capsys.readouterr().out
+    first, second = listing.split("\n\n")[1:]
+    assert status == ExitCode.COMPLETED
+    assert first.splitlines()[0].split() == [
+        "Run",
+        "1",
+        "2026-12-21",
+        "completed",
+        "with",
+        "deferred",
+        "items",
+    ]
+    assert "Read: 14 Prospects, 0 replies" in first
+    assert "Outcomes: draft 5, skip 8, deferred 1" in first
+    assert "Decider  fake-decider" in first
+    assert first.splitlines()[-1].split() == ["Total", "12", "1,100", "220", "$2.7500"]
+    assert second.splitlines()[0].split() == ["Run", "2", "2026-12-22", "stopped"]
+    assert "file is missing" in second
+    assert "Read: 0 Prospects, 0 replies" in second
+    assert "$" not in second
+
+
+def test_runs_says_so_when_there_are_none(
     clients_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    status = main(["runs", "perfect-score", "--clients", str(clients_dir)])
+
+    assert status == ExitCode.COMPLETED
+    assert "no runs" in capsys.readouterr().out.lower()
+
+
+def test_a_stopped_run_exits_with_the_error_code_and_says_why(
+    clients_dir: Path, model: FakeModel, capsys: pytest.CaptureFixture[str]
 ) -> None:
     fact_sheet = clients_dir / "perfect-score" / "fact-sheet.csv"
     fact_sheet.unlink()
 
-    status = run(clients_dir, "perfect-score", "2026-12-22")
+    status = run(clients_dir, "perfect-score", "2026-12-22", model=model)
 
     err = capsys.readouterr().err
     assert status == ExitCode.ERROR

@@ -20,15 +20,23 @@ from outreach.domain import (
     ItemKind,
     Outcome,
     Prospect,
+    RoleUsage,
     RuleFailure,
     Run,
     RunStatus,
 )
-from outreach.model import Model, ModelError, NoModel
-from outreach.report import render_queue, render_run_report
+from outreach.model import (
+    AnthropicModel,
+    Model,
+    ModelError,
+    ModelSettingsError,
+    read_model_settings,
+)
+from outreach.report import render_queue, render_run_report, render_runs
 
 __all__ = [
     "Alert",
+    "AnthropicModel",
     "ClientFolderError",
     "Decision",
     "Draft",
@@ -36,9 +44,10 @@ __all__ = [
     "ItemKind",
     "Model",
     "ModelError",
-    "NoModel",
+    "ModelSettingsError",
     "Outcome",
     "Prospect",
+    "RoleUsage",
     "RuleFailure",
     "Run",
     "RunResult",
@@ -47,7 +56,9 @@ __all__ = [
     "list_prospects",
     "list_queue",
     "list_runs",
+    "read_model_settings",
     "render_queue",
     "render_run_report",
+    "render_runs",
     "run_day",
 ]

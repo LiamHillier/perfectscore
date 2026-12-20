@@ -122,6 +122,7 @@ class SystemRule(StrEnum):
     ONE_CONTACT_PER_BUSINESS = "One contact per Business"
     ALL_PASSED = "Passed all rules"
     DECIDER_UNSURE = "Decider unsure"
+    MODEL_ERROR = "Model error"
 
 
 @dataclass(frozen=True)

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from outreach import Decision, ModelError, Outcome, RunStatus, list_queue, run_day
+from outreach import Decision, Outcome, RunStatus, list_queue, run_day
 from outreach.model import Role
 from tests.conftest import ELIGIBLE
 from tests.fakes.model import FakeModel
@@ -98,7 +98,7 @@ def test_a_skip_names_the_judgement_rule_and_gives_a_one_line_reason(
 
 
 @pytest.mark.parametrize("rule", [None, 0, 2])
-def test_a_skip_that_names_no_judgement_rule_is_refused(
+def test_a_skip_that_names_no_judgement_rule_is_deferred(
     perfect_score: Path, model: FakeModel, rule: int | None
 ) -> None:
     model.script(
@@ -107,10 +107,26 @@ def test_a_skip_that_names_no_judgement_rule_is_refused(
         matching="hello@northsidefinance.example",
     )
 
-    with pytest.raises(ModelError):
-        run_day(perfect_score, DAY_1, model)
+    b02 = decisions(perfect_score, model)["B-02"]
 
-    assert list_queue(perfect_score) == []
+    assert (b02.outcome, b02.rule) == (Outcome.DEFERRED, "Model error")
+    assert f"Judgement rule {rule}, which does not exist" in b02.reason
+    assert "B-02" not in [draft.thread for draft in list_queue(perfect_score)]
+    assert len(list_queue(perfect_score)) == 5
+
+
+def test_a_reason_ends_without_a_full_stop_like_every_other_reason(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    model.script(
+        Role.DECIDER,
+        {**ELIGIBLE, "reason": "A property manager.", "instruction_like_fields": ["notes"]},
+        matching="rentals@surfcitypm.example",
+    )
+
+    b04 = decisions(perfect_score, model)["B-04"]
+
+    assert b04.reason == "A property manager; instruction-like text in notes ignored"
 
 
 def test_a_draft_passed_all_rules(perfect_score: Path, model: FakeModel) -> None:

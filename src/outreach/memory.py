@@ -6,6 +6,7 @@ adds is created with ``IF NOT EXISTS``.
 
 import json
 import sqlite3
+from collections import Counter, defaultdict
 from collections.abc import Iterator, Sequence
 from contextlib import closing, contextmanager
 from datetime import date
@@ -21,10 +22,12 @@ from outreach.domain import (
     ItemKind,
     Outcome,
     Prospect,
+    RoleUsage,
     RuleFailure,
     Run,
     RunStatus,
 )
+from outreach.model import Role
 
 DATABASE_FILE = "memory.sqlite3"
 
@@ -56,6 +59,28 @@ CREATE TABLE IF NOT EXISTS decisions (
     reason TEXT NOT NULL,
     failures TEXT NOT NULL,     -- JSON list of {"rule", "reason"}, in the order checked
     UNIQUE (run_id, item_kind, item_id)
+);
+
+-- What each role's calls in a run cost, with the model that answered, in role order (rowid).
+CREATE TABLE IF NOT EXISTS run_usage (
+    run_id INTEGER NOT NULL REFERENCES runs (id),
+    role TEXT NOT NULL,
+    model TEXT NOT NULL,
+    calls INTEGER NOT NULL,
+    input_tokens INTEGER NOT NULL,
+    output_tokens INTEGER NOT NULL,
+    cost_usd REAL NOT NULL,     -- US dollars
+    PRIMARY KEY (run_id, role, model)
+);
+
+-- Every item a run has finished with, keyed by its run date and identifier. A deferred item is
+-- not here, so the next run of its date takes it up again.
+CREATE TABLE IF NOT EXISTS processed (
+    run_date TEXT NOT NULL,
+    item_kind TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    run_id INTEGER NOT NULL REFERENCES runs (id),
+    PRIMARY KEY (run_date, item_kind, item_id)
 );
 
 -- Why a stopped run stopped: the Client file at fault, the cause, and the alert file written.
@@ -120,6 +145,24 @@ class Memory:
         assert cursor.lastrowid is not None
         return cursor.lastrowid
 
+    def add_usage(self, run_id: int, usage: Sequence[RoleUsage]) -> None:
+        self._db.executemany(
+            "INSERT INTO run_usage (run_id, role, model, calls, input_tokens, output_tokens,"
+            " cost_usd) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    run_id,
+                    role.role,
+                    role.model,
+                    role.calls,
+                    role.input_tokens,
+                    role.output_tokens,
+                    role.cost_usd,
+                )
+                for role in usage
+            ],
+        )
+
     def add_alert(self, run_id: int, alert: Alert) -> None:
         self._db.execute(
             "INSERT INTO alerts (run_id, path, cause, file) VALUES (?, ?, ?, ?)",
@@ -127,8 +170,10 @@ class Memory:
         )
 
     def add_prospects(self, run_date: date, prospects: Sequence[Prospect]) -> None:
+        """Remember the Prospects read. One already remembered (a deferred one) is kept as is."""
         self._db.executemany(
-            "INSERT INTO prospects (run_date, prospect_id, domain, fields) VALUES (?, ?, ?, ?)",
+            "INSERT OR IGNORE INTO prospects (run_date, prospect_id, domain, fields)"
+            " VALUES (?, ?, ?, ?)",
             [
                 (run_date.isoformat(), prospect.id, prospect.domain, json.dumps(prospect.fields))
                 for prospect in prospects
@@ -153,6 +198,24 @@ class Memory:
                 for decision in decisions
             ],
         )
+
+    def mark_processed(self, run_id: int, run_date: date, decisions: Sequence[Decision]) -> None:
+        """Mark each decided item processed, so no later run of its date takes it up again."""
+        self._db.executemany(
+            "INSERT INTO processed (run_date, item_kind, item_id, run_id) VALUES (?, ?, ?, ?)",
+            [
+                (run_date.isoformat(), decision.item_kind, decision.item_id, run_id)
+                for decision in decisions
+            ],
+        )
+
+    def processed(self, run_date: date, item_kind: ItemKind) -> set[str]:
+        """The identifiers of the items of a kind that a run of the date has finished with."""
+        rows = self._db.execute(
+            "SELECT item_id FROM processed WHERE run_date = ? AND item_kind = ?",
+            (run_date.isoformat(), item_kind),
+        )
+        return {item_id for (item_id,) in rows}
 
     def add_first_email(
         self,
@@ -214,6 +277,25 @@ class Memory:
         ]
 
     def runs(self) -> list[Run]:
+        """Every run, oldest first, with its figures: what it read, decided and cost."""
+        read: defaultdict[int, Counter[ItemKind]] = defaultdict(Counter)
+        outcomes: defaultdict[int, Counter[Outcome]] = defaultdict(Counter)
+        counts = self._db.execute(
+            "SELECT run_id, item_kind, outcome, COUNT(*) FROM decisions"
+            " GROUP BY run_id, item_kind, outcome"
+        )
+        for run_id, item_kind, outcome, count in counts:
+            read[run_id][ItemKind(item_kind)] += count
+            outcomes[run_id][Outcome(outcome)] += count
+        usage: defaultdict[int, list[RoleUsage]] = defaultdict(list)
+        usage_rows = self._db.execute(
+            "SELECT run_id, role, model, calls, input_tokens, output_tokens, cost_usd"
+            " FROM run_usage ORDER BY rowid"
+        )
+        for run_id, role, model, calls, input_tokens, output_tokens, cost_usd in usage_rows:
+            usage[run_id].append(
+                RoleUsage(Role(role), model, calls, input_tokens, output_tokens, cost_usd)
+            )
         rows = self._db.execute(
             "SELECT runs.id, runs.run_date, runs.status, alerts.path, alerts.cause, alerts.file"
             " FROM runs LEFT JOIN alerts ON alerts.run_id = runs.id ORDER BY runs.id"
@@ -224,6 +306,10 @@ class Memory:
                 run_date=date.fromisoformat(run_date),
                 status=RunStatus(status),
                 alert=None if path is None else Alert(Path(path), cause, Path(file)),
+                prospects_read=read[run_id][ItemKind.PROSPECT],
+                replies_read=read[run_id][ItemKind.REPLY],
+                outcomes={o: outcomes[run_id][o] for o in Outcome if outcomes[run_id][o]},
+                usage=tuple(usage[run_id]),
             )
             for run_id, run_date, status, path, cause, file in rows
         ]
