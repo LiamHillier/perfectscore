@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from outreach.cli import main
+from outreach.cli import ExitCode, main
 
 
 def run(clients_dir: Path, *args: str) -> int:
@@ -51,3 +51,19 @@ def test_run_names_a_client_that_has_no_folder(
 
     assert status != 0
     assert "nobody" in capsys.readouterr().err
+
+
+def test_a_stopped_run_exits_with_the_error_code_and_says_why(
+    clients_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fact_sheet = clients_dir / "perfect-score" / "fact-sheet.csv"
+    fact_sheet.unlink()
+
+    status = run(clients_dir, "perfect-score", "2026-12-22")
+
+    err = capsys.readouterr().err
+    assert status == ExitCode.ERROR
+    assert status not in (ExitCode.COMPLETED, ExitCode.WARNING)
+    assert f"{fact_sheet}: file is missing" in err
+    [alert] = (clients_dir / "perfect-score" / "alerts").iterdir()
+    assert str(alert) in err
