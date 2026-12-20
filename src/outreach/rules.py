@@ -1,0 +1,192 @@
+"""Rules: Field rules decided exactly in code, and the Guarantees (see ADR 0001)."""
+
+from collections.abc import Sequence, Set
+from dataclasses import dataclass
+from enum import StrEnum
+
+from outreach.domain import Decision, ItemKind, Outcome, Prospect, RuleFailure
+
+# --- Field rule operators -----------------------------------------------------------------
+
+#: A Field rule's value as a rules file gives it.
+type RuleValue = str | list[str] | None
+
+
+@dataclass(frozen=True)
+class IsOneOf:
+    """Passes a value in the list. Case and surrounding space are ignored."""
+
+    values: frozenset[str]
+
+    def passes(self, actual: str) -> bool:
+        return _normal(actual) in self.values
+
+
+@dataclass(frozen=True)
+class IsNotOneOf:
+    """Passes a value not in the list. Case and surrounding space are ignored."""
+
+    values: frozenset[str]
+
+    def passes(self, actual: str) -> bool:
+        return _normal(actual) not in self.values
+
+
+@dataclass(frozen=True)
+class InRanges:
+    """Passes a whole number inside any of the ranges, both ends included."""
+
+    ranges: tuple[tuple[int, int], ...]
+
+    def passes(self, actual: str) -> bool:
+        try:
+            number = int(actual.strip())
+        except ValueError:
+            return False
+        return any(low <= number <= high for low, high in self.ranges)
+
+
+@dataclass(frozen=True)
+class Equals:
+    """Passes the one value. Case and surrounding space are ignored."""
+
+    value: str
+
+    def passes(self, actual: str) -> bool:
+        return _normal(actual) == self.value
+
+
+@dataclass(frozen=True)
+class IsNotEmpty:
+    """Passes any value that is not blank."""
+
+    def passes(self, actual: str) -> bool:
+        return actual.strip() != ""
+
+
+type Check = IsOneOf | IsNotOneOf | InRanges | Equals | IsNotEmpty
+
+#: The operators a Field rule can use, spelt as a rules file writes them.
+OPERATORS = ("is one of", "is not one of", "in ranges", "equals", "is not empty")
+
+
+def build_check(operator: str, value: RuleValue) -> Check:
+    """The check a rules file entry describes. Raises ValueError naming what is wrong."""
+    match operator:
+        case "is one of":
+            return IsOneOf(frozenset(_normal(text) for text in _as_list(operator, value)))
+        case "is not one of":
+            return IsNotOneOf(frozenset(_normal(text) for text in _as_list(operator, value)))
+        case "in ranges":
+            return InRanges(tuple(_parse_range(text) for text in _as_list(operator, value)))
+        case "equals":
+            if not isinstance(value, str):
+                raise ValueError(f"{operator!r} needs a single value")
+            return Equals(_normal(value))
+        case "is not empty":
+            if value is not None:
+                raise ValueError(f"{operator!r} takes no value")
+            return IsNotEmpty()
+    raise ValueError(f"unknown operator {operator!r}; the operators are: {', '.join(OPERATORS)}")
+
+
+def _normal(text: str) -> str:
+    return text.strip().casefold()
+
+
+def _as_list(operator: str, value: RuleValue) -> list[str]:
+    if not isinstance(value, list) or not value:
+        raise ValueError(f"{operator!r} needs a list of values")
+    return value
+
+
+def _parse_range(text: str) -> tuple[int, int]:
+    low, _, high = text.partition("-")
+    try:
+        bounds = (int(low), int(high or low))
+    except ValueError:
+        raise ValueError(f"{text!r} is not a range like '4000-4299'") from None
+    if bounds[0] > bounds[1]:
+        raise ValueError(f"{text!r} runs backwards")
+    return bounds
+
+
+# --- Field rules and Guarantees -----------------------------------------------------------
+
+
+class SystemRule(StrEnum):
+    """The names decisions carry when no Field rule decided them. The same for every Client."""
+
+    NO_EMAIL = "No email address"
+    DO_NOT_CONTACT = "Do-not-contact list"
+    ONE_CONTACT_PER_BUSINESS = "One contact per Business"
+    ALL_PASSED = "Passed all rules"
+
+
+@dataclass(frozen=True)
+class FieldRule:
+    """One Field rule from a rules file."""
+
+    name: str
+    field: str
+    check: Check
+    #: The one-line reason for a skip; ``{value}`` becomes the Prospect's value for the field.
+    reason: str
+
+    def failure(self, prospect: Prospect) -> RuleFailure | None:
+        value = prospect.fields[self.field]
+        if self.check.passes(value):
+            return None
+        return RuleFailure(rule=self.name, reason=self.reason.replace("{value}", value))
+
+
+def check_prospects(
+    prospects: Sequence[Prospect],
+    field_rules: Sequence[FieldRule],
+    do_not_contact: Set[str],
+) -> list[Decision]:
+    """Decide each Prospect, in list order.
+
+    The Client's Field rules run first, in file order, then the Guarantees, which hold for
+    every Client whatever its rules file says. The first failure decides the skip; all are
+    kept. ``do_not_contact`` holds lower-cased email domains.
+    """
+    first_of_business: dict[str, Prospect] = {}
+    decisions = []
+    for prospect in prospects:
+        failures = [
+            failure for rule in field_rules if (failure := rule.failure(prospect)) is not None
+        ]
+        domain = prospect.domain
+        if domain is None:
+            failures.append(
+                RuleFailure(SystemRule.NO_EMAIL, "No email address to identify the Business by")
+            )
+        else:
+            if domain in do_not_contact:
+                failures.append(
+                    RuleFailure(SystemRule.DO_NOT_CONTACT, "On the do-not-contact list")
+                )
+            first = first_of_business.setdefault(domain, prospect)
+            if first is not prospect:
+                failures.append(
+                    RuleFailure(SystemRule.ONE_CONTACT_PER_BUSINESS, f"Same Business as {first.id}")
+                )
+        decisions.append(_decision(prospect, tuple(failures)))
+    return decisions
+
+
+def _decision(prospect: Prospect, failures: tuple[RuleFailure, ...]) -> Decision:
+    if failures:
+        outcome, rule, reason = Outcome.SKIP, failures[0].rule, failures[0].reason
+    else:
+        outcome, rule, reason = Outcome.ELIGIBLE, SystemRule.ALL_PASSED, "Eligible"
+    return Decision(
+        item_kind=ItemKind.PROSPECT,
+        item_id=prospect.id,
+        subject=prospect.business_name,
+        outcome=outcome,
+        rule=rule,
+        reason=reason,
+        failures=failures,
+    )

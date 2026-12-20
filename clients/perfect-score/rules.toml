@@ -1,0 +1,75 @@
+# Perfect Score's rules.
+
+# Which column of the Prospect list holds each field. The left side is the field name
+# the rules below use; the right side is the column heading in prospects.csv.
+# id, business and email are required. notes is optional and is never shown to the Writer.
+[columns]
+id = "biz_id"
+business = "business"
+type = "type"
+suburb = "suburb"
+postcode = "postcode"
+contact_role = "contact_role"
+email = "email"
+email_source = "email_source"
+status = "status"
+notes = "notes"
+
+# Field rules. Each is checked against every new Prospect, in the order written here.
+# The first one a Prospect fails decides its skip; every one it fails is recorded.
+#
+#   name      what the rule is called in decisions and reports
+#   field     a field named in [columns] above
+#   operator  one of: "is one of", "is not one of", "in ranges", "equals", "is not empty"
+#   value     a list for "is one of", "is not one of" and "in ranges" (ranges like "4000-4299",
+#             both ends included); one value for "equals"; none for "is not empty".
+#             Text is compared ignoring case and surrounding space.
+#   reason    the one-line reason for a skip; {value} becomes the Prospect's value for the field
+
+[[field_rules]]
+name = "Not a competitor"
+field = "type"
+operator = "is not one of"
+value = ["credit repair"]
+reason = "Type is {value}, a competitor"
+
+[[field_rules]]
+name = "Not a debt collector"
+field = "type"
+operator = "is not one of"
+value = ["debt collector"]
+reason = "Type is {value}"
+
+[[field_rules]]
+name = "Target business type"
+field = "type"
+operator = "is one of"
+value = ["car dealer", "finance broker", "mortgage broker", "property manager", "accountant"]
+reason = "Type is {value}, not a target business type"
+
+[[field_rules]]
+name = "Service area"
+field = "postcode"
+operator = "in ranges"
+value = ["4000-4299", "2485-2486"]
+reason = "Postcode {value} is outside the area"
+
+[[field_rules]]
+name = "Published email"
+field = "email"
+operator = "is not empty"
+reason = "No published email address"
+
+[[field_rules]]
+name = "Email from own website"
+field = "email_source"
+operator = "equals"
+value = "website"
+reason = "Email source is a {value}, not the website"
+
+[[field_rules]]
+name = "Still trading"
+field = "status"
+operator = "equals"
+value = "active"
+reason = "Status is {value}, not active"

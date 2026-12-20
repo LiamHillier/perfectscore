@@ -1,0 +1,17 @@
+# How Perfect Score appears. Code uses each line exactly as written here.
+
+# The Client's name as it must appear in every email.
+name = "Perfect Score"
+
+# Who the email is from, and how it is signed. The brief names no person.
+sender_name = "Perfect Score"
+sign_off = "The Perfect Score team"
+
+# Added by code to the end of every Draft, word for word.
+unsubscribe_line = 'If you would rather not hear from us, reply "remove me" and we will not contact you again.'
+
+# The subject of every first email. Replies use "Re: " and the Thread's subject.
+first_email_subject = "Introducing Perfect Score"
+
+# A short line shown under the Client's name on the dashboard.
+tagline = "Australian Credit Licence 562270"
