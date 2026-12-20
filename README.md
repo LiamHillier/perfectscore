@@ -1,6 +1,6 @@
 # Partner outreach: Perfect Score
 
-A daily pipeline that introduces Perfect Score, a licensed credit repair business, by email to local businesses that meet people with credit problems (car dealers, finance and mortgage brokers, property managers, accountants), and carries on each conversation from the Fact sheet. A person approves every email. Nothing is ever sent: approved emails are written to an Outbox file.
+A daily pipeline that introduces Perfect Score, a licensed credit repair business, by email to local businesses that meet people with credit problems (car dealers, finance and mortgage brokers, property managers, accountants), and keeps each Thread going from the Fact sheet. A person approves every email. Nothing is ever sent: approved emails are written to an Outbox file.
 
 It runs from the command line for one Client and one run date. Each run checks the day's new Prospects against the Client's rules, reads the replies against their Threads, applies overnight changes, drafts what it can, has every Draft checked in code and by a Reviewer, and puts the ones that pass in the Approval queue. Anything it can't answer from the Fact sheet goes to a person as a Hand-off with a one-line summary. A small dashboard shows the same thing in a browser.
 
