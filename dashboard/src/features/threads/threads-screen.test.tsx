@@ -172,6 +172,44 @@ test('Edit opens the body in a text box, shows a refused edit, and saves one tha
   expect(body).toEqual({ body: ownWords })
 })
 
+test('Picking another Thread shows it from its top and leaves the list where it was', async () => {
+  stubApi({
+    'GET /api/served-client': json(200, { client: 'perfect-score' }),
+    [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
+    [`GET ${CLIENT}/threads`]: json(200, threads),
+    [`GET ${CLIENT}/outbox`]: json(200, [b04Email]),
+    [`GET ${CLIENT}/threads/B-01`]: json(200, b01),
+    [`GET ${CLIENT}/threads/B-04`]: json(200, {
+      business: threads[1]!.business,
+      messages: [{ kind: 'email', at: b04Email.approved_at, subject: b04Email.subject, text: b04Email.text, draft_id: 4 }],
+      drafts: [],
+      prospects: [],
+    } satisfies Schemas['Thread']),
+  })
+
+  renderApp('/threads?filter=all')
+
+  const list = await screen.findByRole('list', { name: 'Threads' })
+  const listArea = scrollAreaOf(list)
+  listArea.scrollTop = 120
+  const first = await screen.findByRole('heading', { level: 2, name: 'Gold Coast Prestige Cars' })
+  scrollAreaOf(first).scrollTop = 300
+
+  await userEvent.click(within(list).getByRole('button', { name: /Surf City Property Management/ }))
+
+  const second = await screen.findByRole('heading', { level: 2, name: 'Surf City Property Management' })
+  expect(scrollAreaOf(second).scrollTop).toBe(0)
+  expect(scrollAreaOf(screen.getByRole('list', { name: 'Threads' }))).toBe(listArea)
+  expect(listArea.scrollTop).toBe(120)
+})
+
+/** The part of the screen that scrolls on its own and holds `element`. */
+function scrollAreaOf(element: HTMLElement): HTMLElement {
+  const area = element.closest<HTMLElement>('[data-slot="scroll"]')
+  if (area === null) throw new Error('Not inside a part that scrolls on its own')
+  return area
+}
+
 test('A reply the Business sent shows when it was received, not as an approved email', async () => {
   const b04Reply: Schemas['Message'] = {
     kind: 'reply',
