@@ -1,0 +1,8 @@
+# How Tidewater Home Loans appears. A made-up second Client for tests: nothing in this
+# folder is Perfect Score's.
+
+name = "Tidewater Home Loans"
+sender_name = "Tidewater Home Loans"
+sign_off = "Tidewater lending desk"
+unsubscribe_line = "Reply no thanks and we will not write again."
+first_email_subject = "A note from Tidewater Home Loans"
