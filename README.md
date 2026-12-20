@@ -295,6 +295,8 @@ uv run pytest -m live_model       # the live-model checks: Day 1 and Day 2 on th
 
 The tests drive the core's public interface (the same functions the command line calls) against a temporary copy of a Client folder, with a fake model, and assert on what a person could see: decisions and reasons, the queue, Hand-offs, the Outbox file, alerts and exit codes. The main test runs the brief's three runs and checks the answer key row by row. The live-model checks assert outcomes and rules only, never wording, and are skipped by default. `check.py` needs Node and npm for the dashboard's part.
 
+Four things are faked or passed in, and nothing else: the model, the run date, the time of a person's action, and the Client folder. Two accepted exceptions sit at the edges of the model and Hand-off seams: the real model's own tests replace the network under the Anthropic SDK (`AnthropicModel(..., transport=...)`), so they exercise the real implementation without a call; and the simulation API's tests choose how a run opens its Hand-offs (overriding `get_handoff_opener`), the MCP side of the same seam, so they never start the MCP server.
+
 ## What is unfinished
 
 - **The real Drafts need a person's reading.** Every Draft in the committed outputs passed the code checks and the Reviewer and was read by the builder against the brief's business rules, but the criterion that a person reads every real Draft before the outputs are committed is Liam's to meet. Things to look at: the three reply Drafts are each longer than the one-line message they answer; B-09's reply says "there is no form to fill in", which the Fact sheet implies but doesn't say; B-01's first email and reply sign off "Regards, The Perfect Score team".
