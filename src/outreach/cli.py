@@ -9,12 +9,27 @@ import argparse
 import sys
 from collections.abc import Sequence
 from datetime import date
+from enum import IntEnum
 from pathlib import Path
+from typing import assert_never
 
-from outreach import ClientFolderError, render_run_report, run_day
+from outreach import ClientFolderError, RunStatus, render_run_report, run_day
 
 #: The project's clients folder, wherever the command is run from.
 DEFAULT_CLIENTS_DIR = Path(__file__).resolve().parents[2] / "clients"
+
+
+class ExitCode(IntEnum):
+    """How the command ends, so a schedule can tell the three kinds of run apart.
+
+    2 is left to argparse, which exits with it for a command line it cannot read.
+    """
+
+    COMPLETED = 0
+    #: The run stopped, or could not start. Nothing was drafted; an alert says why.
+    ERROR = 1
+    #: The run completed with deferred items.
+    WARNING = 3
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -24,9 +39,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         result = run_day(folder, args.run_date)
     except ClientFolderError as error:
         sys.stderr.write(f"error: {error}\n")
-        return 1
-    sys.stdout.write(render_run_report(result))
-    return 0
+        return ExitCode.ERROR
+    if result.alert is not None:
+        sys.stderr.write(
+            f"error: run of {result.run_date.isoformat()} stopped: "
+            f"{result.alert.path}: {result.alert.cause}\n"
+            f"alert written to {result.alert.file}\n"
+        )
+    else:
+        sys.stdout.write(render_run_report(result))
+    return _exit_code(result.status)
+
+
+def _exit_code(status: RunStatus) -> ExitCode:
+    match status:
+        case RunStatus.COMPLETED:
+            return ExitCode.COMPLETED
+        case RunStatus.STOPPED:
+            return ExitCode.ERROR
+    assert_never(status)
 
 
 def _parser() -> argparse.ArgumentParser:

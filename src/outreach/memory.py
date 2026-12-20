@@ -11,7 +11,16 @@ from contextlib import closing, contextmanager
 from datetime import date
 from pathlib import Path
 
-from outreach.domain import Decision, ItemKind, Outcome, Prospect, RuleFailure, RunStatus
+from outreach.domain import (
+    Alert,
+    Decision,
+    ItemKind,
+    Outcome,
+    Prospect,
+    RuleFailure,
+    Run,
+    RunStatus,
+)
 
 DATABASE_FILE = "memory.sqlite3"
 
@@ -43,6 +52,14 @@ CREATE TABLE IF NOT EXISTS decisions (
     reason TEXT NOT NULL,
     failures TEXT NOT NULL,     -- JSON list of {"rule", "reason"}, in the order checked
     UNIQUE (run_id, item_kind, item_id)
+);
+
+-- Why a stopped run stopped: the Client file at fault, the cause, and the alert file written.
+CREATE TABLE IF NOT EXISTS alerts (
+    run_id INTEGER PRIMARY KEY REFERENCES runs (id),
+    path TEXT NOT NULL,
+    cause TEXT NOT NULL,
+    file TEXT NOT NULL
 );
 """
 
@@ -79,6 +96,12 @@ class Memory:
         assert cursor.lastrowid is not None
         return cursor.lastrowid
 
+    def add_alert(self, run_id: int, alert: Alert) -> None:
+        self._db.execute(
+            "INSERT INTO alerts (run_id, path, cause, file) VALUES (?, ?, ?, ?)",
+            (run_id, str(alert.path), alert.cause, str(alert.file)),
+        )
+
     def add_prospects(self, run_date: date, prospects: Sequence[Prospect]) -> None:
         self._db.executemany(
             "INSERT INTO prospects (run_date, prospect_id, domain, fields) VALUES (?, ?, ?, ?)",
@@ -106,6 +129,21 @@ class Memory:
                 for decision in decisions
             ],
         )
+
+    def runs(self) -> list[Run]:
+        rows = self._db.execute(
+            "SELECT runs.id, runs.run_date, runs.status, alerts.path, alerts.cause, alerts.file"
+            " FROM runs LEFT JOIN alerts ON alerts.run_id = runs.id ORDER BY runs.id"
+        )
+        return [
+            Run(
+                run_id=run_id,
+                run_date=date.fromisoformat(run_date),
+                status=RunStatus(status),
+                alert=None if path is None else Alert(Path(path), cause, Path(file)),
+            )
+            for run_id, run_date, status, path, cause, file in rows
+        ]
 
     def prospects(self, run_date: date) -> list[Prospect]:
         rows = self._db.execute(
