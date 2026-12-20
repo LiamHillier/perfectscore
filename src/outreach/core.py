@@ -14,7 +14,6 @@ from typing import Protocol
 
 from pydantic import BaseModel
 
-from outreach.checks import check_draft
 from outreach.client import (
     Client,
     ClientFolderError,
@@ -1136,13 +1135,7 @@ def _checked(
     every check's result: the code checks, which Guidance cannot switch off, then the
     Reviewer's verdict against the Facts and any Guidance it was written from. The Reviewer is
     not asked about a Draft a code check failed."""
-    text = f"{body.rstrip()}\n\n{client.identity.unsubscribe_line}"
-    checks = check_draft(
-        text,
-        client_name=client.identity.name,
-        unsubscribe_line=client.identity.unsubscribe_line,
-        promise_wording=client.rules.promise_wording,
-    )
+    text, checks = client.draft_standard.finish(body)
     if all(check.passed for check in checks):
         checks = (*checks, review_draft(model, client.identity, facts, text, guidance))
     return text, checks
@@ -1622,16 +1615,8 @@ def edit_draft(client_folder: Path, draft_id: int, body: str, edited_at: datetim
         business = _require_queued(memory, draft_id, "edited")
         if (refusal := contact_refusal(business, client.do_not_contact)) is not None:
             raise RefusedError(refusal)
-        unsubscribe_line = client.identity.unsubscribe_line
         # A body pasted whole from the Draft ends with the line code appends: it is kept once.
-        body = body.rstrip().removesuffix(unsubscribe_line).rstrip()
-        text = f"{body}\n\n{unsubscribe_line}"
-        checks = check_draft(
-            text,
-            client_name=client.identity.name,
-            unsubscribe_line=unsubscribe_line,
-            promise_wording=client.rules.promise_wording,
-        )
+        text, checks = client.draft_standard.finish(body)
         if failed := [check for check in checks if not check.passed]:
             raise RefusedError(
                 "; ".join(f"Failed the {check.name} check: {check.reason}" for check in failed)

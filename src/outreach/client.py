@@ -20,6 +20,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
 
+from outreach.checks import DraftStandard
 from outreach.domain import (
     Alert,
     Fact,
@@ -121,6 +122,15 @@ class Client:
     skill: Skill
     #: Lower-cased email domains of the Businesses never to contact.
     do_not_contact: frozenset[str]
+
+    @property
+    def draft_standard(self) -> DraftStandard:
+        """What code holds every Draft of the Client to."""
+        return DraftStandard(
+            client_name=self.identity.name,
+            unsubscribe_line=self.identity.unsubscribe_line,
+            promise_wording=self.rules.promise_wording,
+        )
 
 
 @dataclass(frozen=True)

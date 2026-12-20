@@ -6,6 +6,7 @@ Client's rules file.
 
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 from enum import StrEnum
 
 from outreach.domain import CheckResult
@@ -20,20 +21,28 @@ class DraftCheck(StrEnum):
     CUSTOMER_DETAILS = "Customer details"
 
 
-def check_draft(
-    text: str, *, client_name: str, unsubscribe_line: str, promise_wording: Sequence[str]
-) -> tuple[CheckResult, ...]:
-    """Every code check's result on a Draft's full text, passes included, in a fixed order.
+@dataclass(frozen=True)
+class DraftStandard:
+    """What code holds every Draft of a Client to: its name and its unsubscribe line, as the
+    identity file says they must appear, and the promise wording its rules file forbids."""
 
-    ``client_name`` and ``unsubscribe_line`` are as the identity file says they must appear.
-    """
-    plain = _plain(text)
-    return (
-        _client_name(text, client_name),
-        _unsubscribe_line(text, unsubscribe_line),
-        _promise_wording(plain, promise_wording),
-        _customer_details(plain),
-    )
+    client_name: str
+    unsubscribe_line: str
+    promise_wording: tuple[str, ...]
+
+    def finish(self, body: str) -> tuple[str, tuple[CheckResult, ...]]:
+        """A Draft's full text, ``body`` with the unsubscribe line appended by code (once: a
+        body that already ends with it keeps it once), and every code check's result on it,
+        passes included, in a fixed order."""
+        body = body.rstrip().removesuffix(self.unsubscribe_line).rstrip()
+        text = f"{body}\n\n{self.unsubscribe_line}"
+        plain = _plain(text)
+        return text, (
+            _client_name(text, self.client_name),
+            _unsubscribe_line(text, self.unsubscribe_line),
+            _promise_wording(plain, self.promise_wording),
+            _customer_details(plain),
+        )
 
 
 def _client_name(text: str, name: str) -> CheckResult:
