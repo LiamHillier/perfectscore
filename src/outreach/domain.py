@@ -294,16 +294,23 @@ class Draft:
     recipient: str
     #: Set by code, never by the Writer.
     subject: str
-    #: The Writer's email with the Client's unsubscribe line appended by code.
+    #: The Writer's email, or a person's edit of it, with the Client's unsubscribe line appended
+    #: by code: what approving it writes to the Outbox.
     text: str
-    #: The names of the Facts the Writer used.
+    #: The names of the Facts the Writer used. An edit by a person leaves them as they were.
     facts_used: tuple[str, ...]
     status: DraftStatus
     #: Every check the Draft was put through, passes included: the code checks in order, then
-    #: the Reviewer's verdict. The Reviewer is not asked about a Draft a code check failed.
+    #: the Reviewer's verdict. The Reviewer is not asked about a Draft a code check failed. For a
+    #: Draft a person edited, the code checks are those run on the edit, and the Reviewer's
+    #: verdict is still the one on the Writer's text: the Reviewer is not asked again.
     checks: tuple[CheckResult, ...]
     #: Why it was withdrawn. Only a withdrawn Draft has one.
     withdrawn_reason: str | None = None
+    #: The Writer's own text, kept when a person edited it. None for a Draft not edited.
+    writer_text: str | None = None
+    #: When a person last edited its text. None for a Draft not edited.
+    edited_at: datetime | None = None
 
 
 class MessageKind(StrEnum):

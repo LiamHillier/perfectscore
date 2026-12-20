@@ -181,6 +181,15 @@ CREATE TABLE IF NOT EXISTS facts_in_force (
     PRIMARY KEY (run_id, position)
 );
 
+-- A person's edit of a queued Draft's text: the latest one. The Writer's text stays in drafts.
+CREATE TABLE IF NOT EXISTS draft_edits (
+    draft_id INTEGER PRIMARY KEY REFERENCES drafts (id),
+    text TEXT NOT NULL,         -- the edited body with the unsubscribe line appended by code
+    checks TEXT NOT NULL,       -- JSON list as drafts.checks: the code checks run on the edit,
+                                -- then the Reviewer's verdict on the Writer's text
+    edited_at TEXT NOT NULL     -- ISO 8601, with the offset it was given
+);
+
 -- Every approved Draft, in the order approved (id). Only approval writes here.
 CREATE TABLE IF NOT EXISTS outbox (
     id INTEGER PRIMARY KEY,
@@ -195,7 +204,9 @@ CREATE TABLE IF NOT EXISTS outbox (
 
 _SELECT_DRAFTS = (
     "SELECT d.id, b.thread, b.name, d.recipient, d.subject, d.text, d.facts_used, d.status,"
-    " d.checks, d.withdrawn_reason FROM drafts d JOIN businesses b USING (domain)"
+    " d.checks, d.withdrawn_reason, e.text, e.checks, e.edited_at"
+    " FROM drafts d JOIN businesses b USING (domain)"
+    " LEFT JOIN draft_edits e ON e.draft_id = d.id"
 )
 
 _SELECT_HANDOFFS = (
@@ -491,8 +502,9 @@ class Memory:
         """Mark a Draft approved, append it to its Thread, mark its Business Contacted and
         record its Outbox entry. The caller checks that it may be, inside a transaction."""
         domain, thread, business, recipient, subject, text = self._db.execute(
-            "SELECT b.domain, b.thread, b.name, d.recipient, d.subject, d.text"
-            " FROM drafts d JOIN businesses b USING (domain) WHERE d.id = ?",
+            "SELECT b.domain, b.thread, b.name, d.recipient, d.subject, COALESCE(e.text, d.text)"
+            " FROM drafts d JOIN businesses b USING (domain)"
+            " LEFT JOIN draft_edits e ON e.draft_id = d.id WHERE d.id = ?",
             (draft_id,),
         ).fetchone()
         at = approved_at.isoformat()
@@ -521,6 +533,23 @@ class Memory:
             subject=subject,
             text=text,
             approved_at=approved_at,
+        )
+
+    def edit_draft(
+        self, draft_id: int, text: str, checks: Sequence[CheckResult], edited_at: datetime
+    ) -> None:
+        """Keep a person's edit of a Draft's text, replacing any earlier edit. The Writer's text
+        is kept as it was. The caller checks that it may be, inside a transaction."""
+        self._db.execute(
+            "INSERT INTO draft_edits (draft_id, text, checks, edited_at) VALUES (?, ?, ?, ?)"
+            " ON CONFLICT (draft_id) DO UPDATE"
+            " SET text = excluded.text, checks = excluded.checks, edited_at = excluded.edited_at",
+            (
+                draft_id,
+                text,
+                json.dumps([asdict(check) for check in checks]),
+                edited_at.isoformat(),
+            ),
         )
 
     def reject(self, draft_id: int) -> None:
@@ -697,11 +726,16 @@ class Memory:
                 business=name,
                 recipient=recipient,
                 subject=subject,
-                text=text,
+                text=text if edited_text is None else edited_text,
                 facts_used=tuple(json.loads(facts_used)),
                 status=DraftStatus(status),
-                checks=tuple(CheckResult(**check) for check in json.loads(checks)),
+                checks=tuple(
+                    CheckResult(**check)
+                    for check in json.loads(checks if edited_checks is None else edited_checks)
+                ),
                 withdrawn_reason=withdrawn_reason,
+                writer_text=None if edited_text is None else text,
+                edited_at=None if edited_at is None else datetime.fromisoformat(edited_at),
             )
             for (
                 id_,
@@ -714,6 +748,9 @@ class Memory:
                 status,
                 checks,
                 withdrawn_reason,
+                edited_text,
+                edited_checks,
+                edited_at,
             ) in rows
         ]
 

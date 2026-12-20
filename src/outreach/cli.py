@@ -3,6 +3,7 @@
     outreach run <client> <run date> [--clients DIR]
     outreach queue <client> [--clients DIR]
     outreach approve <client> (<draft> | --all) [--clients DIR]
+    outreach edit <client> <draft> [--file FILE] [--clients DIR]
     outreach reject <client> <draft> [--clients DIR]
     outreach outbox <client> [--clients DIR]
     outreach thread <client> <thread> [--clients DIR]
@@ -11,9 +12,9 @@
     outreach runs <client> [--clients DIR]
     outreach serve <client> [--clients DIR] [--host HOST] [--port PORT]
 
-A Client is named by its folder under the clients folder. Approval reads the clock here, or in
-the API `serve` starts, and passes the time to the core; nothing else does. A run asks the real
-model, set up from the project's environment file (.env; see .env.example).
+A Client is named by its folder under the clients folder. Approval and editing read the clock
+here, or in the API `serve` starts, and pass the time to the core; nothing else does. A run asks
+the real model, set up from the project's environment file (.env; see .env.example).
 """
 
 import argparse
@@ -36,6 +37,7 @@ from outreach import (
     RunStatus,
     approve,
     approve_all,
+    edit_draft,
     list_handoffs,
     list_outbox,
     list_queue,
@@ -45,6 +47,7 @@ from outreach import (
     read_thread,
     reject,
     render_approved,
+    render_edited,
     render_handoffs,
     render_outbox,
     render_queue,
@@ -98,6 +101,8 @@ def main(
                 return ExitCode.COMPLETED
             case "approve":
                 return _approve_all(folder) if args.all else _approve(folder, args.draft)
+            case "edit":
+                return _edit(folder, args.draft, args.file)
             case "reject":
                 reject(folder, args.draft)
                 sys.stdout.write(
@@ -162,6 +167,18 @@ def _approve_all(folder: Path) -> ExitCode:
     return ExitCode.ERROR if result.refused else ExitCode.COMPLETED
 
 
+def _edit(folder: Path, draft_id: int, body_file: Path | None) -> ExitCode:
+    """Edit a queued Draft's body, read from a file or else standard input, at the time on the
+    clock now: editing is a person's action."""
+    try:
+        body = sys.stdin.read() if body_file is None else body_file.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        sys.stderr.write(f"error: cannot read the new body: {error}\n")
+        return ExitCode.ERROR
+    sys.stdout.write(render_edited(edit_draft(folder, draft_id, body, _now())))
+    return ExitCode.COMPLETED
+
+
 def _serve(folder: Path, host: str, port: int) -> ExitCode:
     """Serve the API and the built dashboard for one Client until stopped. No Node is needed."""
     identity = read_identity(folder)
@@ -215,6 +232,17 @@ def _parser() -> argparse.ArgumentParser:
     which = approve_.add_mutually_exclusive_group(required=True)
     which.add_argument("draft", nargs="?", type=int, help="the Draft's number, as `queue` shows it")
     which.add_argument("--all", action="store_true", help="approve every queued Draft")
+    edit = commands.add_parser(
+        "edit",
+        parents=[client],
+        help="replace a queued Draft's body; code keeps the subject and unsubscribe line",
+    )
+    edit.add_argument("draft", type=int, help="the Draft's number, as `queue` shows it")
+    edit.add_argument(
+        "--file",
+        type=Path,
+        help="a UTF-8 text file holding the new body (default: read it from standard input)",
+    )
     reject_ = commands.add_parser(
         "reject", parents=[client], help="reject a queued Draft; its Business is not redrafted"
     )

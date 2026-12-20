@@ -304,6 +304,67 @@ def test_approving_a_draft_that_does_not_exist_is_not_found(
     assert response.json() == {"detail": "there is no Draft 999"}
 
 
+# --- Editing ---------------------------------------------------------------------------------
+
+UNSUBSCRIBE_LINE = (
+    'If you would rather not hear from us, reply "remove me" and we will not contact you again.'
+)
+EDITED_BODY = (
+    "Hi there,\n\nI'm writing from Perfect Score. If a customer of yours has been declined, "
+    "they can book a free credit file review.\n\nThe Perfect Score team"
+)
+
+
+def test_edit_saves_the_new_body_at_the_time_on_the_clock_and_approving_writes_it(
+    api: TestClient, day_1: list[Draft], perfect_score: Path
+) -> None:
+    b01 = draft_for(day_1, "B-01")
+
+    response = api.post(f"{CLIENT}/drafts/{b01.id}/edit", json={"body": EDITED_BODY})
+
+    assert response.status_code == 200
+    edited = response.json()
+    assert edited["text"] == f"{EDITED_BODY}\n\n{UNSUBSCRIBE_LINE}"
+    assert edited["writer_text"] == b01.text
+    assert edited["edited_at"] == "2026-12-21T16:30:00+10:00"
+    assert edited["subject"] == "Introducing Perfect Score"
+    [written] = api.get(f"{CLIENT}/threads/B-01").json()["drafts"]
+    assert written["draft"] == edited
+    api.post(f"{CLIENT}/drafts/{b01.id}/approve")
+    [entry] = outbox_file(perfect_score)
+    assert entry["text"] == f"{EDITED_BODY}\n\n{UNSUBSCRIBE_LINE}"
+
+
+def test_an_edit_that_fails_a_code_check_is_refused_with_its_reason_and_changes_nothing(
+    api: TestClient, day_1: list[Draft]
+) -> None:
+    b01 = draft_for(day_1, "B-01")
+    promising = EDITED_BODY.replace("they can book", "we guarantee they can book")
+
+    response = api.post(f"{CLIENT}/drafts/{b01.id}/edit", json={"body": promising})
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": 'Failed the Promise wording check: Uses promise wording: "we guarantee"'
+    }
+    [written] = api.get(f"{CLIENT}/threads/B-01").json()["drafts"]
+    assert (written["draft"]["text"], written["draft"]["edited_at"]) == (b01.text, None)
+
+
+def test_editing_a_draft_that_is_no_longer_waiting_is_refused(
+    api: TestClient, day_1: list[Draft], perfect_score: Path
+) -> None:
+    b02 = draft_for(day_1, "B-02")
+    reject(perfect_score, b02.id)
+
+    response = api.post(f"{CLIENT}/drafts/{b02.id}/edit", json={"body": EDITED_BODY})
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": f"Draft {b02.id} is rejected; only a queued Draft can be edited"
+    }
+
+
 def test_the_dashboards_types_come_from_the_current_openapi_document() -> None:
     committed = OPENAPI_FILE.read_text(encoding="utf-8").replace("\r\n", "\n")
 
@@ -320,5 +381,6 @@ def test_there_is_no_endpoint_that_starts_a_run(api: TestClient) -> None:
     assert writes == [
         "/api/clients/{client}/drafts/approve-all",
         "/api/clients/{client}/drafts/{draft_id}/approve",
+        "/api/clients/{client}/drafts/{draft_id}/edit",
         "/api/clients/{client}/drafts/{draft_id}/reject",
     ]
