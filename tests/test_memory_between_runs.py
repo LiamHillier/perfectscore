@@ -7,6 +7,7 @@ from pathlib import Path
 from outreach import (
     Decision,
     ItemKind,
+    MessageKind,
     Outcome,
     approve_all,
     list_outbox,
@@ -109,5 +110,9 @@ def test_a_rejected_draft_is_not_redrafted_on_a_later_run(
     assert (b16.outcome, b16.reason) == (Outcome.SKIP, "Same Business as B-01, already Claimed")
     assert [draft.thread for draft in list_queue(perfect_score)] == ["B-15"]
     assert "B-01" not in [entry.thread for entry in list_outbox(perfect_score)]
-    assert read_thread(perfect_score, "B-01").messages == ()
+    assert [
+        message
+        for message in read_thread(perfect_score, "B-01").messages
+        if message.kind is MessageKind.EMAIL
+    ] == []
     assert all("gcprestige" not in request.user for request in model.requests)

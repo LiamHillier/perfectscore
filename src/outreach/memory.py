@@ -31,10 +31,12 @@ from outreach.domain import (
     OutboxEntry,
     Outcome,
     Prospect,
+    Reply,
     RoleUsage,
     RuleFailure,
     Run,
     RunStatus,
+    Suppression,
     Thread,
     ThreadDraft,
     ThreadProspect,
@@ -145,11 +147,28 @@ CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY,
     domain TEXT NOT NULL REFERENCES businesses (domain),  -- the Business: its Thread
     kind TEXT NOT NULL,         -- a MessageKind
-    at TEXT NOT NULL,           -- ISO 8601: for an email, the time of approval
-    subject TEXT NOT NULL,
+    at TEXT NOT NULL,           -- ISO 8601: for an email, the time of approval; for a reply,
+                                -- the time received
+    subject TEXT,               -- NULL for a reply: the replies file gives none
     text TEXT NOT NULL,
     draft_id INTEGER REFERENCES drafts (id)  -- the approved Draft an email was
 );
+
+-- Every Business Suppressed by a Stop, in the order Suppressed (rowid). Never deleted.
+CREATE TABLE IF NOT EXISTS suppressions (
+    domain TEXT PRIMARY KEY REFERENCES businesses (domain),
+    suppressed_on TEXT NOT NULL,  -- the run date of the run that read the Stop
+    reply TEXT NOT NULL,          -- the source: the identifier of the reply that asked
+    rule TEXT NOT NULL            -- "Stop keyword" or "Stop (Decider)"
+);
+
+-- A Stop is permanent (a Guarantee): whatever writes here, a Suppressed Business stays so.
+CREATE TRIGGER IF NOT EXISTS a_stop_is_permanent
+BEFORE UPDATE OF state ON businesses
+WHEN OLD.state = 'suppressed' AND NEW.state IS NOT 'suppressed'
+BEGIN
+    SELECT RAISE(ABORT, 'a Suppressed Business stays Suppressed: a Stop is permanent');
+END;
 
 -- The Fact sheet in force at each completed run: every Fact, in Fact sheet order (position).
 CREATE TABLE IF NOT EXISTS facts_in_force (
@@ -187,7 +206,7 @@ _SELECT_HANDOFFS = (
 _SELECT_MESSAGES = "SELECT domain, kind, at, subject, text, draft_id FROM messages"
 
 
-def _message(kind: str, at: str, subject: str, text: str, draft_id: int | None) -> Message:
+def _message(kind: str, at: str, subject: str | None, text: str, draft_id: int | None) -> Message:
     return Message(MessageKind(kind), datetime.fromisoformat(at), subject, text, draft_id)
 
 
@@ -509,6 +528,41 @@ class Memory:
         self._db.execute(
             "UPDATE drafts SET status = ? WHERE id = ?", (DraftStatus.REJECTED, draft_id)
         )
+
+    def add_reply(self, domain: str, reply: Reply) -> None:
+        """Append a reply to its Business's Thread."""
+        self._db.execute(
+            "INSERT INTO messages (domain, kind, at, subject, text) VALUES (?, ?, ?, NULL, ?)",
+            (domain, MessageKind.REPLY, reply.received_at.isoformat(), reply.message),
+        )
+
+    def suppress(self, domain: str, suppressed_on: date, reply: str, rule: str) -> None:
+        """Suppress a Business for good because of a Stop, recording the reply that asked."""
+        self._db.execute(
+            "UPDATE businesses SET state = ? WHERE domain = ?", (BusinessState.SUPPRESSED, domain)
+        )
+        self._db.execute(
+            "INSERT INTO suppressions (domain, suppressed_on, reply, rule) VALUES (?, ?, ?, ?)",
+            (domain, suppressed_on.isoformat(), reply, rule),
+        )
+
+    def suppressions(self) -> list[Suppression]:
+        """Every Suppression, in the order made."""
+        rows = self._db.execute(
+            "SELECT s.domain, b.name, b.thread, s.suppressed_on, s.reply, s.rule"
+            " FROM suppressions s JOIN businesses b USING (domain) ORDER BY s.rowid"
+        )
+        return [
+            Suppression(
+                domain=domain,
+                business=name,
+                thread=thread,
+                suppressed_on=date.fromisoformat(suppressed_on),
+                reply=reply,
+                rule=rule,
+            )
+            for domain, name, thread, suppressed_on, reply, rule in rows
+        ]
 
     def thread(self, thread: str) -> Thread | None:
         """A Thread, by its name, with its messages, Drafts and Prospects, each in order.

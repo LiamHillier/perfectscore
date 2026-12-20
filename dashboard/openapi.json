@@ -483,7 +483,8 @@
         "type": "string",
         "enum": [
           "claimed",
-          "contacted"
+          "contacted",
+          "suppressed"
         ],
         "title": "BusinessState",
         "description": "Where a Business stands. A Business never drafted for is new and has no record."
@@ -700,7 +701,14 @@
             "title": "At"
           },
           "subject": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Subject"
           },
           "text": {
@@ -732,7 +740,8 @@
       "MessageKind": {
         "type": "string",
         "enum": [
-          "email"
+          "email",
+          "reply"
         ],
         "title": "MessageKind",
         "description": "What a message in a Thread is."
@@ -789,6 +798,8 @@
           "draft",
           "skip",
           "hand off",
+          "stop",
+          "not a stop",
           "deferred",
           "fact changed",
           "withdrawn"

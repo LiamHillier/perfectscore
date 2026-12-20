@@ -198,7 +198,7 @@ export interface components {
          * @description Where a Business stands. A Business never drafted for is new and has no record.
          * @enum {string}
          */
-        BusinessState: "claimed" | "contacted";
+        BusinessState: "claimed" | "contacted" | "suppressed";
         /**
          * CheckResult
          * @description One check a Draft was put through: its name, whether it passed, and why in one line.
@@ -299,7 +299,7 @@ export interface components {
              */
             at: string;
             /** Subject */
-            subject: string;
+            subject: string | null;
             /** Text */
             text: string;
             /** Draft Id */
@@ -310,7 +310,7 @@ export interface components {
          * @description What a message in a Thread is.
          * @enum {string}
          */
-        MessageKind: "email";
+        MessageKind: "email" | "reply";
         /**
          * OutboxEntry
          * @description An approved Draft as the Outbox holds it. Nothing is sent from the Outbox.
@@ -339,7 +339,7 @@ export interface components {
          * @description What a run decided for an item.
          * @enum {string}
          */
-        Outcome: "eligible" | "draft" | "skip" | "hand off" | "deferred" | "fact changed" | "withdrawn";
+        Outcome: "eligible" | "draft" | "skip" | "hand off" | "stop" | "not a stop" | "deferred" | "fact changed" | "withdrawn";
         /**
          * Problem
          * @description Why a request was refused or found nothing, in one line.

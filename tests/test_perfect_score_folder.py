@@ -24,6 +24,7 @@ def brief_csv(heading: str) -> str:
         ("Day 1 business list", "inbox/2026-12-21/prospects.csv"),
         ("Fact sheet (the only source of answers)", "fact-sheet.csv"),
         ("Do-not-contact list", "do-not-contact.csv"),
+        ("Day 2 replies", "inbox/2026-12-22/replies.csv"),
     ],
 )
 def test_client_file_is_the_briefs_data_unchanged(heading: str, path: str) -> None:

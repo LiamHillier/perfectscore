@@ -21,8 +21,9 @@ from outreach.domain import (
 
 
 def render_run_report(result: RunResult) -> str:
-    """Every decision of a run, one line each with its outcome, rule and reason, then the
-    run's figures: what it read, its counts by outcome, and what each role cost."""
+    """Every decision of a run, one line each with its outcome, rule and reason (the replies
+    first, as the run reads them first, then the Prospects), then the run's figures: what it
+    read, its counts by outcome, and what each role cost."""
     if result.nothing_new:
         return (
             f"{result.client_name}: run of {result.run_date.isoformat()}: nothing new\n"
@@ -125,18 +126,17 @@ def render_thread(thread: Thread) -> str:
     if not thread.messages:
         lines += ["", "No messages yet: nothing in this Thread has been approved."]
     for message in thread.messages:
-        lines += [
-            "",
-            "-" * 72,
-            f"{message.at.isoformat()}  {_MESSAGE_KINDS[message.kind]}",
-            f"Subject: {message.subject}",
-            "",
-            message.text,
-        ]
+        lines += ["", "-" * 72, f"{message.at.isoformat()}  {_MESSAGE_KINDS[message.kind]}"]
+        if message.subject is not None:
+            lines.append(f"Subject: {message.subject}")
+        lines += ["", message.text]
     return "\n".join(lines) + "\n"
 
 
-_MESSAGE_KINDS = {MessageKind.EMAIL: "Email approved and written to the Outbox"}
+_MESSAGE_KINDS = {
+    MessageKind.EMAIL: "Email approved and written to the Outbox",
+    MessageKind.REPLY: "Reply received",
+}
 
 
 def render_handoffs(handoffs: Sequence[HandOff]) -> str:

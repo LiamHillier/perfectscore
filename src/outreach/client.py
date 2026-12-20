@@ -9,15 +9,16 @@ import io
 import json
 import re
 import tomllib
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
 
-from outreach.domain import Alert, Fact, FactChange, FactSheet, OutboxEntry, Prospect
+from outreach.domain import Alert, Fact, FactChange, FactSheet, OutboxEntry, Prospect, Reply
 from outreach.rules import FieldRule, build_check
 
 # The files of a Client folder.
@@ -28,6 +29,9 @@ FACT_SHEET_FILE = "fact-sheet.csv"
 SKILL_FILE = "SKILL.md"
 INBOX_DIR = "inbox"  # one folder per run date, named YYYY-MM-DD
 PROSPECTS_FILE = "prospects.csv"
+REPLIES_FILE = "replies.csv"
+#: The columns of a replies file. Unlike a Prospect list's, they are the same for every Client.
+REPLY_COLUMNS = ("thread", "received_at", "message")
 FACT_CHANGES_FILE = "fact-changes.csv"  # in an inbox folder: Facts changed from that date on
 ALERTS_DIR = "alerts"  # written by a stopped run, one file each
 OUTBOX_FILE = "outbox.jsonl"  # appended to by approval, and by nothing else
@@ -77,6 +81,8 @@ class Rules:
     first_email_leaves_out: frozenset[str]
     #: Phrases no Draft may use, because they promise what the Client cannot.
     promise_wording: tuple[str, ...]
+    #: Words and phrases that make a reply a Stop, caught in code before any model is asked.
+    stop_keywords: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -104,6 +110,7 @@ class Inbox:
     """What arrived for one run date."""
 
     prospects: tuple[Prospect, ...]
+    replies: tuple[Reply, ...] = ()
 
 
 def require_client_folder(folder: Path) -> Path:
@@ -277,9 +284,15 @@ def append_to_outbox_file(folder: Path, entry: OutboxEntry) -> None:
 
 
 def read_inbox(client: Client, run_date: date) -> Inbox:
-    """The Prospects that arrived for a run date. A date with no inbox has none."""
-    path = client.folder / INBOX_DIR / run_date.isoformat() / PROSPECTS_FILE
-    return Inbox(prospects=_read_prospects(path, client.rules.columns))
+    """The Prospects and replies that arrived for a run date. Either file may be absent.
+
+    Raises ClientFolderError, naming the file and the problem, for a file that does not parse.
+    """
+    inbox = client.folder / INBOX_DIR / run_date.isoformat()
+    return Inbox(
+        prospects=_read_prospects(inbox / PROSPECTS_FILE, client.rules.columns),
+        replies=_read_replies(inbox / REPLIES_FILE),
+    )
 
 
 class _FieldRuleEntry(BaseModel):
@@ -311,6 +324,12 @@ class _DraftChecksEntry(BaseModel):
     promise_wording: list[_Text] = []
 
 
+class _StopsEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    keywords: list[_Text] = []
+
+
 class _RulesFile(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -319,6 +338,7 @@ class _RulesFile(BaseModel):
     judgement_rules: list[_JudgementRuleEntry] = []
     first_email: _FirstEmailEntry = _FirstEmailEntry()
     draft_checks: _DraftChecksEntry = _DraftChecksEntry()
+    stops: _StopsEntry = _StopsEntry()
 
 
 def _load_rules(path: Path) -> Rules:
@@ -332,6 +352,7 @@ def _load_rules(path: Path) -> Rules:
         judgement_rules=tuple(entry.rule for entry in parsed.judgement_rules),
         first_email_leaves_out=frozenset(parsed.first_email.leave_out_facts),
         promise_wording=tuple(parsed.draft_checks.promise_wording),
+        stop_keywords=tuple(parsed.stops.keywords),
     )
 
 
@@ -413,6 +434,37 @@ def _read_prospects(path: Path, columns: Mapping[str, str]) -> tuple[Prospect, .
         return ()
     rows = _read_csv(path, list(columns.values()))
     return tuple(Prospect({name: row[column] for name, column in columns.items()}) for row in rows)
+
+
+def _read_replies(path: Path) -> tuple[Reply, ...]:
+    """Every reply in a replies file, in file order. A repeat of a Thread and time is told
+    apart by a number, so each reply has its own identifier."""
+    if not path.exists():
+        return ()
+    replies = []
+    seen: Counter[str] = Counter()
+    for number, row in enumerate(_read_csv(path, list(REPLY_COLUMNS)), 1):
+        try:
+            received_at = datetime.fromisoformat(row["received_at"])
+        except ValueError:
+            received_at = None
+        if received_at is None or received_at.utcoffset() is None:
+            raise ClientFolderError(
+                path,
+                f"reply {number}: received_at {row['received_at']!r} is not a date and time "
+                "with its UTC offset, such as 2026-12-21T15:45+10:00",
+            )
+        key = f"{row['thread']} {row['received_at']}"
+        seen[key] += 1
+        replies.append(
+            Reply(
+                id=key if seen[key] == 1 else f"{key} #{seen[key]}",
+                thread=row["thread"],
+                received_at=received_at,
+                message=row["message"],
+            )
+        )
+    return tuple(replies)
 
 
 def _read_csv(path: Path, columns: list[str]) -> list[dict[str, str]]:
