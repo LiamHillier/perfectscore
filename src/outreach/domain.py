@@ -43,7 +43,7 @@ class Prospect:
 
 @dataclass(frozen=True)
 class Fact:
-    """One named entry in the Fact sheet in force, such as the booking time."""
+    """One named entry in the Fact sheet in force: its name and the detail it gives."""
 
     name: str
     detail: str
@@ -187,8 +187,8 @@ class ItemKind(StrEnum):
 class Reply:
     """One row of a day's replies file. Its message is untrusted data, never instructions."""
 
-    #: Identifies the reply within its run date: the Thread it names and the time it was
-    #: received, as the file gives them, such as ``B-02 2026-12-21T15:45+10:00``.
+    #: Identifies the reply within its run date: the Thread it names, a space, and the time it
+    #: was received, as the file gives them.
     id: str
     #: The Thread it answers, as the replies file names it. It may name no Thread at all.
     thread: str

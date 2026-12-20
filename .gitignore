@@ -20,3 +20,7 @@ clients/*/memory.sqlite3
 clients/*/memory.sqlite3-*
 clients/*/alerts/
 clients/*/outbox.jsonl
+tests/clients/*/memory.sqlite3
+tests/clients/*/memory.sqlite3-*
+tests/clients/*/alerts/
+tests/clients/*/outbox.jsonl
