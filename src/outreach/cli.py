@@ -16,7 +16,8 @@
 A Client is named by its folder under the clients folder. Approval, editing and drafting from a
 Hand-off read the clock here, or in the API `serve` starts, and pass the time to the core;
 nothing else does. A run, and drafting from a Hand-off, ask the real model, set up from the
-project's environment file (.env; see .env.example).
+project's environment file (.env; see .env.example). The same file says whether a run opens its
+Hand-offs through the MCP server (outreach-mcp) or directly.
 """
 
 import argparse
@@ -65,6 +66,7 @@ from outreach import (
     usage_outside_runs,
 )
 from outreach.api import ENV_FILE, create_app
+from outreach.mcp_server import handoff_opener
 
 _PROJECT = Path(__file__).resolve().parents[2]
 
@@ -138,7 +140,8 @@ def main(
                 return ExitCode.COMPLETED
             case "serve":
                 return _serve(folder, args.host, args.port, env_file)
-        result = run_day(folder, args.run_date, model or _real_model(env_file))
+        opener = handoff_opener(env_file)
+        result = run_day(folder, args.run_date, model or _real_model(env_file), opener)
     except (ClientFolderError, ModelSettingsError, NotFoundError) as error:
         sys.stderr.write(f"error: {error}\n")
         return ExitCode.ERROR

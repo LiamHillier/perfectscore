@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
+from typing import Protocol
 
 from pydantic import BaseModel
 
@@ -40,8 +41,10 @@ from outreach.domain import (
     Guidance,
     HandOff,
     HandOffCause,
+    HandOffRequest,
     HandOffStatus,
     ItemKind,
+    LoggedContact,
     Message,
     MessageKind,
     NotFoundError,
@@ -69,7 +72,14 @@ from outreach.roles import (
     write_first_email,
     write_reply,
 )
-from outreach.rules import SystemRule, check_prospects, closure, contact_refusal, stop_keyword
+from outreach.rules import (
+    SystemRule,
+    check_prospects,
+    closure,
+    contact_refusal,
+    logged_contact_refusal,
+    stop_keyword,
+)
 
 
 @dataclass(frozen=True)
@@ -154,7 +164,19 @@ class _NewHandOff:
     email: _FirstEmail | None = None
 
 
-def run_day(client_folder: Path, run_date: date, model: Model) -> RunResult:
+class HandOffOpener(Protocol):
+    """Opens the Hand-offs a run asks for, in order, once the run's other changes are saved, such
+    as through the MCP server. Each it opens is as the core's ``open_handoff`` opens it."""
+
+    def open(self, client_folder: Path, requests: Sequence[HandOffRequest]) -> None: ...
+
+
+def run_day(
+    client_folder: Path,
+    run_date: date,
+    model: Model,
+    handoff_opener: HandOffOpener | None = None,
+) -> RunResult:
     """Run the pipeline for one Client and one run date, and remember what it decided.
 
     The Fact sheet is checked first, before anything else. A Fact sheet that is missing,
@@ -197,6 +219,10 @@ def run_day(client_folder: Path, run_date: date, model: Model) -> RunResult:
     as any Draft: a first email to the same Prospect, a reply answering the same questions.
     When the model gives no usable answer for a redraft, the Fact change is deferred and its
     Draft stays queued, unapprovable, for a later run of the date.
+
+    Without ``handoff_opener``, the run opens its Hand-offs itself, in the same transaction as
+    everything else it saves. With one, such as the MCP server's, it hands them to it once the
+    rest is saved, and the opener opens them.
     """
     require_client_folder(client_folder)
     try:
@@ -312,17 +338,19 @@ def run_day(client_folder: Path, run_date: date, model: Model) -> RunResult:
     deferred = {d.item_id for d in decisions if d.outcome is Outcome.DEFERRED}
     status = RunStatus.COMPLETED_WITH_DEFERRED if deferred else RunStatus.COMPLETED
     usage = meter.usage()
+    # Every Hand-off the run opens, in the order it opens them.
+    requests: list[HandOffRequest] = []
     with open_memory(client_folder) as memory, memory.transaction():
         run_id = memory.add_run(run_date, status)
         memory.add_usage(run_id, usage)
         memory.add_facts_in_force(run_id, fact_sheet.facts)
         for read in read_replies:
-            _remember_reply(memory, run_id, run_date, read)
+            requests += _remember_reply(memory, run_id, run_date, read)
         memory.mark_processed(
             run_date, ItemKind.REPLY, [read.reply.id for read in read_replies if not read.deferred]
         )
         for written in answered.drafts:
-            _add_reply_email(memory, run_id, written)
+            requests += _add_reply_email(memory, run_id, written)
         memory.add_prospects(run_date, prospects)
         memory.add_decisions(run_id, decisions)
         for email in queued:
@@ -331,24 +359,32 @@ def run_day(client_folder: Path, run_date: date, model: Model) -> RunResult:
             draft_id = None
             if handoff.email is not None:
                 draft_id = _add_first_email(memory, run_id, handoff.email, DraftStatus.FAILED)
-            memory.add_handoff(
-                run_id,
-                ItemKind.PROSPECT,
-                handoff.prospect.id,
-                thread=handoff.prospect.id,
-                business=handoff.prospect.business_name,
-                cause=handoff.cause,
-                summary=handoff.summary,
-                draft_id=draft_id,
+            requests.append(
+                HandOffRequest(
+                    thread=handoff.prospect.id,
+                    business=handoff.prospect.business_name,
+                    cause=handoff.cause,
+                    summary=handoff.summary,
+                    run_id=run_id,
+                    item_kind=ItemKind.PROSPECT,
+                    item_id=handoff.prospect.id,
+                    draft_id=draft_id,
+                )
             )
         for withdrawal in withdrawals:
-            _add_withdrawal(memory, run_id, withdrawal)
+            requests += _add_withdrawal(memory, run_id, withdrawal)
         memory.mark_processed(
             run_date, ItemKind.PROSPECT, [p.id for p in prospects if p.id not in deferred]
         )
         for change in fact_changes:
             if change.id not in deferred:
                 memory.mark_processed(change.dated, ItemKind.FACT_CHANGE, [change.id])
+        requests = [_complete(request) for request in requests]
+        if handoff_opener is None:
+            for request in requests:
+                _open(memory, request)
+    if handoff_opener is not None and requests:
+        handoff_opener.open(client_folder, requests)
     return RunResult(
         run_id=run_id,
         client_name=client.identity.name,
@@ -667,6 +703,10 @@ def _answer_replies(
             for index in on_thread:
                 reads[index] = _unanswered(reads[index], business)
             continue
+        if on_thread and not threads[business.thread].drafts:
+            for index in on_thread:
+                reads[index] = _not_emailed(reads[index])
+            continue
         answering = [index for index in on_thread if reads[index].covered]
         if not answering:
             continue
@@ -753,6 +793,31 @@ def _unanswered(read: _ReadReply, business: Business) -> _ReadReply:
     )
 
 
+def _not_emailed(read: _ReadReply) -> _ReadReply:
+    """A reply on the Thread of a Business whose contact was logged from outside the pipeline:
+    the pipeline never emailed it, so there is no email to answer in, and a person reads the
+    reply whole."""
+    thread, message = read.reply.thread, " ".join(read.reply.message.split())
+    return replace(
+        read,
+        decision=replace(
+            read.decision,
+            outcome=Outcome.HAND_OFF,
+            rule=SystemRule.UNKNOWN_THREAD,
+            reason=f"No email from the pipeline in Thread {thread} to answer in, so passed to a "
+            "person",
+        ),
+        handoffs=(
+            _ReplyHandOff(
+                HandOffCause.UNKNOWN_THREAD,
+                f"Reply on Thread {thread}, a contact logged from outside the pipeline with no "
+                f'email to answer in: "{message}"',
+            ),
+        ),
+        questions=(),
+    )
+
+
 def _deferred_read(read: _ReadReply, error: ModelError) -> _ReadReply:
     """A reply whose Draft a model gave no usable answer for: it changes nothing."""
     decision = _deferred(ItemKind.REPLY, read.reply.id, read.decision.subject, error)
@@ -806,9 +871,9 @@ def _reply_email(
     )
 
 
-def _add_reply_email(memory: Memory, run_id: int, email: _ReplyEmail) -> None:
-    """Add a reply Draft to its Thread: queued when it passed its checks, and otherwise failed,
-    with a Hand-off carrying it, for the reply it answers."""
+def _add_reply_email(memory: Memory, run_id: int, email: _ReplyEmail) -> list[HandOffRequest]:
+    """Add a reply Draft to its Thread: queued when it passed its checks, and otherwise failed.
+    Returns the Hand-off to open for a failed one, carrying it, for the reply it answers."""
     draft_id = memory.add_draft(
         run_id,
         email.business.domain,
@@ -822,42 +887,49 @@ def _add_reply_email(memory: Memory, run_id: int, email: _ReplyEmail) -> None:
         # A failed one replaces nothing: the Draft waiting keeps the Guidance it was written from.
         () if email.failed else email.guidance,
     )
-    if email.failed:
-        cause, summary = _failure(email.checks)
-        memory.add_handoff(
-            run_id,
-            ItemKind.REPLY,
-            email.reply,
+    if not email.failed:
+        return []
+    cause, summary = _failure(email.checks)
+    return [
+        HandOffRequest(
             thread=email.business.thread,
             business=email.business.name,
             cause=cause,
             summary=summary,
+            run_id=run_id,
+            item_kind=ItemKind.REPLY,
+            item_id=email.reply,
             draft_id=draft_id,
         )
+    ]
 
 
-def _remember_reply(memory: Memory, run_id: int, run_date: date, read: _ReadReply) -> None:
-    """Append a reply to its Thread and make what it decided so: a Suppression for a Stop, and
-    each Hand-off it opens. A deferred reply changes nothing, so the next run of its date
-    reads it afresh. The run's last step withdraws any Draft waiting for a Business a Stop
+def _remember_reply(
+    memory: Memory, run_id: int, run_date: date, read: _ReadReply
+) -> list[HandOffRequest]:
+    """Append a reply to its Thread and make what it decided so: a Suppression for a Stop.
+    Returns each Hand-off it opens. A deferred reply changes nothing, so the next run of its
+    date reads it afresh. The run's last step withdraws any Draft waiting for a Business a Stop
     Suppressed."""
     if read.deferred:
-        return
+        return []
     if read.business is not None:
         memory.add_reply(read.business.domain, read.reply)
     if read.suppresses is not None:
         memory.suppress(read.suppresses.domain, run_date, read.reply.id, read.decision.rule)
-    for handoff in read.handoffs:
-        memory.add_handoff(
-            run_id,
-            ItemKind.REPLY,
-            read.reply.id,
+    return [
+        HandOffRequest(
             thread=read.reply.thread,
             business=read.decision.subject,
             cause=handoff.cause,
             summary=handoff.summary,
+            run_id=run_id,
+            item_kind=ItemKind.REPLY,
+            item_id=read.reply.id,
             question=handoff.question,
         )
+        for handoff in read.handoffs
+    ]
 
 
 def _first_email(
@@ -1166,13 +1238,13 @@ def _replacement_reason(draft: Draft, reason: str) -> str:
     return f"{reason}; the edits a person made to it were not carried over"
 
 
-def _add_withdrawal(memory: Memory, run_id: int, withdrawal: _Withdrawal) -> None:
+def _add_withdrawal(memory: Memory, run_id: int, withdrawal: _Withdrawal) -> list[HandOffRequest]:
     """Withdraw the Draft, and add any redraft to its Thread: queued when it passed its checks,
-    and otherwise failed, with a Hand-off carrying it."""
+    and otherwise failed. Returns the Hand-off to open for a failed one, carrying it."""
     memory.withdraw_draft(withdrawal.draft.id, withdrawal.reason)
     redraft = withdrawal.redraft
     if redraft is None:
-        return
+        return []
     draft_id = memory.add_draft(
         run_id,
         withdrawal.business.domain,
@@ -1187,18 +1259,21 @@ def _add_withdrawal(memory: Memory, run_id: int, withdrawal: _Withdrawal) -> Non
         # Guidance it kept are left to be answered again.
         () if redraft.failed else redraft.guidance,
     )
-    if redraft.failed:
-        cause, summary = _failure(redraft.checks)
-        memory.add_handoff(
-            run_id,
-            ItemKind.DRAFT,
-            str(withdrawal.draft.id),
+    if not redraft.failed:
+        return []
+    cause, summary = _failure(redraft.checks)
+    return [
+        HandOffRequest(
             thread=withdrawal.business.thread,
             business=withdrawal.business.name,
             cause=cause,
             summary=summary,
+            run_id=run_id,
+            item_kind=ItemKind.DRAFT,
+            item_id=str(withdrawal.draft.id),
             draft_id=draft_id,
         )
+    ]
 
 
 def _withdrawal_decision(withdrawal: _Withdrawal) -> Decision:
@@ -1392,6 +1467,42 @@ def reject(client_folder: Path, draft_id: int) -> None:
         memory.reject(draft_id)
 
 
+def log_contact(
+    client_folder: Path, email: str, business: str, summary: str, contacted_at: datetime
+) -> LoggedContact:
+    """Record a contact with a Business made outside the pipeline, such as by another agent, so
+    that the pipeline never contacts that Business again. Nothing is drafted, approved or
+    written to the Outbox.
+
+    ``email`` is the address contacted, or just its domain: the domain, lower-cased, identifies
+    the Business. ``business`` is its name and ``summary`` one line saying what the contact was.
+    ``contacted_at`` is when it happened; the caller reads the clock. The Business becomes
+    Contacted, with its Thread named by its domain.
+
+    Raises RefusedError, changing nothing, when the Guarantees, checked against memory and the
+    do-not-contact list read fresh, forbid it: the Business is Suppressed or on the
+    do-not-contact list, or already Claimed or Contacted. So does a contact with no domain,
+    name or summary.
+    """
+    domain = email.strip().rpartition("@")[2].strip().lower()
+    name, summary = business.strip(), summary.strip()
+    if not domain:
+        raise RefusedError("A logged contact needs an email address or domain")
+    if len(domain.split()) > 1:
+        raise RefusedError(f'No email domain in "{email.strip()}"')
+    if not name:
+        raise RefusedError("A logged contact needs the Business's name")
+    if not summary:
+        raise RefusedError("A logged contact needs a summary")
+    do_not_contact = read_do_not_contact(require_client_folder(client_folder))
+    with open_memory(client_folder) as memory, memory.transaction():
+        known = memory.businesses().get(domain)
+        if (refusal := logged_contact_refusal(name, domain, known, do_not_contact)) is not None:
+            raise RefusedError(refusal)
+        logged = memory.add_contact(domain, name, summary, contacted_at)
+    return LoggedContact(business=logged, summary=summary, contacted_at=contacted_at)
+
+
 def _require_queued(memory: Memory, draft_id: int, action: str) -> Business:
     """The queued Draft's Business. Refuses a Draft that is not queued."""
     found = memory.draft_status(draft_id)
@@ -1491,6 +1602,62 @@ def resolve_handoff(client_folder: Path, handoff_id: int, note: str) -> HandOff:
     return replace(handoff, status=HandOffStatus.RESOLVED, note=note)
 
 
+def open_handoff(client_folder: Path, request: HandOffRequest) -> HandOff:
+    """Open a Hand-off: pass something to a person with a one-line summary. It contacts no one
+    and changes nothing else: no Business, no Draft, and nothing reaches the Outbox.
+
+    The Hand-off belongs to the Business that has ``request.thread``, and takes its name; on a
+    Thread no Business has yet, such as a Prospect's not yet drafted for, it takes
+    ``request.business``. Returns the Hand-off as opened.
+
+    Raises RefusedError, opening nothing, for a Hand-off with no summary, or on a Thread no
+    Business has with no name for it; NotFoundError for a run or Draft memory does not hold.
+    """
+    with open_memory(require_client_folder(client_folder)) as memory, memory.transaction():
+        opened = memory.handoff(_open(memory, request))
+    assert opened is not None
+    return opened
+
+
+def _open(memory: Memory, request: HandOffRequest) -> int:
+    """Open a Hand-off in memory, as :func:`open_handoff` describes, and return its number. A run
+    that opens its own Hand-offs opens them here, so they are opened as the server opens them."""
+    if not request.summary.strip():
+        raise RefusedError("A Hand-off needs a summary")
+    known = next((b for b in memory.businesses().values() if b.thread == request.thread), None)
+    name = (request.business or "").strip() if known is None else known.name
+    if not name:
+        raise RefusedError(
+            f"No Business has Thread {request.thread} yet, so a Hand-off on it needs the "
+            "Business's name"
+        )
+    if request.run_id is not None and not memory.has_run(request.run_id):
+        raise NotFoundError(f"there is no run {request.run_id}")
+    if request.draft_id is not None and memory.draft(request.draft_id) is None:
+        raise NotFoundError(f"there is no Draft {request.draft_id}")
+    return memory.add_handoff(
+        request.run_id,
+        request.item_kind,
+        request.item_id,
+        thread=request.thread,
+        business=name,
+        cause=request.cause,
+        summary=request.summary,
+        draft_id=request.draft_id,
+        question=request.question,
+    )
+
+
+def _complete(request: HandOffRequest) -> HandOffRequest:
+    """A Hand-off a run asks for, with nothing left blank that :func:`open_handoff` needs, so the
+    server never refuses one: a blank reason, from a model, and a blank name, from a list or a
+    reply naming no Thread, say so."""
+    name = (request.business or "").strip() or request.thread.strip() or "Unknown"
+    if request.summary.strip():
+        return replace(request, business=name)
+    return replace(request, business=name, summary=f"No reason given ({request.cause})")
+
+
 @dataclass(frozen=True)
 class GuidanceDraft:
     """What drafting from a Hand-off's Guidance did."""
@@ -1529,10 +1696,11 @@ def draft_from_handoff(
     calls, tokens and cost are recorded on the Draft.
 
     Raises RefusedError, changing nothing, for Guidance with nothing in it, a Hand-off that does
-    not exist, is not open or already has a Draft from its Guidance waiting, or whose Business the
-    Guarantees forbid contacting; RefusedWithAlertError, after writing an alert as a run would, when
-    the Fact sheet or another Client file is missing or invalid; and ModelError, changing
-    nothing, when a model gives no usable answer.
+    not exist, is not open or already has a Draft from its Guidance waiting, whose Business the
+    Guarantees forbid contacting, or whose Business was contacted outside the pipeline (a logged
+    contact, with no email to draft in); RefusedWithAlertError, after writing an alert as a run
+    would, when the Fact sheet or another Client file is missing or invalid; and ModelError,
+    changing nothing, when a model gives no usable answer.
     """
     guidance = guidance.strip()
     if not guidance:
@@ -1663,6 +1831,11 @@ def _plan(memory: Memory, client: Client, handoff: HandOff, guidance: str) -> _P
         raise RefusedError(refusal)
     thread = memory.thread(business.thread)
     assert thread is not None
+    if not thread.drafts:
+        raise RefusedError(
+            f"{business.name} was contacted outside the pipeline, so Thread {business.thread} "
+            f"has no email to draft in; resolve Hand-off {handoff.id} with a note instead"
+        )
     waiting = next(
         (written.draft for written in thread.drafts if written.draft.status is DraftStatus.QUEUED),
         None,
