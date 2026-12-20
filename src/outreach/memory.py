@@ -6,9 +6,9 @@ adds is created with ``IF NOT EXISTS``.
 
 import json
 import sqlite3
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import closing, contextmanager
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from outreach.domain import (
@@ -19,11 +19,15 @@ from outreach.domain import (
     Draft,
     DraftStatus,
     ItemKind,
+    Message,
+    MessageKind,
+    OutboxEntry,
     Outcome,
     Prospect,
     RuleFailure,
     Run,
     RunStatus,
+    Thread,
 )
 
 DATABASE_FILE = "memory.sqlite3"
@@ -84,6 +88,35 @@ CREATE TABLE IF NOT EXISTS drafts (
     text TEXT NOT NULL,
     facts_used TEXT NOT NULL,   -- JSON list of Fact names
     status TEXT NOT NULL        -- a DraftStatus
+);
+
+-- The key of every item a run has finished with. An item is processed once per run date.
+CREATE TABLE IF NOT EXISTS processed (
+    run_date TEXT NOT NULL,
+    item_kind TEXT NOT NULL,    -- an ItemKind
+    item_id TEXT NOT NULL,
+    PRIMARY KEY (run_date, item_kind, item_id)
+);
+
+-- Every message in every Thread, in the order it happened (id).
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY,
+    domain TEXT NOT NULL REFERENCES businesses (domain),  -- the Business: its Thread
+    kind TEXT NOT NULL,         -- a MessageKind
+    at TEXT NOT NULL,           -- ISO 8601: for an email, the time of approval
+    subject TEXT NOT NULL,
+    text TEXT NOT NULL,
+    draft_id INTEGER REFERENCES drafts (id)  -- the approved Draft an email was
+);
+
+-- Every approved Draft, in the order approved (id). Only approval writes here.
+CREATE TABLE IF NOT EXISTS outbox (
+    id INTEGER PRIMARY KEY,
+    draft_id INTEGER NOT NULL UNIQUE REFERENCES drafts (id),
+    recipient TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    text TEXT NOT NULL,
+    approved_at TEXT NOT NULL   -- ISO 8601, with the offset it was given
 );
 """
 
@@ -154,6 +187,20 @@ class Memory:
             ],
         )
 
+    def mark_processed(self, run_date: date, kind: ItemKind, item_ids: Iterable[str]) -> None:
+        self._db.executemany(
+            "INSERT INTO processed (run_date, item_kind, item_id) VALUES (?, ?, ?)",
+            [(run_date.isoformat(), kind, item_id) for item_id in item_ids],
+        )
+
+    def processed(self, run_date: date, kind: ItemKind) -> set[str]:
+        """The identifiers of the items of a kind a run of the date has finished with."""
+        rows = self._db.execute(
+            "SELECT item_id FROM processed WHERE run_date = ? AND item_kind = ?",
+            (run_date.isoformat(), kind),
+        )
+        return {item_id for (item_id,) in rows}
+
     def add_first_email(
         self,
         run_id: int,
@@ -182,6 +229,100 @@ class Memory:
         )
         assert cursor.lastrowid is not None
         return cursor.lastrowid
+
+    def draft_status(self, draft_id: int) -> tuple[DraftStatus, Business] | None:
+        """A Draft's status and its Business. None when there is no such Draft."""
+        row = self._db.execute(
+            "SELECT d.status, b.domain, b.name, b.thread, b.state"
+            " FROM drafts d JOIN businesses b USING (domain) WHERE d.id = ?",
+            (draft_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        status, domain, name, thread, state = row
+        return DraftStatus(status), Business(domain, name, thread, BusinessState(state))
+
+    def approve(self, draft_id: int, approved_at: datetime) -> OutboxEntry:
+        """Mark a Draft approved, append it to its Thread, mark its Business Contacted and
+        record its Outbox entry. The caller checks that it may be, inside a transaction."""
+        domain, thread, business, recipient, subject, text = self._db.execute(
+            "SELECT b.domain, b.thread, b.name, d.recipient, d.subject, d.text"
+            " FROM drafts d JOIN businesses b USING (domain) WHERE d.id = ?",
+            (draft_id,),
+        ).fetchone()
+        at = approved_at.isoformat()
+        self._db.execute(
+            "UPDATE drafts SET status = ? WHERE id = ?", (DraftStatus.APPROVED, draft_id)
+        )
+        self._db.execute(
+            "INSERT INTO messages (domain, kind, at, subject, text, draft_id)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (domain, MessageKind.EMAIL, at, subject, text, draft_id),
+        )
+        self._db.execute(
+            "UPDATE businesses SET state = ? WHERE domain = ?",
+            (BusinessState.CONTACTED, domain),
+        )
+        self._db.execute(
+            "INSERT INTO outbox (draft_id, recipient, subject, text, approved_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (draft_id, recipient, subject, text, at),
+        )
+        return OutboxEntry(
+            draft_id=draft_id,
+            thread=thread,
+            business=business,
+            recipient=recipient,
+            subject=subject,
+            text=text,
+            approved_at=approved_at,
+        )
+
+    def reject(self, draft_id: int) -> None:
+        """Mark a Draft rejected. Its Business keeps its record, so it is never redrafted."""
+        self._db.execute(
+            "UPDATE drafts SET status = ? WHERE id = ?", (DraftStatus.REJECTED, draft_id)
+        )
+
+    def thread(self, thread: str) -> Thread | None:
+        """A Thread, by its name, with its messages in order. None when there is no such Thread."""
+        row = self._db.execute(
+            "SELECT domain, name, thread, state FROM businesses WHERE thread = ?", (thread,)
+        ).fetchone()
+        if row is None:
+            return None
+        domain, name, thread, state = row
+        messages = self._db.execute(
+            "SELECT kind, at, subject, text, draft_id FROM messages WHERE domain = ? ORDER BY id",
+            (domain,),
+        )
+        return Thread(
+            business=Business(domain, name, thread, BusinessState(state)),
+            messages=tuple(
+                Message(MessageKind(kind), datetime.fromisoformat(at), subject, text, draft_id)
+                for kind, at, subject, text, draft_id in messages
+            ),
+        )
+
+    def outbox(self) -> list[OutboxEntry]:
+        """Every Outbox entry, in the order approved."""
+        rows = self._db.execute(
+            "SELECT o.draft_id, b.thread, b.name, o.recipient, o.subject, o.text, o.approved_at"
+            " FROM outbox o JOIN drafts d ON d.id = o.draft_id JOIN businesses b USING (domain)"
+            " ORDER BY o.id"
+        )
+        return [
+            OutboxEntry(
+                draft_id=draft_id,
+                thread=thread,
+                business=name,
+                recipient=recipient,
+                subject=subject,
+                text=text,
+                approved_at=datetime.fromisoformat(approved_at),
+            )
+            for draft_id, thread, name, recipient, subject, text, approved_at in rows
+        ]
 
     def businesses(self) -> dict[str, Business]:
         """Every Business drafted for, by domain."""

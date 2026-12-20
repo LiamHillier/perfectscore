@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
 
@@ -113,6 +113,9 @@ class BusinessState(StrEnum):
 
     #: Has a Draft in the Approval queue, so is never drafted for again.
     CLAIMED = "claimed"
+    #: A Draft for it was approved and written to the Outbox. Contacted at most once
+    #: outside its own Thread.
+    CONTACTED = "contacted"
 
 
 @dataclass(frozen=True)
@@ -127,7 +130,13 @@ class Business:
 
 
 class DraftStatus(StrEnum):
+    """Only a queued Draft can be approved or rejected."""
+
     QUEUED = "queued"
+    #: A person approved it, so it is in the Outbox.
+    APPROVED = "approved"
+    #: A person rejected it. Its Business stays uncontacted and is not drafted for again.
+    REJECTED = "rejected"
 
 
 @dataclass(frozen=True)
@@ -147,3 +156,60 @@ class Draft:
     #: The names of the Facts the Writer used.
     facts_used: tuple[str, ...]
     status: DraftStatus
+
+
+class MessageKind(StrEnum):
+    """What a message in a Thread is."""
+
+    #: An approved Draft, written to the Outbox. Nothing is sent.
+    EMAIL = "email"
+
+
+@dataclass(frozen=True)
+class Message:
+    """One message in a Thread."""
+
+    kind: MessageKind
+    #: When it happened: for an email, the time a person approved it.
+    at: datetime
+    subject: str
+    text: str
+    #: The approved Draft an email was.
+    draft_id: int | None = None
+
+
+@dataclass(frozen=True)
+class Thread:
+    """The whole email conversation with one Business, its messages in order."""
+
+    business: Business
+    messages: tuple[Message, ...]
+
+
+class NotFoundError(LookupError):
+    """A person named something memory does not hold, such as a Draft or a Thread."""
+
+
+class RefusedError(Exception):
+    """A person's action was refused, because a Guarantee or a Draft's state forbids it.
+
+    ``reason`` is the one line that says why. Nothing was changed.
+    """
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+@dataclass(frozen=True)
+class OutboxEntry:
+    """An approved Draft as the Outbox holds it. Nothing is sent from the Outbox."""
+
+    draft_id: int
+    thread: str
+    business: str
+    recipient: str
+    subject: str
+    text: str
+    #: The real time a person approved it, as the caller passed it in.
+    approved_at: datetime

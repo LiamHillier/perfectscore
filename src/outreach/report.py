@@ -1,14 +1,20 @@
-"""What the command line prints: the run report and the Approval queue."""
+"""What the command line prints: the run report, the Approval queue, approvals, the Outbox
+and a Thread."""
 
 from collections import Counter
 from collections.abc import Sequence
 
 from outreach.core import RunResult
-from outreach.domain import Draft, Outcome
+from outreach.domain import Draft, MessageKind, OutboxEntry, Outcome, Thread
 
 
 def render_run_report(result: RunResult) -> str:
     """Every decision of a run, one line each, with its outcome, rule and reason."""
+    if result.nothing_new:
+        return (
+            f"{result.client_name}: run of {result.run_date.isoformat()}: nothing new\n"
+            "Every item for this date has already been processed. Nothing was changed.\n"
+        )
     counts = Counter(decision.outcome for decision in result.decisions)
     tally = ", ".join(f"{outcome} {counts[outcome]}" for outcome in Outcome if counts[outcome])
     lines = [
@@ -44,6 +50,58 @@ def render_queue(drafts: Sequence[Draft]) -> str:
             draft.text,
         ]
     return "\n".join(lines) + "\n"
+
+
+def render_approved(entries: Sequence[OutboxEntry]) -> str:
+    """One line per approved Draft: written to the Outbox file, and sent nowhere."""
+    return "".join(
+        f"Approved Draft {entry.draft_id} (Thread {entry.thread}, {entry.business}) "
+        f"to {entry.recipient}: written to the Outbox at {entry.approved_at.isoformat()}.\n"
+        for entry in entries
+    )
+
+
+def render_outbox(entries: Sequence[OutboxEntry]) -> str:
+    """The Outbox: every approved email in the order approved. Nothing is sent from it."""
+    if not entries:
+        return "The Outbox is empty: no Draft has been approved.\n"
+    count = f"{len(entries)} approved email{'' if len(entries) == 1 else 's'}"
+    lines = [f"Outbox: {count}, in the order approved. Nothing is sent from here.", ""]
+    lines += _table(
+        ("Approved at", "Draft", "Thread", "To", "Subject"),
+        [
+            (
+                entry.approved_at.isoformat(),
+                str(entry.draft_id),
+                entry.thread,
+                entry.recipient,
+                entry.subject,
+            )
+            for entry in entries
+        ],
+    )
+    return "\n".join(lines) + "\n"
+
+
+def render_thread(thread: Thread) -> str:
+    """A Business's Thread: its state, then each message in order."""
+    business = thread.business
+    lines = [f"Thread {business.thread}: {business.name} ({business.domain}), {business.state}"]
+    if not thread.messages:
+        lines += ["", "No messages yet: nothing in this Thread has been approved."]
+    for message in thread.messages:
+        lines += [
+            "",
+            "-" * 72,
+            f"{message.at.isoformat()}  {_MESSAGE_KINDS[message.kind]}",
+            f"Subject: {message.subject}",
+            "",
+            message.text,
+        ]
+    return "\n".join(lines) + "\n"
+
+
+_MESSAGE_KINDS = {MessageKind.EMAIL: "Email approved and written to the Outbox"}
 
 
 def _table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:

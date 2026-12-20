@@ -14,6 +14,7 @@ def test_each_decision_is_stored_and_read_back_as_made(
 ) -> None:
     result = run_day(perfect_score, DAY_1, model)
 
+    assert result.run_id is not None
     assert list_decisions(perfect_score, result.run_id) == list(result.decisions)
 
 
