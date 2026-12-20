@@ -167,6 +167,8 @@ class SystemRule(StrEnum):
     REVIEWER = "Reviewer"
     #: A model gave no usable answer about the item, so it was deferred.
     MODEL_ERROR = "Model error"
+    #: A person changed the item's Thread while the run was drafting for it, so it was deferred.
+    THREAD_CHANGED = "Thread changed"
     FACT_CHANGE = "Fact change"
     WITHDRAWN = "Withdrawn"
 

@@ -1,6 +1,6 @@
 """A fake of the model interface: scripted per item, and keeping every request it is sent."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from pydantic import BaseModel, ValidationError
@@ -32,6 +32,8 @@ class _Failure:
 class _Script:
     answer: Answer | _Failure
     matching: str | None
+    #: Done while the call is being answered, as a person acting at that moment would.
+    doing: Callable[[], object] | None = None
 
 
 class FakeModel:
@@ -51,8 +53,17 @@ class FakeModel:
         self._scripts: dict[Role, list[_Script]] = {role: [] for role in Role}
         self._defaults: dict[tuple[Role, type[BaseModel] | None], Answer] = {}
 
-    def script(self, role: Role, answer: Answer, *, matching: str | None = None) -> None:
-        self._scripts[role].append(_Script(answer, matching))
+    def script(
+        self,
+        role: Role,
+        answer: Answer,
+        *,
+        matching: str | None = None,
+        doing: Callable[[], object] | None = None,
+    ) -> None:
+        """Answer requests for ``role`` with ``answer``. With ``doing``, call it while the call
+        is being answered, before the answer is given: something a person does mid-run."""
+        self._scripts[role].append(_Script(answer, matching, doing))
 
     def fail(self, role: Role, message: str, *, matching: str | None = None) -> None:
         """Raise ModelError with ``message`` for requests to ``role``, as an API error does."""
@@ -76,6 +87,8 @@ class FakeModel:
         data = "\n".join(block.text for block in request.data)
         for script in reversed(self._scripts[request.role]):
             if script.matching is None or script.matching in data:
+                if script.doing is not None:
+                    script.doing()
                 return _reply(request, script.answer)
         for output in (request.output, None):
             if (default := self._defaults.get((request.role, output))) is not None:

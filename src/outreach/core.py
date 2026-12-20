@@ -247,6 +247,8 @@ def run_day(
         # Fact name -> the change this run applies to it, when the detail really changed.
         changed = {change.fact: change for change in fact_changes if change.detail != change.was}
         waiting = _waiting(memory, changed, businesses)
+        # What the run plans against: the Draft waiting on each Thread as it read it.
+        planned = {item.business.thread: item.draft for item in waiting}
         replies = [reply for reply in inbox.replies if reply.id not in processed_replies]
         threads = _threads(memory, businesses, {reply.thread for reply in replies})
         open_questions = tuple(
@@ -319,31 +321,55 @@ def run_day(
         meter, client, facts, first_email_facts, waiting, prospects, run_date
     )
     withdrawals = [*answered.withdrawals, *withdrawals]
-    change_decisions = [
-        _fact_change_decision(
-            change,
-            [w.draft for w in withdrawals if change in w.changes_used],
-            [
-                (item.draft, not_redrafted[item.draft.id])
-                for item in waiting
-                if item.draft.id in not_redrafted and change in item.changes_used
-            ],
-            quoted[change.fact] if change.fact in changed else [],
-        )
-        for change in fact_changes
-    ]
-    decisions = [
-        *change_decisions,
-        *(read.decision for read in read_replies),
-        *decisions,
-        *(_withdrawal_decision(w) for w in withdrawals),
-    ]
-    deferred = {d.item_id for d in decisions if d.outcome is Outcome.DEFERRED}
-    status = RunStatus.COMPLETED_WITH_DEFERRED if deferred else RunStatus.COMPLETED
+    reply_drafts = answered.drafts
     usage = meter.usage()
     # Every Hand-off the run opens, in the order it opens them.
     requests: list[HandOffRequest] = []
     with open_memory(client_folder) as memory, memory.transaction():
+        # A person may have approved, edited or rejected a Draft, or drafted from Guidance, while
+        # the models were asked. What the run planned against a Thread that changed meanwhile is
+        # deferred, so the next run of the date takes it up afresh; nothing they did is undone.
+        moved = _changed_threads(memory, planned)
+        held = _Held.of(moved, run_date, read_replies, reply_drafts, withdrawals, memory)
+        read_replies, reply_drafts, withdrawals = held.reads, held.drafts, held.withdrawals
+        claimed = memory.businesses()
+        for index, prospect in enumerate(prospects):
+            domain = prospect.domain
+            if domain is None or domain in businesses or domain not in claimed:
+                continue
+            if any(email.prospect is prospect for email in queued) or any(
+                handoff.prospect is prospect and handoff.email is not None for handoff in handoffs
+            ):
+                decisions[index] = _drafted_for_meanwhile(prospect, claimed[domain], run_date)
+        kept = {d.item_id for d in decisions if d.outcome is not Outcome.DEFERRED}
+        queued = [email for email in queued if email.prospect.id in kept]
+        handoffs = [handoff for handoff in handoffs if handoff.prospect.id in kept]
+        change_decisions = [
+            _fact_change_decision(
+                change,
+                [w.draft for w in withdrawals if change in w.changes_used],
+                [
+                    (item.draft, not_redrafted[item.draft.id])
+                    for item in waiting
+                    if item.draft.id in not_redrafted and change in item.changes_used
+                ],
+                [
+                    (w.draft, held.changed[w.draft.id])
+                    for w in held.dropped
+                    if change in w.changes_used
+                ],
+                quoted[change.fact] if change.fact in changed else [],
+            )
+            for change in fact_changes
+        ]
+        decisions = [
+            *change_decisions,
+            *(read.decision for read in read_replies),
+            *decisions,
+            *(_withdrawal_decision(w) for w in withdrawals),
+        ]
+        deferred = {d.item_id for d in decisions if d.outcome is Outcome.DEFERRED}
+        status = RunStatus.COMPLETED_WITH_DEFERRED if deferred else RunStatus.COMPLETED
         run_id = memory.add_run(run_date, status)
         memory.add_usage(run_id, usage)
         memory.add_facts_in_force(run_id, fact_sheet.facts)
@@ -352,7 +378,7 @@ def run_day(
         memory.mark_processed(
             run_date, ItemKind.REPLY, [read.reply.id for read in read_replies if not read.deferred]
         )
-        for written in answered.drafts:
+        for written in reply_drafts:
             requests += _add_reply_email(memory, run_id, written)
         memory.add_prospects(run_date, prospects)
         memory.add_decisions(run_id, decisions)
@@ -396,6 +422,114 @@ def run_day(
         decisions=tuple(decisions),
         usage=usage,
     )
+
+
+def _changed_threads(memory: Memory, planned: Mapping[str, Draft]) -> dict[str, str]:
+    """Each Thread whose waiting Draft changed since the run read it, with what changed: the Draft
+    the run planned against was approved, rejected, withdrawn or edited, or a Draft was queued on
+    a Thread that had none."""
+    now = {draft.thread: draft for draft in memory.queue()}
+    moved = {}
+    for thread in planned.keys() | now.keys():
+        before, after = planned.get(thread), now.get(thread)
+        if before is None:
+            assert after is not None
+            moved[thread] = f"Draft {after.id} was queued"
+        elif after is None or after.id != before.id:
+            found = memory.draft(before.id)
+            moved[thread] = f"Draft {before.id} was {found.status if found else 'removed'}"
+        elif after.edited_at != before.edited_at:
+            moved[thread] = f"Draft {before.id} was edited"
+    return moved
+
+
+def _thread_changed(thread: str, what: str, run_date: date) -> str:
+    """Why an item is deferred when its Thread changed while the models were asked."""
+    return (
+        f"Thread {thread} changed during the run ({what}), so nothing was saved for it; the next "
+        f"run of {run_date.isoformat()} takes it up"
+    )
+
+
+def _drafted_for_meanwhile(prospect: Prospect, business: Business, run_date: date) -> Decision:
+    """A Prospect whose Business was drafted for or contacted while the run drafted for it."""
+    return Decision(
+        item_kind=ItemKind.PROSPECT,
+        item_id=prospect.id,
+        subject=prospect.business_name,
+        outcome=Outcome.DEFERRED,
+        rule=SystemRule.THREAD_CHANGED,
+        reason=f"{business.name} was drafted for or contacted during the run (Thread "
+        f"{business.thread}), so nothing was saved for it; the next run of "
+        f"{run_date.isoformat()} takes it up",
+    )
+
+
+@dataclass(frozen=True)
+class _Held:
+    """What a run keeps of its plan once it sets aside what it planned against a Thread that
+    changed while the models were asked."""
+
+    reads: list[_ReadReply]
+    drafts: list[_ReplyEmail]
+    withdrawals: list[_Withdrawal]
+    #: Withdrawals left out, each of which would have put a new Draft in its Draft's place: the
+    #: Fact changes they used are deferred with them.
+    dropped: list[_Withdrawal]
+    #: Draft id -> what changed on its Thread, for each dropped withdrawal.
+    changed: dict[int, str]
+
+    @classmethod
+    def of(
+        cls,
+        moved: Mapping[str, str],
+        run_date: date,
+        reads: Sequence[_ReadReply],
+        drafts: Sequence[_ReplyEmail],
+        withdrawals: Sequence[_Withdrawal],
+        memory: Memory,
+    ) -> _Held:
+        """Set aside each reply Draft and each replacement on a Thread in ``moved``, deferring
+        the replies it answers. A withdrawal that replaces nothing (its Business is Suppressed,
+        say) still withdraws its Draft if that is still queued."""
+        reads = list(reads)
+
+        def defer(email: _ReplyEmail, thread: str) -> None:
+            reason = _thread_changed(thread, moved[thread], run_date)
+            answered = {question.reply for question in email.answers}
+            for index, read in enumerate(reads):
+                if read.reply.id in answered and not read.deferred:
+                    decision = replace(
+                        read.decision,
+                        outcome=Outcome.DEFERRED,
+                        rule=SystemRule.THREAD_CHANGED,
+                        reason=reason,
+                        role=None,
+                    )
+                    reads[index] = replace(read, decision=decision, handoffs=(), questions=())
+
+        kept_drafts = []
+        for email in drafts:
+            if email.business.thread in moved:
+                defer(email, email.business.thread)
+            else:
+                kept_drafts.append(email)
+        still_queued = {draft.id for draft in memory.queue()}
+        kept: list[_Withdrawal] = []
+        dropped: list[_Withdrawal] = []
+        for withdrawal in withdrawals:
+            thread = withdrawal.draft.thread
+            if thread not in moved:
+                kept.append(withdrawal)
+            elif withdrawal.redraft is None:
+                if withdrawal.draft.id in still_queued:
+                    kept.append(withdrawal)
+            else:
+                if isinstance(withdrawal.redraft, _ReplyEmail):
+                    defer(withdrawal.redraft, thread)
+                dropped.append(withdrawal)
+        changed = {w.draft.id: moved[w.draft.thread] for w in dropped}
+        return cls(reads, kept_drafts, kept, dropped, changed)
 
 
 @dataclass(frozen=True)
@@ -1295,14 +1429,16 @@ def _fact_change_decision(
     change: FactChange,
     withdrawn: Sequence[Draft],
     not_redrafted: Sequence[tuple[Draft, ModelError]],
+    changed_during_run: Sequence[tuple[Draft, str]],
     quoted: Sequence[OutboxEntry],
 ) -> Decision:
     """A Fact change's decision: its new detail, every queued Draft that used the old one
     (each withdrawn), and every approved email that quoted the old one, or that none did.
     A change to the detail already in force changes nothing, and says so.
 
-    When a queued Draft that used it could not be redrafted, the change is deferred: it is
-    not marked processed, so a later run of the date takes it up again."""
+    When a queued Draft that used it could not be redrafted, or its Thread changed while the run
+    redrafted it, the change is deferred: it is not marked processed, so a later run of the date
+    takes it up again."""
     if change.detail == change.was:
         reason = f'Unchanged: "{change.detail}" was already in force'
     else:
@@ -1311,13 +1447,16 @@ def _fact_change_decision(
             f"Draft {draft.id} ({draft.thread}): {' '.join(str(error).split())}"
             for draft, error in not_redrafted
         )
+        moved = ", ".join(
+            f"Draft {draft.id} ({draft.thread}): {what}" for draft, what in changed_during_run
+        )
         emails = ", ".join(
             f"Draft {entry.draft_id} to {entry.business} ({entry.thread}), approved "
             f"{entry.approved_at.isoformat()}"
             for entry in quoted
         )
         parts = [f'Now "{change.detail}"']
-        if drafts or not held:
+        if drafts or not (held or moved):
             parts.append(
                 f"queued Drafts that used it, withdrawn: {drafts}"
                 if drafts
@@ -1327,16 +1466,27 @@ def _fact_change_decision(
             parts.append(
                 f"queued Drafts that used it, not yet redrafted, so not approvable: {held}"
             )
+        if moved:
+            parts.append(
+                "queued Drafts that used it whose Thread changed during the run, left for the "
+                f"next run of the date: {moved}"
+            )
         parts.append(
             f"approved emails that quoted it: {emails}" if emails else "no approved email quoted it"
         )
         reason = "; ".join(parts)
+    if not_redrafted:
+        outcome, rule = Outcome.DEFERRED, SystemRule.MODEL_ERROR
+    elif changed_during_run:
+        outcome, rule = Outcome.DEFERRED, SystemRule.THREAD_CHANGED
+    else:
+        outcome, rule = Outcome.FACT_CHANGED, SystemRule.FACT_CHANGE
     return Decision(
         item_kind=ItemKind.FACT_CHANGE,
         item_id=change.id,
         subject=change.fact,
-        outcome=Outcome.DEFERRED if not_redrafted else Outcome.FACT_CHANGED,
-        rule=SystemRule.MODEL_ERROR if not_redrafted else SystemRule.FACT_CHANGE,
+        outcome=outcome,
+        rule=rule,
         reason=reason,
         role=next((error.role for _, error in not_redrafted), None),
     )

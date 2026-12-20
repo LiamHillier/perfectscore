@@ -597,12 +597,14 @@ class Memory:
         ).fetchone()
         return None if row is None else Prospect(json.loads(row[0]))
 
-    def withdraw_draft(self, draft_id: int, reason: str) -> None:
-        """Mark a Draft withdrawn, with the one line saying why. It can never be approved."""
-        self._db.execute(
-            "UPDATE drafts SET status = ?, withdrawn_reason = ? WHERE id = ?",
-            (DraftStatus.WITHDRAWN, reason, draft_id),
+    def withdraw_draft(self, draft_id: int, reason: str) -> bool:
+        """Mark a queued Draft withdrawn, with the one line saying why. It can never be approved.
+        A Draft that is not queued is left as it is. Returns whether it was withdrawn."""
+        cursor = self._db.execute(
+            "UPDATE drafts SET status = ?, withdrawn_reason = ? WHERE id = ? AND status = ?",
+            (DraftStatus.WITHDRAWN, reason, draft_id, DraftStatus.QUEUED),
         )
+        return cursor.rowcount == 1
 
     def draft(self, draft_id: int) -> Draft | None:
         """A Draft, whatever its status. None when there is no such Draft."""
