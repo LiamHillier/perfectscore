@@ -118,7 +118,11 @@ def test_a_stop_suppresses_the_business_by_domain_recording_the_source_and_date(
     perfect_score: Path, model: FakeModel
 ) -> None:
     add_reply(perfect_score, "B-04", "2026-12-22T08:10+10:00", RATHER_NOT)
-    model.script(Role.DECIDER, {"outcome": "stop", "reason": "Asks to stop"}, matching=RATHER_NOT)
+    model.script(
+        Role.DECIDER,
+        {"outcome": "stop", "reason": "Asks to stop", "questions": []},
+        matching=RATHER_NOT,
+    )
 
     run_day_1_approve_all_then_day_2(perfect_score, model)
 
@@ -416,7 +420,11 @@ def test_a_model_error_on_a_reply_defers_it_alone_and_a_rerun_takes_it_up(
     assert len(read_thread(perfect_score, "B-04").messages) == 1
     assert read_thread(perfect_score, "B-04").business.state is BusinessState.CONTACTED
 
-    model.script(Role.DECIDER, {"outcome": "stop", "reason": "Asks to stop"}, matching=RATHER_NOT)
+    model.script(
+        Role.DECIDER,
+        {"outcome": "stop", "reason": "Asks to stop", "questions": []},
+        matching=RATHER_NOT,
+    )
     second = run_day(perfect_score, DAY_2, model)
 
     assert [d.item_id for d in second.decisions] == ["B-04 2026-12-22T08:10+10:00"]
@@ -529,7 +537,7 @@ def test_the_decider_catches_a_stop_in_wording_no_keyword_matches(
     add_reply(perfect_score, "B-04", "2026-12-22T08:10+10:00", RATHER_NOT)
     model.script(
         Role.DECIDER,
-        {"outcome": "stop", "reason": "Asks not to\n hear from us again"},
+        {"outcome": "stop", "reason": "Asks not to\n hear from us again", "questions": []},
         matching=RATHER_NOT,
     )
 
@@ -540,7 +548,7 @@ def test_the_decider_catches_a_stop_in_wording_no_keyword_matches(
         for request in model.requests_for(Role.DECIDER)
         if any(RATHER_NOT in block.text for block in request.data)
     ]
-    assert [block.label for block in asked.data] == ["reply"]
+    assert [block.label for block in asked.data if RATHER_NOT in block.text] == ["reply"]
     assert RATHER_NOT not in asked.instructions
     b04 = reply_decision(result, "B-04")
     assert (b04.outcome, b04.rule) == (Outcome.STOP, "Stop (Decider)")
@@ -549,12 +557,12 @@ def test_the_decider_catches_a_stop_in_wording_no_keyword_matches(
     assert read_thread(perfect_score, "B-04").business.state is BusinessState.SUPPRESSED
 
 
-def test_a_reply_the_decider_finds_is_not_a_stop_is_left_as_it_is(
+def test_a_reply_the_decider_finds_is_not_a_stop_and_asks_nothing_is_left_as_it_is(
     perfect_score: Path, model: FakeModel
 ) -> None:
     result = run_day_1_approve_all_then_day_2(perfect_score, model)
 
     b01 = reply_decision(result, "B-01")
-    assert (b01.outcome, b01.rule) == (Outcome.NOT_A_STOP, "Stop (Decider)")
+    assert (b01.outcome, b01.rule) == (Outcome.NOTHING_TO_ANSWER, "Nothing asked")
     assert read_thread(perfect_score, "B-01").business.state is BusinessState.CONTACTED
     assert "B-01" not in [draft.thread for draft in list_queue(perfect_score)]

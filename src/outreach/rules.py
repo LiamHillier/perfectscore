@@ -153,6 +153,14 @@ class SystemRule(StrEnum):
     STOP_DECIDER = "Stop (Decider)"
     #: A reply named a Thread that does not exist.
     UNKNOWN_THREAD = "Unknown Thread"
+    #: A reply's questions were all answered from the Fact sheet.
+    FACT_SHEET = "Fact sheet"
+    #: A reply asked a question on one of the rules file's Hand-off topics.
+    HANDOFF_TOPIC = "Hand-off topic"
+    #: A reply asked a question the Fact sheet does not cover, on no Hand-off topic.
+    NOT_ON_FACT_SHEET = "Not on the Fact sheet"
+    #: A reply that is not a Stop asked nothing.
+    NOTHING_ASKED = "Nothing asked"
     #: The item's Draft failed a code check, so it went to a person.
     DRAFT_CHECK = "Draft check"
     #: The item's Draft failed the Reviewer, so it went to a person.

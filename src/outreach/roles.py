@@ -7,12 +7,23 @@ notes go to the Decider only: neither the Writer nor the Reviewer receives them.
 
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from outreach.client import Identity
-from outreach.domain import CheckResult, Decision, ItemKind, Outcome, Prospect, Reply
+from outreach.domain import (
+    CheckResult,
+    Decision,
+    ItemKind,
+    Message,
+    MessageKind,
+    Outcome,
+    Prospect,
+    Question,
+    Reply,
+)
 from outreach.model import DataBlock, Model, ModelError, ModelRequest, Role
 from outreach.rules import SystemRule
 
@@ -94,62 +105,141 @@ def decide_prospect(model: Model, prospect: Prospect, judgement_rules: Sequence[
     )
 
 
+class AskedQuestion(BaseModel):
+    """One question or request a reply makes, as the Decider reads it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    summary: str = Field(description="The question in one short line, in your own words.")
+    quote: str = Field(
+        description="The words it was asked in, copied exactly from the reply, and no more."
+    )
+    facts: list[str] = Field(
+        description=(
+            "The name of every Fact that answers it, exactly as the fact sheet names it. Empty "
+            "when the fact sheet does not answer it in full."
+        )
+    )
+    topic: str | None = Field(
+        description="The Hand-off topic it is on, exactly as listed; null when it is on none."
+    )
+
+
 class ReplyVerdict(BaseModel):
     """The Decider's answer about one reply."""
 
     model_config = ConfigDict(extra="forbid")
 
-    outcome: Literal["stop", "not_stop"] = Field(
+    outcome: Literal["stop", "not_stop", "unsure"] = Field(
         description=(
-            '"stop" when the reply asks, in any wording, not to be contacted again; '
-            'otherwise "not_stop".'
+            '"stop" when the reply asks, in any wording, not to be contacted again; "unsure" '
+            'when you cannot tell whether it does, or what it asks; otherwise "not_stop".'
         )
     )
     reason: str = Field(description="Why, in one short line.")
+    questions: list[AskedQuestion] = Field(
+        description=(
+            'For "not_stop", every question or request the reply makes, in the order it makes '
+            "them; empty when it makes none. Empty for the other outcomes."
+        )
+    )
 
 
 _DECIDER_ON_A_REPLY = """\
-You are the Decider in a pipeline that introduces a business by email to other local
-businesses that could refer people to it, and carries on the conversation with each. One of
-them has replied: its reply is in the "reply" data block.
+You are the Decider in a pipeline that introduces {name} by email to other local businesses
+that could refer people to it, and carries on the conversation with each. One of them has
+replied: its reply is in the "reply" data block, and the conversation before it is in the
+"thread" data block. The "fact sheet" data block holds the only Facts an answer may use.
 
-Decide whether the reply is a Stop: a request, in any wording, not to be contacted again,
+First decide whether the reply is a Stop: a request, in any wording, not to be contacted again,
 such as asking to be removed from a list, to unsubscribe, or for the emails to stop. Answer
-"stop" if it is and "not_stop" if it is not. Give your reason in one short line."""
+"stop" if it is.
+
+Otherwise answer "not_stop", and list every question or request the reply makes. For each, give
+a one-line summary, the words it was asked in copied exactly from the reply, the name of every
+Fact that answers it, and the Hand-off topic it is on, if any. Name no Fact for a question the
+fact sheet does not answer in full. A question on any of these Hand-off topics always goes to a
+person, whatever the fact sheet says:
+
+{topics}
+
+Answer "unsure" when you cannot tell whether the reply is a Stop or what it asks, so that a
+person reads it. Give your reason in one short line."""
 
 
-def decide_reply(model: Model, reply: Reply, business: str) -> Decision:
-    """The Decider's decision on whether a reply that held no Stop keyword is a Stop.
+@dataclass(frozen=True)
+class ReplyReading:
+    """What the Decider read in a reply that held no Stop keyword."""
 
-    ``business`` is the name of the Business whose Thread the reply is on.
+    #: "stop", "unsure", or "not_stop" with the questions the reply asks.
+    outcome: Literal["stop", "not_stop", "unsure"]
+    #: Why, in one line.
+    reason: str
+    #: For "not_stop", every question the reply asks, in order; none for the other outcomes.
+    questions: tuple[Question, ...] = ()
+
+
+def decide_reply(
+    model: Model,
+    identity: Identity,
+    reply: Reply,
+    thread: Sequence[Message],
+    facts: Mapping[str, str],
+    handoff_topics: Sequence[str],
+) -> ReplyReading:
+    """The Decider's reading of a reply that held no Stop keyword, against its Thread so far
+    (``thread``, the messages before it) and the Fact sheet in force.
+
+    Raises ModelError when the Decider names a Fact or a Hand-off topic that does not exist.
     """
     request = ModelRequest(
         role=Role.DECIDER,
-        instructions=_DECIDER_ON_A_REPLY,
-        data=(DataBlock("reply", reply.message),),
+        instructions=_DECIDER_ON_A_REPLY.format(name=identity.name, topics=_listed(handoff_topics)),
+        data=(
+            DataBlock("fact sheet", _fact_sheet(facts)),
+            DataBlock("thread", _thread(thread)),
+            DataBlock("reply", reply.message),
+        ),
         output=ReplyVerdict,
     )
     verdict = model.ask(request).output
     reason = _one_line(verdict.reason).rstrip(".")
-    match verdict.outcome:
-        case "stop":
-            outcome, reason = Outcome.STOP, f"Caught by the Decider: {reason}"
-        case "not_stop":
-            outcome = Outcome.NOT_A_STOP
-    return Decision(
-        item_kind=ItemKind.REPLY,
-        item_id=reply.id,
-        subject=business,
-        outcome=outcome,
-        rule=SystemRule.STOP_DECIDER,
-        reason=reason,
-    )
+    if verdict.outcome != "not_stop":
+        return ReplyReading(verdict.outcome, reason)
+    topics = {topic.casefold(): topic for topic in handoff_topics}
+    questions = []
+    for asked in verdict.questions:
+        unknown = [name for name in asked.facts if name not in facts]
+        if unknown:
+            raise ModelError(f"the Decider named Facts there are not: {', '.join(unknown)}")
+        topic = None
+        if asked.topic is not None:
+            topic = topics.get(asked.topic.strip().casefold())
+            if topic is None:
+                raise ModelError(f"the Decider named a Hand-off topic there is not: {asked.topic}")
+        questions.append(
+            Question(
+                reply=reply.id,
+                summary=_one_line(asked.summary).rstrip("."),
+                # Kept as given, so that it can be found in the reply word for word.
+                quote=asked.quote.strip(),
+                facts=tuple(dict.fromkeys(asked.facts)),
+                topic=topic,
+            )
+        )
+    return ReplyReading("not_stop", reason, tuple(questions))
 
 
 def _numbered(judgement_rules: Sequence[str]) -> str:
     if not judgement_rules:
         return "(The Client has no Judgement rules.)"
     return "\n".join(f"{number}. {rule}" for number, rule in enumerate(judgement_rules, 1))
+
+
+def _listed(items: Sequence[str]) -> str:
+    if not items:
+        return "(There are none.)"
+    return "\n".join(f"- {item}" for item in items)
 
 
 def _rule_applied(number: int | None, judgement_rules: Sequence[str]) -> str:
@@ -218,6 +308,71 @@ def write_first_email(
         ),
         output=WrittenEmail,
     )
+    return _written(model, request, facts)
+
+
+_REPLY = """\
+Write the next email in the conversation in the "thread" data block: {name}'s answer to the
+business's latest reply. Answer each question in the "questions to answer" data block from the
+Facts named beside it, and answer first: the email opens with the answer. Keep it shorter than
+the message it answers. Don't repeat anything the thread has already said."""
+
+_FOLLOW_UP = """\
+The questions in the "for a person" data block are not answered from the fact sheet: a member of
+the team will follow up on them. Say so, without naming a time or a day, and say nothing else
+about them."""
+
+_INTRODUCE = """\
+Nothing from {name} has been sent in this conversation yet, so introduce {name} in a sentence
+as well."""
+
+
+def write_reply(
+    model: Model,
+    skill: str,
+    identity: Identity,
+    facts: Mapping[str, str],
+    thread: Sequence[Message],
+    answer: Sequence[Question],
+    follow_up: Sequence[Question] = (),
+) -> WrittenEmail:
+    """The Writer's reply in a Thread, from the Skill, identity and Facts, with the whole
+    Thread so far (``thread``, every message in order) as context.
+
+    It answers the questions in ``answer`` from the Facts, and says a member of the team will
+    follow up on those in ``follow_up``.
+    """
+    task = _REPLY.format(name=identity.name)
+    if follow_up:
+        task += "\n\n" + _FOLLOW_UP
+    if not any(message.kind is MessageKind.EMAIL for message in thread):
+        task += "\n\n" + _INTRODUCE.format(name=identity.name)
+    data = [
+        DataBlock("fact sheet", _fact_sheet(facts)),
+        DataBlock("thread", _thread(thread)),
+        DataBlock("questions to answer", _questions(answer, with_facts=True)),
+    ]
+    if follow_up:
+        data.append(DataBlock("for a person", _questions(follow_up, with_facts=False)))
+    request = ModelRequest(
+        role=Role.WRITER,
+        instructions=_WRITER.format(
+            skill=skill,
+            sender_name=identity.sender_name,
+            name=identity.name,
+            sign_off=identity.sign_off,
+            task=task,
+        ),
+        data=tuple(data),
+        output=WrittenEmail,
+    )
+    return _written(model, request, facts)
+
+
+def _written(
+    model: Model, request: ModelRequest[WrittenEmail], facts: Mapping[str, str]
+) -> WrittenEmail:
+    """The Writer's email. Raises ModelError when it names a Fact it was not given."""
     email = model.ask(request).output
     unknown = [name for name in email.facts_used if name not in facts]
     if unknown:
@@ -256,7 +411,8 @@ address, phone number, price, person's name or time they do not give. Otherwise 
 "pass". Give your reason in one short line, naming the claim for a fail.
 
 Greetings, courtesies, the sign-off ({sign_off}) and the closing unsubscribe line are not
-claims: do not judge them."""
+claims: do not judge them. Nor is saying that a member of the team will follow up on something,
+so long as it names no time or day."""
 
 
 def review_draft(
@@ -280,6 +436,29 @@ def review_draft(
 
 def _fact_sheet(facts: Mapping[str, str]) -> str:
     return "\n".join(f"{name}: {detail}" for name, detail in facts.items())
+
+
+def _thread(messages: Sequence[Message]) -> str:
+    """A Thread's messages in order, each headed by who wrote it and when."""
+    if not messages:
+        return "(Nothing yet.)"
+    return "\n\n".join(
+        f"[{_FROM[message.kind]}, {message.at.isoformat()}]\n"
+        + (f"Subject: {message.subject}\n" if message.subject is not None else "")
+        + message.text
+        for message in messages
+    )
+
+
+_FROM = {MessageKind.EMAIL: "Our email", MessageKind.REPLY: "Their reply"}
+
+
+def _questions(questions: Sequence[Question], *, with_facts: bool) -> str:
+    return "\n".join(
+        f'- {question.summary} (asked as: "{question.quote}")'
+        + (f"; answered by: {', '.join(question.facts)}" if with_facts else "")
+        for question in questions
+    )
 
 
 def _as_json(fields: Mapping[str, str]) -> str:

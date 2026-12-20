@@ -12,6 +12,7 @@ from contextlib import closing, contextmanager
 from dataclasses import asdict
 from datetime import date, datetime
 from pathlib import Path
+from typing import Any
 
 from outreach.domain import (
     Alert,
@@ -31,6 +32,7 @@ from outreach.domain import (
     OutboxEntry,
     Outcome,
     Prospect,
+    Question,
     Reply,
     RoleUsage,
     RuleFailure,
@@ -115,7 +117,8 @@ CREATE TABLE IF NOT EXISTS drafts (
     facts_used TEXT NOT NULL,   -- JSON list of Fact names
     status TEXT NOT NULL,       -- a DraftStatus
     checks TEXT NOT NULL,       -- JSON list of {"name", "passed", "reason"}, in the order run
-    withdrawn_reason TEXT       -- why a withdrawn Draft was withdrawn; NULL otherwise
+    withdrawn_reason TEXT,      -- why a withdrawn Draft was withdrawn; NULL otherwise
+    answers TEXT NOT NULL DEFAULT '[]'  -- JSON list of the Questions a reply answers, in order
 );
 
 -- Every Hand-off, in the order opened (id).
@@ -130,7 +133,8 @@ CREATE TABLE IF NOT EXISTS handoffs (
     summary TEXT NOT NULL,      -- one line
     draft_id INTEGER REFERENCES drafts (id),  -- the failed Draft it carries, if any
     status TEXT NOT NULL,       -- a HandOffStatus
-    note TEXT                   -- written by the person who resolved it
+    note TEXT,                  -- written by the person who resolved it
+    question TEXT               -- JSON: the uncovered Question it carries; NULL if none
 );
 
 -- The key of every item a run has finished with. An item is processed once per run date.
@@ -204,17 +208,22 @@ CREATE TABLE IF NOT EXISTS outbox (
 
 _SELECT_DRAFTS = (
     "SELECT d.id, b.thread, b.name, d.recipient, d.subject, d.text, d.facts_used, d.status,"
-    " d.checks, d.withdrawn_reason, e.text, e.checks, e.edited_at"
+    " d.checks, d.withdrawn_reason, e.text, e.checks, e.edited_at, d.answers"
     " FROM drafts d JOIN businesses b USING (domain)"
     " LEFT JOIN draft_edits e ON e.draft_id = d.id"
 )
 
 _SELECT_HANDOFFS = (
     "SELECT id, run_id, item_kind, item_id, thread, business, cause, summary, draft_id, status,"
-    " note FROM handoffs"
+    " note, question FROM handoffs"
 )
 
 _SELECT_MESSAGES = "SELECT domain, kind, at, subject, text, draft_id FROM messages"
+
+
+def _question(stored: dict[str, Any]) -> Question:
+    """A Question as memory stores it: a JSON object of its fields."""
+    return Question(**{**stored, "facts": tuple(stored["facts"])})
 
 
 def _message(kind: str, at: str, subject: str | None, text: str, draft_id: int | None) -> Message:
@@ -398,11 +407,12 @@ class Memory:
         cause: HandOffCause,
         summary: str,
         draft_id: int | None = None,
+        question: Question | None = None,
     ) -> int:
-        """Open a Hand-off."""
+        """Open a Hand-off, with the failed Draft or the uncovered question it carries, if any."""
         cursor = self._db.execute(
             "INSERT INTO handoffs (run_id, item_kind, item_id, thread, business, cause, summary,"
-            " draft_id, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " draft_id, status, question) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 run_id,
                 item_kind,
@@ -413,6 +423,7 @@ class Memory:
                 summary,
                 draft_id,
                 HandOffStatus.OPEN,
+                None if question is None else json.dumps(asdict(question)),
             ),
         )
         assert cursor.lastrowid is not None
@@ -428,12 +439,13 @@ class Memory:
         facts_used: Sequence[str],
         checks: Sequence[CheckResult],
         status: DraftStatus,
+        answers: Sequence[Question] = (),
     ) -> int:
-        """Add a Draft, queued or failed, with every check's result, to the Thread of a
-        Business already drafted for."""
+        """Add a Draft, queued or failed, with every check's result and, for a reply, the
+        questions it answers, to the Thread of a Business already drafted for."""
         cursor = self._db.execute(
             "INSERT INTO drafts (run_id, domain, recipient, subject, text, facts_used, status,"
-            " checks) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            " checks, answers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 run_id,
                 domain,
@@ -443,6 +455,7 @@ class Memory:
                 json.dumps(list(facts_used)),
                 status,
                 json.dumps([asdict(check) for check in checks]),
+                json.dumps([asdict(question) for question in answers]),
             ),
         )
         assert cursor.lastrowid is not None
@@ -639,14 +652,27 @@ class Memory:
 
     def _draft_origins(self, domain: str) -> dict[int, tuple[date | None, str | None]]:
         """Draft id -> the date of the run that wrote it, and the one-line reason of the
-        decision on a Prospect of the Business that drafted it in that run."""
+        decision that drafted it in that run: for a first email, the decision on a Prospect of
+        the Business; for a reply, the decision on the latest reply it answers."""
         rows = self._db.execute(
-            "SELECT d.id, r.run_date, (SELECT dec.reason FROM decisions dec"
+            "SELECT d.id, r.run_date, CASE WHEN d.answers = '[]' THEN"
+            " (SELECT dec.reason FROM decisions dec"
             "  JOIN prospects p ON p.run_date = r.run_date AND p.prospect_id = dec.item_id"
             "  WHERE dec.run_id = d.run_id AND dec.item_kind = ? AND dec.outcome = ?"
             "  AND p.domain = d.domain ORDER BY dec.id LIMIT 1)"
+            " ELSE (SELECT dec.reason FROM decisions dec, json_each(d.answers) answer"
+            "  WHERE dec.run_id = d.run_id AND dec.item_kind = ?"
+            "  AND dec.item_id = json_extract(answer.value, '$.reply') AND dec.outcome IN (?, ?)"
+            "  ORDER BY dec.id DESC LIMIT 1) END"
             " FROM drafts d LEFT JOIN runs r ON r.id = d.run_id WHERE d.domain = ?",
-            (ItemKind.PROSPECT, Outcome.DRAFT, domain),
+            (
+                ItemKind.PROSPECT,
+                Outcome.DRAFT,
+                ItemKind.REPLY,
+                Outcome.DRAFT,
+                Outcome.DRAFT_AND_HAND_OFF,
+                domain,
+            ),
         )
         return {
             draft_id: (None if run_date is None else date.fromisoformat(run_date), reason)
@@ -736,6 +762,7 @@ class Memory:
                 withdrawn_reason=withdrawn_reason,
                 writer_text=None if edited_text is None else text,
                 edited_at=None if edited_at is None else datetime.fromisoformat(edited_at),
+                answers=tuple(_question(answer) for answer in json.loads(answers)),
             )
             for (
                 id_,
@@ -751,6 +778,7 @@ class Memory:
                 edited_text,
                 edited_checks,
                 edited_at,
+                answers,
             ) in rows
         ]
 
@@ -786,6 +814,7 @@ class Memory:
         draft_id: int | None,
         status: str,
         note: str | None,
+        question: str | None,
     ) -> HandOff:
         return HandOff(
             id=id_,
@@ -799,6 +828,7 @@ class Memory:
             item_id=item_id,
             draft=None if draft_id is None else self._draft(draft_id),
             note=note,
+            question=None if question is None else _question(json.loads(question)),
         )
 
     def _draft(self, draft_id: int) -> Draft:

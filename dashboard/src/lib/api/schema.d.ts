@@ -315,6 +315,11 @@ export interface components {
             writer_text?: string | null;
             /** Edited At */
             edited_at?: string | null;
+            /**
+             * Answers
+             * @default []
+             */
+            answers: components["schemas"]["Question"][];
         };
         /**
          * DraftEdit
@@ -443,7 +448,7 @@ export interface components {
          * @description What a run decided for an item.
          * @enum {string}
          */
-        Outcome: "eligible" | "draft" | "skip" | "hand off" | "stop" | "not a stop" | "deferred" | "fact changed" | "withdrawn";
+        Outcome: "eligible" | "draft" | "skip" | "hand off" | "stop" | "draft and hand off" | "nothing to answer" | "deferred" | "fact changed" | "withdrawn";
         /**
          * Problem
          * @description Why a request was refused or found nothing, in one line.
@@ -464,6 +469,28 @@ export interface components {
             fields: {
                 [key: string]: string;
             };
+        };
+        /**
+         * Question
+         * @description A question a reply asks, as the Decider read it.
+         *
+         *     The Fact sheet covers it when Facts answer it and it is on no Hand-off topic. One on a
+         *     Hand-off topic is never covered, whatever Facts the Decider named.
+         */
+        Question: {
+            /** Reply */
+            reply: string;
+            /** Summary */
+            summary: string;
+            /** Quote */
+            quote: string;
+            /**
+             * Facts
+             * @default []
+             */
+            facts: string[];
+            /** Topic */
+            topic?: string | null;
         };
         /**
          * RuleFailure

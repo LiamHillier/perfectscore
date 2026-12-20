@@ -8,6 +8,7 @@ import pytest
 from outreach import approve_all, list_handoffs, list_queue, list_runs
 from outreach.cli import ExitCode, main
 from outreach.model import Role
+from tests.answer_key import answer_day_2
 from tests.conftest import ELIGIBLE, FIRST_EMAIL
 from tests.fakes.model import FakeModel
 
@@ -57,7 +58,7 @@ def test_run_prints_each_reply_before_the_prospects_with_its_outcome_and_reason(
     assert status == ExitCode.COMPLETED
     assert "Read: 2 Prospects, 5 replies" in report
     [outcomes] = [line for line in report.splitlines() if line.startswith("Outcomes: ")]
-    for tally in ("draft 1", "skip 1", "stop 1", "not a stop 4"):
+    for tally in ("draft 1", "skip 1", "stop 1", "nothing to answer 4"):
         assert tally in outcomes
     replies, prospects = ["B-01", "B-02", "B-03", "B-09", "B-14"], ["B-15", "B-16"]
     assert [row.split()[0] for row in rows] == [*replies, *prospects]
@@ -381,3 +382,27 @@ def test_a_stopped_run_exits_with_the_error_code_and_says_why(
     assert f"{fact_sheet}: file is missing" in err
     [alert] = (clients_dir / "perfect-score" / "alerts").iterdir()
     assert str(alert) in err
+
+
+def test_handoffs_and_queue_show_what_a_reply_asked_and_what_its_draft_answers(
+    clients_dir: Path, model: FakeModel, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(clients_dir, "perfect-score", "2026-12-21", model=model)
+    approve_all(clients_dir / "perfect-score", datetime(2026, 12, 21, 16, 30).astimezone())
+    answer_day_2(model)
+    run(clients_dir, "perfect-score", "2026-12-22", model=model)
+    capsys.readouterr()
+
+    handoffs(clients_dir, "perfect-score")
+    listing = capsys.readouterr().out
+    queue(clients_dir, "perfect-score")
+    waiting = capsys.readouterr().out
+
+    assert "Cause: hand-off topic (referral fees)" in listing
+    assert "Summary: Whether Perfect Score pays referral fees" in listing
+    assert 'Asked as: "do you pay referral fees?"' in listing
+    assert "Cause: hand-off topic (call-backs)" in listing
+    assert (
+        "Answers: What Perfect Score does for declined customers; How quickly they can be seen"
+        in waiting
+    )

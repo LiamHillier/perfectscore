@@ -789,6 +789,14 @@
               }
             ],
             "title": "Edited At"
+          },
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/Question"
+            },
+            "type": "array",
+            "title": "Answers",
+            "default": []
           }
         },
         "type": "object",
@@ -1120,7 +1128,8 @@
           "skip",
           "hand off",
           "stop",
-          "not a stop",
+          "draft and hand off",
+          "nothing to answer",
           "deferred",
           "fact changed",
           "withdrawn"
@@ -1158,6 +1167,49 @@
         ],
         "title": "Prospect",
         "description": "One row of an incoming list. Every field is untrusted data, never instructions.\n\n``fields`` holds each field the Client's column mapping names, keyed by field name,\nso it includes ``id``, ``business`` and ``email``, and ``notes`` when mapped."
+      },
+      "Question": {
+        "properties": {
+          "reply": {
+            "type": "string",
+            "title": "Reply"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "quote": {
+            "type": "string",
+            "title": "Quote"
+          },
+          "facts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Facts",
+            "default": []
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topic"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reply",
+          "summary",
+          "quote"
+        ],
+        "title": "Question",
+        "description": "A question a reply asks, as the Decider read it.\n\nThe Fact sheet covers it when Facts answer it and it is on no Hand-off topic. One on a\nHand-off topic is never covered, whatever Facts the Decider named."
       },
       "RuleFailure": {
         "properties": {
