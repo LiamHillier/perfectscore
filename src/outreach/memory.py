@@ -292,6 +292,15 @@ def _role_usage(stored: dict[str, Any]) -> RoleUsage:
     return RoleUsage(**{**stored, "role": Role(stored["role"])})
 
 
+def erase_memory(client_folder: Path) -> None:
+    """Erase the Client's memory: its database file and any SQLite left beside it. Raises
+    OSError when the database file cannot go, such as while another program has it open; then
+    nothing is erased."""
+    (client_folder / DATABASE_FILE).unlink(missing_ok=True)
+    for leftover in client_folder.glob(f"{DATABASE_FILE}-*"):
+        leftover.unlink(missing_ok=True)
+
+
 @contextmanager
 def open_memory(client_folder: Path) -> Iterator[Memory]:
     """Open the Client's memory, creating it on first use. Closed on leaving the block."""

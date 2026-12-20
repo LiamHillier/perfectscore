@@ -24,8 +24,8 @@ from outreach import (
     run_next_date,
     start_over,
 )
+from outreach.client import MOVED_ASIDE
 from outreach.model import Role
-from outreach.simulation import MOVED_ASIDE
 from tests.answer_key import answer_day_2
 from tests.conftest import FIRST_EMAIL
 from tests.fakes.held import HeldModel, Running
