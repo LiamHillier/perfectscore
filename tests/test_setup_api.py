@@ -18,7 +18,7 @@ SETUP = "/api/clients/perfect-score/setup"
 
 @pytest.fixture
 def api(perfect_score: Path) -> Iterator[TestClient]:
-    with TestClient(create_app(perfect_score)) as client:
+    with TestClient(create_app(perfect_score.parent)) as client:
         yield client
 
 
@@ -96,7 +96,7 @@ def test_a_rules_file_that_fails_validation_is_reported_not_refused(
 def test_another_client_is_served_its_own_setup(tmp_path: Path) -> None:
     tidewater = make_tidewater(tmp_path)
 
-    with TestClient(create_app(tidewater)) as api:
+    with TestClient(create_app(tidewater.parent)) as api:
         setup = api.get("/api/clients/tidewater/setup").json()
 
     assert setup["identity"]["name"] == "Tidewater Home Loans"

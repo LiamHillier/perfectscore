@@ -1,14 +1,15 @@
 """The dashboard's API, and the built dashboard: a thin adapter over the core.
 
-One process serves one Client: ``create_app`` takes its folder. Every endpoint names the
-Client, calls the core's public interface and returns what it returns; nothing here decides
-anything. Approval, editing and drafting from a Hand-off read the clock and pass the time to the
-core; drafting, and a run the simulation starts, ask the real model, set up from the environment
-file, read each time they ask. Running the last date again without the Fact sheet asks no model,
-so it needs no model settings. A run's date is always the Client's next inbox date, never the
-clock. No endpoint changes a rule or a setting; the Client's data files (the Fact sheet, the
-do-not-contact list and the inbox dates' files) are changed only through the core, which checks
-each change as a run would read it.
+One process serves every Client in a clients folder: ``create_app`` takes the folder. Every
+endpoint but the list of Clients names its Client, which is found in the folder each time, so a
+Client added while the server runs is served at once. Each calls the core's public interface and
+returns what it returns; nothing here decides anything. Approval, editing and drafting from a
+Hand-off read the clock and pass the time to the core; drafting, and a run the simulation
+starts, ask the real model, set up from the environment file, read each time they ask. Running
+the last date again without the Fact sheet asks no model, so it needs no model settings. A run's
+date is always the Client's next inbox date, never the clock. No endpoint changes a rule or a
+setting; a Client's data files (the Fact sheet, the do-not-contact list and the inbox dates'
+files) are changed only through the core, which checks each change as a run would read it.
 
 Everything outside ``/api`` is the dashboard's built files (``dashboard/dist``), with any other
 path answered by its ``index.html``, so a deep link opens the right screen.
@@ -32,12 +33,14 @@ from outreach import (
     AnthropicModel,
     ApproveAllResult,
     ClientFolderError,
+    ClientNameError,
     DataFiles,
     Draft,
     GuidanceDraft,
     HandOff,
     HandOffOpener,
     InboxFile,
+    ListedClient,
     Model,
     ModelError,
     NotFoundError,
@@ -57,6 +60,8 @@ from outreach import (
     approve_all,
     draft_from_handoff,
     edit_draft,
+    find_client,
+    list_clients,
     list_outbox,
     list_run_decisions,
     list_runs,
@@ -128,10 +133,13 @@ class Problem(BaseModel):
     detail: str
 
 
-class ServedClient(BaseModel):
-    """The Client this process serves, named as the API names it: its folder's name."""
+class ClientList(BaseModel):
+    """Every Client in the clients folder, by folder name, and the one the dashboard opens on."""
 
-    client: str
+    clients: list[ListedClient]
+    #: The Client ``serve`` named, while the folder holds it; otherwise the first by name. None
+    #: when the folder holds no Client.
+    opens_on: str | None
 
 
 class ClientName(BaseModel):
@@ -184,17 +192,23 @@ class InboxDateFiles(BaseModel):
 
 
 def create_app(
-    client_folder: Path, dashboard: Path = DASHBOARD_DIST, env_file: Path = ENV_FILE
+    clients_dir: Path,
+    dashboard: Path = DASHBOARD_DIST,
+    env_file: Path = ENV_FILE,
+    *,
+    opens_on: str | None = None,
 ) -> FastAPI:
-    """The API for one Client's folder, and the dashboard built into ``dashboard``. Drafting from
-    a Hand-off asks the real model, set up from ``env_file`` each time it is asked."""
+    """The API for every Client in ``clients_dir``, and the dashboard built into ``dashboard``,
+    which opens on the Client ``opens_on`` names, or else the first by name. Drafting from a
+    Hand-off asks the real model, set up from ``env_file`` each time it is asked."""
     app = FastAPI(
         title="Partner outreach",
         summary="The dashboard's API. Nothing is sent from here.",
         version="0.1.0",
         generate_unique_id_function=_operation_id,
     )
-    app.state.client_folder = client_folder
+    app.state.clients_dir = clients_dir
+    app.state.opens_on = opens_on
     app.state.env_file = env_file
     app.include_router(_api)
     _handle_core_errors(app)
@@ -205,16 +219,14 @@ def create_app(
 def openapi_document() -> str:
     """The API's OpenAPI document, as ``dashboard/openapi.json`` holds it. It is the same for
     every Client."""
-    document = create_app(Path("client")).openapi()
+    document = create_app(Path("clients")).openapi()
     return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
 
 
 def client_folder(client: str, request: Request) -> Path:
-    """The served Client's folder. Any other Client is not found."""
-    folder: Path = request.app.state.client_folder
-    if client != folder.name:
-        raise NotFoundError(f"there is no Client {client} here")
-    return folder
+    """The named Client's folder in the clients folder. A Client it does not hold is not found;
+    a name that would leave it, such as a path or ``..``, is refused."""
+    return find_client(request.app.state.clients_dir, client)
 
 
 ClientFolder = Annotated[Path, Depends(client_folder)]
@@ -222,8 +234,8 @@ ClockDep = Annotated[Clock, Depends(get_clock)]
 ModelDep = Annotated[Model, Depends(get_model)]
 HandOffOpenerDep = Annotated[HandOffOpener | None, Depends(get_handoff_opener)]
 
-_NOT_FOUND: dict[int | str, dict[str, Any]] = {404: {"model": Problem}}
-_REFUSED: dict[int | str, dict[str, Any]] = {404: {"model": Problem}, 409: {"model": Problem}}
+_NOT_FOUND: dict[int | str, dict[str, Any]] = {400: {"model": Problem}, 404: {"model": Problem}}
+_REFUSED: dict[int | str, dict[str, Any]] = {**_NOT_FOUND, 409: {"model": Problem}}
 _DRAFTING: dict[int | str, dict[str, Any]] = {
     **_REFUSED,
     502: {"model": Problem},
@@ -234,11 +246,17 @@ _RUNNING: dict[int | str, dict[str, Any]] = {**_REFUSED, 503: {"model": Problem}
 _api = APIRouter(prefix="/api")
 
 
-@_api.get("/served-client")
-def served_client(request: Request) -> ServedClient:
-    """The Client this process was started for."""
-    folder: Path = request.app.state.client_folder
-    return ServedClient(client=folder.name)
+@_api.get("/clients")
+def get_clients(request: Request) -> ClientList:
+    """Every folder in the clients folder holding an identity file, by folder name, read fresh:
+    each with the name and short line its identity file gives, or its folder's name and why the
+    file fails validation. And the Client the dashboard opens on."""
+    clients = list_clients(request.app.state.clients_dir)
+    names = [listed.client for listed in clients]
+    named: str | None = request.app.state.opens_on
+    return ClientList(
+        clients=clients, opens_on=named if named in names else next(iter(names), None)
+    )
 
 
 @_api.get("/clients/{client}", responses=_NOT_FOUND)
@@ -417,6 +435,7 @@ def _handle_core_errors(app: FastAPI) -> None:
 
         return respond
 
+    app.add_exception_handler(ClientNameError, handler(400))
     app.add_exception_handler(NotFoundError, handler(404))
     app.add_exception_handler(RefusedError, handler(409))
     app.add_exception_handler(ClientFolderError, handler(422))

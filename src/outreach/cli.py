@@ -12,9 +12,10 @@
     outreach draft <client> <hand-off> --guidance TEXT [--clients DIR]
     outreach runs <client> [--clients DIR]
     outreach decisions <client> [--run N] [--clients DIR]
-    outreach serve <client> [--clients DIR] [--host HOST] [--port PORT]
+    outreach serve [client] [--clients DIR] [--host HOST] [--port PORT]
 
-A Client is named by its folder under the clients folder. Approval, editing and drafting from a
+A Client is named by its folder under the clients folder. ``serve`` serves every Client in it; a
+Client named there is only the one the dashboard opens on. Approval, editing and drafting from a
 Hand-off read the clock and pass the time to the core, which never reads it. A run, and drafting
 from a Hand-off, ask the real model, set up from the project's environment file (.env; see
 .env.example). The same file says whether a run opens its Hand-offs through the MCP server
@@ -47,13 +48,14 @@ from outreach import (
     approve_all,
     draft_from_handoff,
     edit_draft,
+    find_client,
+    list_clients,
     list_decisions,
     list_handoffs,
     list_outbox,
     list_queue,
     list_runs,
     now,
-    read_identity,
     read_settings,
     read_thread,
     reject,
@@ -104,6 +106,12 @@ def main(
     incomplete environment file stops the command before the run starts.
     """
     args = _parser().parse_args(argv)
+    if args.command == "serve":
+        try:
+            return _serve(_server_config(args, env_file))
+        except (ClientFolderError, NotFoundError) as error:
+            sys.stderr.write(f"error: {error}\n")
+            return ExitCode.ERROR
     folder: Path = args.clients / args.client
     try:
         match args.command:
@@ -140,8 +148,6 @@ def main(
                 return ExitCode.COMPLETED
             case "decisions":
                 return _decisions(folder, args.run)
-            case "serve":
-                return _serve(folder, _server_config(args, env_file))
         settings = read_settings(env_file)
         opener = settings.handoff_opener()
         result = run_day(folder, args.run_date, model or AnthropicModel(settings.model()), opener)
@@ -233,8 +239,9 @@ def _draft(folder: Path, handoff_id: int, guidance: str, model: Model) -> ExitCo
 
 def server_config(argv: Sequence[str], *, env_file: Path = ENV_FILE) -> uvicorn.Config:
     """The server ``outreach serve`` starts for the command line ``argv``: the API and the built
-    dashboard for one Client, on the host and port it names. Built, not started. Raises
-    ClientFolderError when the Client has no folder."""
+    dashboard for every Client in the clients folder, opening on the Client it names, on the host
+    and port it names. Built, not started. Raises ClientFolderError when there is no clients
+    folder, and NotFoundError when it holds no Client by the name given."""
     args = _parser().parse_args(argv)
     if args.command != "serve":
         raise ValueError(f"not a serve command line: {' '.join(argv)}")
@@ -242,19 +249,20 @@ def server_config(argv: Sequence[str], *, env_file: Path = ENV_FILE) -> uvicorn.
 
 
 def _server_config(args: argparse.Namespace, env_file: Path) -> uvicorn.Config:
-    folder: Path = args.clients / args.client
-    read_identity(folder)
-    app = create_app(folder, env_file=env_file)
+    clients_dir: Path = args.clients
+    list_clients(clients_dir)
+    if args.client is not None:
+        find_client(clients_dir, args.client)
+    app = create_app(clients_dir, env_file=env_file, opens_on=args.client)
     return uvicorn.Config(app, host=args.host, port=args.port, log_level="warning")
 
 
-def _serve(folder: Path, config: uvicorn.Config) -> ExitCode:
-    """Serve the API and the built dashboard for one Client until stopped. No Node is needed.
-    Drafting from a Hand-off through it asks the real model, set up from the environment file
-    when asked."""
+def _serve(config: uvicorn.Config) -> ExitCode:
+    """Serve the API and the built dashboard for every Client in the clients folder until
+    stopped. No Node is needed. Drafting from a Hand-off through it asks the real model, set up
+    from the environment file when asked."""
     sys.stdout.write(
-        f"Serving the dashboard for {read_identity(folder).name} at "
-        f"http://{config.host}:{config.port}/\n"
+        f"Serving the dashboard at http://{config.host}:{config.port}/\n"
         "Nothing is sent from here. Press Ctrl+C to stop.\n"
     )
     sys.stdout.flush()
@@ -274,14 +282,15 @@ def _exit_code(status: RunStatus) -> ExitCode:
 
 
 def _parser() -> argparse.ArgumentParser:
-    client = argparse.ArgumentParser(add_help=False)
-    client.add_argument("client", help="the Client's name: its folder under the clients folder")
-    client.add_argument(
+    clients = argparse.ArgumentParser(add_help=False)
+    clients.add_argument(
         "--clients",
         type=Path,
         default=CLIENTS_DIR,
         help="the folder holding Client folders (default: the project's clients folder)",
     )
+    client = argparse.ArgumentParser(add_help=False, parents=[clients])
+    client.add_argument("client", help="the Client's name: its folder under the clients folder")
 
     parser = argparse.ArgumentParser(prog="outreach", description=__doc__.split("\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -353,7 +362,12 @@ def _parser() -> argparse.ArgumentParser:
         "--run", type=int, help="the run's number, as `runs` shows it (default: the latest run)"
     )
     serve = commands.add_parser(
-        "serve", parents=[client], help="serve the dashboard and its API for one Client"
+        "serve", parents=[clients], help="serve the dashboard and its API for every Client"
+    )
+    serve.add_argument(
+        "client",
+        nargs="?",
+        help="the Client the dashboard opens on (default: the first by name)",
     )
     serve.add_argument("--host", default="127.0.0.1", help="where to listen (default: %(default)s)")
     serve.add_argument("--port", type=int, default=8000, help="the port (default: %(default)s)")

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 
 import type { Schemas } from '@/lib/api/client'
-import { json, renderApp, stubApi } from '@/test/harness'
+import { clientList, json, renderApp, stubApi } from '@/test/harness'
 
 const CLIENT = '/api/clients/tidewater'
 
@@ -80,7 +80,7 @@ const files: Schemas['DataFiles'] = {
 
 function answer(body: Schemas['Setup']) {
   return stubApi({
-    'GET /api/served-client': json(200, { client: 'tidewater' }),
+    'GET /api/clients': clientList('tidewater'),
     [`GET ${CLIENT}`]: json(200, { name: 'Tidewater Home Loans', tagline: 'ACL 100200' }),
     [`GET ${CLIENT}/threads`]: json(200, []),
     [`GET ${CLIENT}/outbox`]: json(200, []),
@@ -94,7 +94,7 @@ function answer(body: Schemas['Setup']) {
 test('Setup shows what the pipeline works from', async () => {
   answer(setup)
 
-  renderApp('/setup')
+  renderApp('/clients/tidewater/setup')
 
   expect(await screen.findByRole('heading', { level: 1, name: 'Setup' })).toBeInTheDocument()
   const nav = screen.getByRole('navigation', { name: 'Main' })
@@ -171,7 +171,7 @@ test('A file a run would stop on shows the message the run stops with', async ()
     ],
   })
 
-  renderApp('/setup')
+  renderApp('/clients/tidewater/setup')
 
   expect(await screen.findByText('The rules file is not valid')).toBeInTheDocument()
   const alerts = screen.getAllByRole('alert')

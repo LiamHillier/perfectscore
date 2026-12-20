@@ -27,7 +27,7 @@ CLIENT = "/api/clients/perfect-score"
 @pytest.fixture
 def api(perfect_score: Path) -> Iterator[TestClient]:
     """The API serving the temporary Perfect Score folder, with its clock stopped."""
-    app = create_app(perfect_score)
+    app = create_app(perfect_score.parent)
 
     def stopped_clock() -> Clock:
         return lambda: APPROVED_AT
@@ -63,13 +63,11 @@ def waiting(threads: list[dict[str, Any]]) -> list[str]:
 # --- The Client ------------------------------------------------------------------------------
 
 
-def test_the_served_client_is_named_with_the_short_line_from_its_identity_file(
+def test_the_client_is_named_with_the_short_line_from_its_identity_file(
     api: TestClient,
 ) -> None:
-    served = api.get("/api/served-client")
     named = api.get(CLIENT)
 
-    assert served.json() == {"client": "perfect-score"}
     assert named.json() == {"name": "Perfect Score", "tagline": "ACL 562270"}
 
 
@@ -83,13 +81,6 @@ def test_a_client_without_a_short_line_is_named_without_one(
     )
 
     assert api.get(CLIENT).json() == {"name": "Perfect Score", "tagline": None}
-
-
-def test_only_the_served_client_is_answered_for(api: TestClient) -> None:
-    response = api.get("/api/clients/another-client/threads")
-
-    assert response.status_code == 404
-    assert response.json() == {"detail": "there is no Client another-client here"}
 
 
 # --- Threads ---------------------------------------------------------------------------------
@@ -177,7 +168,7 @@ def test_a_prospects_fields_are_those_its_clients_rules_file_maps(
 ) -> None:
     tidewater = make_tidewater(tmp_path)
     run_day(tidewater, TIDEWATER_DAY_1, tidewater_model())
-    app = create_app(tidewater)
+    app = create_app(tidewater.parent)
 
     with TestClient(app) as api:
         thread = api.get("/api/clients/tidewater/threads/T-101").json()

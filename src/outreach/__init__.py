@@ -24,6 +24,7 @@ from outreach.client_setup import (
     SetupRules,
     read_setup,
 )
+from outreach.clients_folder import ClientNameError, ListedClient, find_client, list_clients
 from outreach.data_files import (
     DataFile,
     DataFiles,
@@ -138,6 +139,7 @@ __all__ = [
     "BusinessState",
     "CheckResult",
     "ClientFolderError",
+    "ClientNameError",
     "DataFile",
     "DataFiles",
     "Decision",
@@ -158,6 +160,7 @@ __all__ = [
     "InboxDay",
     "InboxFile",
     "ItemKind",
+    "ListedClient",
     "LoggedContact",
     "McpHandOffs",
     "Message",
@@ -199,6 +202,8 @@ __all__ = [
     "approve_all",
     "draft_from_handoff",
     "edit_draft",
+    "find_client",
+    "list_clients",
     "list_decisions",
     "list_facts_in_force",
     "list_handoffs",

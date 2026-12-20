@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 
 import type { Schemas } from '@/lib/api/client'
-import { json, renderApp, stubApi } from '@/test/harness'
+import { clientList, json, renderApp, stubApi } from '@/test/harness'
 
 const CLIENT = '/api/clients/tidewater'
 
@@ -65,7 +65,7 @@ const files: Schemas['DataFiles'] = {
 
 function answer(extra: Record<string, Response | ((request: Request) => Response)> = {}) {
   return stubApi({
-    'GET /api/served-client': json(200, { client: 'tidewater' }),
+    'GET /api/clients': clientList('tidewater'),
     [`GET ${CLIENT}`]: json(200, { name: 'Tidewater Home Loans', tagline: null }),
     [`GET ${CLIENT}/threads`]: json(200, []),
     [`GET ${CLIENT}/outbox`]: json(200, []),
@@ -87,7 +87,7 @@ async function bodyOf(requests: Request[], key: string): Promise<unknown> {
 
 test('The Fact sheet is edited in place: its file in a box, saved as typed', async () => {
   const requests = answer({ [`POST ${CLIENT}/setup/fact-sheet`]: saved() })
-  renderApp('/setup')
+  renderApp('/clients/tidewater/setup')
 
   const section = await screen.findByRole('region', { name: 'Fact sheet' })
   expect(within(section).queryByRole('textbox')).not.toBeInTheDocument()
@@ -114,7 +114,7 @@ test('A refused save shows the reason beside the buttons and keeps the text', as
         'C:\\work\\clients\\tidewater\\fact-sheet.csv: line 2 has more fields than the header; a detail holding a comma must be in double quotes',
     }),
   })
-  renderApp('/setup')
+  renderApp('/clients/tidewater/setup')
 
   const section = await screen.findByRole('region', { name: 'Fact sheet' })
   await userEvent.click(within(section).getByRole('button', { name: 'Edit' }))
@@ -136,7 +136,7 @@ test('A refused save shows the reason beside the buttons and keeps the text', as
 
 test('The never-contact list is filled from an uploaded file', async () => {
   const requests = answer({ [`POST ${CLIENT}/setup/do-not-contact-list`]: saved() })
-  renderApp('/setup')
+  renderApp('/clients/tidewater/setup')
 
   const section = await screen.findByRole('region', { name: 'Never contact' })
   await userEvent.click(within(section).getByRole('button', { name: 'Edit' }))
@@ -156,7 +156,7 @@ test('The never-contact list is filled from an uploaded file', async () => {
 
 test('Inbox days lists every date with its files and whether it has been run', async () => {
   answer()
-  renderApp('/setup')
+  renderApp('/clients/tidewater/setup')
 
   const section = await screen.findByRole('region', { name: 'Inbox days' })
   const rows = within(section).getAllByRole('row').slice(1)
@@ -181,7 +181,7 @@ test('"Add a date" starts the day after the last, saves the files given, and is 
         running: null,
       }),
   })
-  renderApp('/setup')
+  renderApp('/clients/tidewater/setup')
   const simulation = await screen.findByRole('region', { name: 'Simulation' })
   expect(
     await within(simulation).findByRole('button', { name: 'Run 2 Feb 2027 again without the Fact sheet' }),
@@ -210,7 +210,7 @@ test('"Add a date" starts the day after the last, saves the files given, and is 
 
 test('A date not yet run is changed in place, and an emptied box removes its file', async () => {
   const requests = answer({ [`POST ${CLIENT}/setup/inbox/2027-02-02`]: saved() })
-  renderApp('/setup')
+  renderApp('/clients/tidewater/setup')
 
   const section = await screen.findByRole('region', { name: 'Inbox days' })
   const row = within(section).getByRole('row', { name: /2 Feb 2027/ })
