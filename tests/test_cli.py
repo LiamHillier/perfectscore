@@ -4,8 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from outreach import list_queue, list_runs
+from outreach import list_handoffs, list_queue, list_runs
 from outreach.cli import ExitCode, main
+from outreach.model import Role
+from tests.conftest import ELIGIBLE, FIRST_EMAIL
 from tests.fakes.model import FakeModel
 
 
@@ -111,6 +113,82 @@ def test_queue_says_so_when_nothing_is_waiting(
 
     assert status == 0
     assert "empty" in capsys.readouterr().out.lower()
+
+
+def handoffs(clients_dir: Path, client: str) -> int:
+    return main(["handoffs", client, "--clients", str(clients_dir)])
+
+
+def resolve(clients_dir: Path, client: str, handoff: str, note: str) -> int:
+    return main(["resolve", client, handoff, "--note", note, "--clients", str(clients_dir)])
+
+
+def hand_off_two(clients_dir: Path, model: FakeModel) -> None:
+    """Run Day 1 with B-02's Draft failing a check and the Decider unsure about B-14."""
+    model.script(
+        Role.WRITER,
+        {**FIRST_EMAIL, "body": "Hello,\n\nPerfect Score: we guarantee it.\n\nThe team"},
+        matching="hello@northsidefinance.example",
+    )
+    model.script(
+        Role.DECIDER,
+        {**ELIGIBLE, "outcome": "hand_off", "reason": "Unclear whether it is a lender itself"},
+        matching="partners@gcbizacc.example",
+    )
+    run(clients_dir, "perfect-score", "2026-12-21", model=model)
+
+
+def test_handoffs_lists_each_open_handoff_with_its_summary_and_any_failed_draft(
+    clients_dir: Path, model: FakeModel, capsys: pytest.CaptureFixture[str]
+) -> None:
+    hand_off_two(clients_dir, model)
+    capsys.readouterr()
+
+    status = handoffs(clients_dir, "perfect-score")
+
+    listing = capsys.readouterr().out
+    assert status == 0
+    assert "2 open" in listing
+    assert "Northside Finance Brokers" in listing
+    assert 'Uses promise wording: "we guarantee"' in listing
+    assert "Perfect Score: we guarantee it." in listing
+    assert "GC Business Accountants" in listing
+    assert "Unclear whether it is a lender itself" in listing
+
+
+def test_handoffs_says_so_when_none_is_open(
+    clients_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    status = handoffs(clients_dir, "perfect-score")
+
+    assert status == 0
+    assert "no open hand-offs" in capsys.readouterr().out.lower()
+
+
+def test_resolve_closes_a_handoff_with_a_note(
+    clients_dir: Path, model: FakeModel, capsys: pytest.CaptureFixture[str]
+) -> None:
+    hand_off_two(clients_dir, model)
+    b14 = next(h for h in list_handoffs(clients_dir / "perfect-score") if h.thread == "B-14")
+    capsys.readouterr()
+
+    status = resolve(clients_dir, "perfect-score", str(b14.id), "Rang them. Not a fit.")
+
+    assert status == 0
+    assert f"Hand-off {b14.id} resolved" in capsys.readouterr().out
+    assert [h.thread for h in list_handoffs(clients_dir / "perfect-score")] == ["B-02"]
+
+
+def test_resolve_says_why_it_is_refused(
+    clients_dir: Path, model: FakeModel, capsys: pytest.CaptureFixture[str]
+) -> None:
+    hand_off_two(clients_dir, model)
+    capsys.readouterr()
+
+    status = resolve(clients_dir, "perfect-score", "99", "Not a fit.")
+
+    assert status == ExitCode.ERROR
+    assert "There is no Hand-off 99" in capsys.readouterr().err
 
 
 def test_a_stopped_run_exits_with_the_error_code_and_says_why(

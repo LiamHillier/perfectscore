@@ -2,6 +2,8 @@
 
     outreach run <client> <run date> [--clients DIR]
     outreach queue <client> [--clients DIR]
+    outreach handoffs <client> [--clients DIR]
+    outreach resolve <client> <hand-off> --note TEXT [--clients DIR]
 
 A Client is named by its folder under the clients folder.
 """
@@ -19,10 +21,14 @@ from outreach import (
     Model,
     ModelError,
     NoModel,
+    RefusedError,
     RunStatus,
+    list_handoffs,
     list_queue,
+    render_handoffs,
     render_queue,
     render_run_report,
+    resolve_handoff,
     run_day,
 )
 
@@ -52,11 +58,19 @@ def main(argv: Sequence[str] | None = None, *, model: Model | None = None) -> in
     args = _parser().parse_args(argv)
     folder: Path = args.clients / args.client
     try:
-        if args.command == "queue":
-            sys.stdout.write(render_queue(list_queue(folder)))
-            return ExitCode.COMPLETED
+        match args.command:
+            case "queue":
+                sys.stdout.write(render_queue(list_queue(folder)))
+                return ExitCode.COMPLETED
+            case "handoffs":
+                sys.stdout.write(render_handoffs(list_handoffs(folder)))
+                return ExitCode.COMPLETED
+            case "resolve":
+                resolved = resolve_handoff(folder, args.handoff, args.note)
+                sys.stdout.write(f"Hand-off {resolved.id} resolved: {resolved.note}\n")
+                return ExitCode.COMPLETED
         result = run_day(folder, args.run_date, model or NoModel())
-    except (ClientFolderError, ModelError) as error:
+    except (ClientFolderError, ModelError, RefusedError) as error:
         sys.stderr.write(f"error: {error}\n")
         return ExitCode.ERROR
     if result.alert is not None:
@@ -98,6 +112,14 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser(
         "queue", parents=[client], help="list the Drafts waiting in the Approval queue"
     )
+    commands.add_parser(
+        "handoffs", parents=[client], help="list the open Hand-offs with their summaries"
+    )
+    resolve = commands.add_parser(
+        "resolve", parents=[client], help="close a Hand-off with a note; no email is drafted"
+    )
+    resolve.add_argument("handoff", type=int, help="the Hand-off's number, as handoffs lists it")
+    resolve.add_argument("--note", required=True, help="what was done about it")
     return parser
 
 

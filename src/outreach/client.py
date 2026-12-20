@@ -71,6 +71,8 @@ class Rules:
     judgement_rules: tuple[str, ...]
     #: Names of Facts the Writer is never shown when it writes a first email.
     first_email_leaves_out: frozenset[str]
+    #: Phrases no Draft may use, because they promise what the Client cannot.
+    promise_wording: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -216,6 +218,12 @@ class _FirstEmailEntry(BaseModel):
     leave_out_facts: list[_Text] = []
 
 
+class _DraftChecksEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    promise_wording: list[_Text] = []
+
+
 class _RulesFile(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -223,6 +231,7 @@ class _RulesFile(BaseModel):
     field_rules: list[_FieldRuleEntry] = []
     judgement_rules: list[_JudgementRuleEntry] = []
     first_email: _FirstEmailEntry = _FirstEmailEntry()
+    draft_checks: _DraftChecksEntry = _DraftChecksEntry()
 
 
 def _load_rules(path: Path) -> Rules:
@@ -235,6 +244,7 @@ def _load_rules(path: Path) -> Rules:
         field_rules=tuple(_field_rule(entry, parsed.columns, path) for entry in parsed.field_rules),
         judgement_rules=tuple(entry.rule for entry in parsed.judgement_rules),
         first_email_leaves_out=frozenset(parsed.first_email.leave_out_facts),
+        promise_wording=tuple(parsed.draft_checks.promise_wording),
     )
 
 

@@ -1,10 +1,10 @@
-"""What the command line prints: the run report and the Approval queue."""
+"""What the command line prints: the run report, the Approval queue and the Hand-offs."""
 
 from collections import Counter
 from collections.abc import Sequence
 
 from outreach.core import RunResult
-from outreach.domain import Draft, Outcome
+from outreach.domain import Draft, HandOff, Outcome
 
 
 def render_run_report(result: RunResult) -> str:
@@ -43,6 +43,36 @@ def render_queue(drafts: Sequence[Draft]) -> str:
             "",
             draft.text,
         ]
+    return "\n".join(lines) + "\n"
+
+
+def render_handoffs(handoffs: Sequence[HandOff]) -> str:
+    """The open Hand-offs: each with its Thread, cause and one-line summary, and the failed
+    Draft it carries in full, with every check's result."""
+    if not handoffs:
+        return "There are no open Hand-offs.\n"
+    lines = [f"{len(handoffs)} open Hand-off{'' if len(handoffs) == 1 else 's'}"]
+    for handoff in handoffs:
+        lines += [
+            "",
+            "-" * 72,
+            f"Hand-off {handoff.id}  Thread {handoff.thread}  {handoff.business}",
+            f"Cause: {handoff.cause}",
+            f"Summary: {handoff.summary}",
+        ]
+        if (draft := handoff.draft) is not None:
+            lines += [
+                "",
+                f"Failed Draft {draft.id}",
+                f"To: {draft.recipient}",
+                f"Subject: {draft.subject}",
+                *(
+                    f"  {'passed' if check.passed else 'FAILED'}  {check.name}: {check.reason}"
+                    for check in draft.checks
+                ),
+                "",
+                draft.text,
+            ]
     return "\n".join(lines) + "\n"
 
 
