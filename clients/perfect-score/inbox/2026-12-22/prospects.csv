@@ -1,0 +1,3 @@
+biz_id,business,type,suburb,postcode,contact_role,email,email_source,status,notes
+B-15,Nerang Motors,car dealer,Nerang,4211,dealer principal,dp@nerangmotors.example,website,active,
+B-16,Gold Coast Prestige Cars,car dealer,Southport,4215,finance manager,finance@gcprestige.example,website,active,"Second contact, same dealership as B-01."

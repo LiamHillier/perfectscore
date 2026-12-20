@@ -1,10 +1,12 @@
 """Client loading: reads a Client folder into a validated object. All file reading is here.
 
-It also writes the one file a stopped run leaves in the Client folder: the alert.
+It also writes the two files the core leaves in a Client folder: a stopped run's alert, and
+the Outbox file, which only approval appends to.
 """
 
 import csv
 import io
+import json
 import re
 import tomllib
 from collections.abc import Mapping
@@ -15,7 +17,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
 
-from outreach.domain import Alert, Prospect
+from outreach.domain import Alert, OutboxEntry, Prospect
 from outreach.rules import FieldRule, build_check
 
 # The files of a Client folder.
@@ -27,6 +29,7 @@ SKILL_FILE = "SKILL.md"
 INBOX_DIR = "inbox"  # one folder per run date, named YYYY-MM-DD
 PROSPECTS_FILE = "prospects.csv"
 ALERTS_DIR = "alerts"  # written by a stopped run, one file each
+OUTBOX_FILE = "outbox.jsonl"  # appended to by approval, and by nothing else
 
 #: Fields the column mapping must name: the pipeline itself needs them.
 REQUIRED_FIELDS = ("id", "business", "email")
@@ -115,8 +118,17 @@ def load_client(folder: Path) -> Client:
         identity=_validate(Identity, _read_toml(folder / IDENTITY_FILE), folder / IDENTITY_FILE),
         rules=_load_rules(folder / RULES_FILE),
         skill=_read_skill(folder / SKILL_FILE),
-        do_not_contact=_read_do_not_contact(folder / DO_NOT_CONTACT_FILE),
+        do_not_contact=read_do_not_contact(folder),
     )
+
+
+def read_do_not_contact(folder: Path) -> frozenset[str]:
+    """The lower-cased email domains on the Client's do-not-contact list, read fresh."""
+    path = folder / DO_NOT_CONTACT_FILE
+    if not path.exists():
+        raise ClientFolderError(path, "file is missing")
+    rows = _read_csv(path, ["email_domain"])
+    return frozenset(domain for row in rows if (domain := row["email_domain"].lower()))
 
 
 def read_fact_sheet(folder: Path) -> dict[str, str]:
@@ -186,6 +198,27 @@ def write_alert(folder: Path, run_id: int, run_date: date, error: ClientFolderEr
         encoding="utf-8",
     )
     return Alert(path=error.path, cause=error.cause, file=file)
+
+
+def append_to_outbox_file(folder: Path, entry: OutboxEntry) -> None:
+    """Append an approved Draft to the Client's Outbox file: one JSON object per line.
+
+    The file is for a separate sender to pick up later. Nothing here sends anything.
+    """
+    line = json.dumps(
+        {
+            "draft_id": entry.draft_id,
+            "thread": entry.thread,
+            "business": entry.business,
+            "recipient": entry.recipient,
+            "subject": entry.subject,
+            "text": entry.text,
+            "approved_at": entry.approved_at.isoformat(),
+        },
+        ensure_ascii=False,
+    )
+    with (folder / OUTBOX_FILE).open("a", encoding="utf-8", newline="\n") as file:
+        file.write(line + "\n")
 
 
 def read_inbox(client: Client, run_date: date) -> Inbox:
@@ -303,13 +336,6 @@ def _read_skill(path: Path) -> Skill:
     if not body:
         raise ClientFolderError(path, "there is nothing after the frontmatter")
     return Skill(name=name, description=description, body=body)
-
-
-def _read_do_not_contact(path: Path) -> frozenset[str]:
-    if not path.exists():
-        raise ClientFolderError(path, "file is missing")
-    rows = _read_csv(path, ["email_domain"])
-    return frozenset(domain for row in rows if (domain := row["email_domain"].lower()))
 
 
 def _read_prospects(path: Path, columns: Mapping[str, str]) -> tuple[Prospect, ...]:

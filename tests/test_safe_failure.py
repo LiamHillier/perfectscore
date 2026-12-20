@@ -91,6 +91,7 @@ def test_a_stopped_run_adds_no_prospect_or_decision(perfect_score: Path, model: 
     result = run_day(perfect_score, DAY_1, model)
 
     assert list_prospects(perfect_score, DAY_1) == []
+    assert result.run_id is not None
     assert list_decisions(perfect_score, result.run_id) == []
     assert not (perfect_score / "outbox.jsonl").exists()
 
@@ -110,6 +111,8 @@ def test_facts_remembered_from_an_earlier_run_are_never_a_fallback(
         (day_1.run_id, RunStatus.COMPLETED),
         (again.run_id, RunStatus.STOPPED),
     ]
+    assert day_1.run_id is not None
+    assert again.run_id is not None
     assert list_decisions(perfect_score, day_1.run_id) == list(day_1.decisions)
     assert list_decisions(perfect_score, again.run_id) == []
     assert list_prospects(perfect_score, DAY_1) == prospects

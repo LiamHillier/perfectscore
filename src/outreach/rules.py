@@ -186,6 +186,17 @@ def check_prospects(
     return decisions
 
 
+def contact_refusal(business: Business, do_not_contact: Set[str]) -> str | None:
+    """Why the Guarantees forbid contacting a Business now, in one line; None if they don't.
+
+    Approval asks this again at the moment of approval, so a Business Suppressed since its
+    Draft was queued is never contacted. ``do_not_contact`` holds lower-cased email domains.
+    """
+    if business.domain in do_not_contact:
+        return f"{business.name} is on the do-not-contact list"
+    return None
+
+
 def _decision(prospect: Prospect, failures: tuple[RuleFailure, ...]) -> Decision:
     if failures:
         outcome, rule, reason = Outcome.SKIP, failures[0].rule, failures[0].reason
