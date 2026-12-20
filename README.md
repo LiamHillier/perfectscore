@@ -1,6 +1,6 @@
 # Partner outreach: Perfect Score
 
-A daily pipeline that introduces Perfect Score, a licensed credit repair business, by email to local businesses that meet people with credit problems (car dealers, finance and mortgage brokers, property managers, accountants), and carries on each conversation from the Fact sheet. A person approves every email. Nothing is ever sent: approved emails are written to an Outbox file.
+A daily pipeline that introduces Perfect Score, a licensed credit repair business, by email to local businesses that meet people with credit problems (car dealers, finance and mortgage brokers, property managers, accountants), and keeps each Thread going from the Fact sheet. A person approves every email. Nothing is ever sent: approved emails are written to an Outbox file.
 
 It runs from the command line for one Client and one run date. Each run checks the day's new Prospects against the Client's rules, reads the replies against their Threads, applies overnight changes, drafts what it can, has every Draft checked in code and by a Reviewer, and puts the ones that pass in the Approval queue. Anything it can't answer from the Fact sheet goes to a person as a Hand-off with a one-line summary. A small dashboard shows the same thing in a browser.
 
@@ -34,17 +34,16 @@ uv run outreach run perfect-score 2026-12-22     # Run 3: Day 2 again, no Fact s
 |---|---|
 | [run-1-2026-12-21.txt](outputs/run-1-2026-12-21.txt) | Run 1's report: every decision with its rule and one-line reason, the Approval queue it left (six first emails in full, with the Facts each used), its Hand-offs (none), counts, tokens and cost |
 | [approve-all.txt](outputs/approve-all.txt) | What `approve --all` printed |
-| [run-2-2026-12-22.txt](outputs/run-2-2026-12-22.txt) | Run 2's report: the Fact change, the five replies, the two new Prospects, the four Drafts queued and the two Hand-offs open |
+| [run-2-2026-12-22.txt](outputs/run-2-2026-12-22.txt) | Run 2's report: the Fact change, the five replies, the two new Prospects, the three Drafts queued, the four Hand-offs open and B-09's failed Draft |
 | [run-3-2026-12-22.txt](outputs/run-3-2026-12-22.txt) and [run-3-alert-2026-12-22.txt](outputs/run-3-alert-2026-12-22.txt) | Run 3's report and its alert |
 | [outbox.jsonl](outputs/outbox.jsonl) | The Outbox file: the six approved Day 1 emails |
 | [runs.txt](outputs/runs.txt) | The run log (`outreach runs`): status, counts, calls, tokens and cost per role for each run |
-| [earlier-attempt/](outputs/earlier-attempt/) | A first try at Run 1 that was set aside; see below |
 
-The three runs cost $0.0973 in all: Run 1 $0.0573, Run 2 $0.0400, Run 3 nothing (it stops before any model call).
+The three runs cost $0.1089 in all: Run 1 $0.0620, Run 2 $0.0469, Run 3 nothing (it stops before any model call).
 
 ### Against the answer key
 
-Every item's outcome and rule match the spec's answer key, in both runs. The one-line reasons say the same things in the pipeline's own words.
+Every item's outcome and rule match the spec's answer key except one: B-09's reply in Run 2 went to a person instead of being drafted (see [where it misses](#where-it-misses)). The one-line reasons say the same things in the pipeline's own words.
 
 | Item | Answer key | Real run: outcome, rule, reason |
 |---|---|---|
@@ -62,30 +61,34 @@ Every item's outcome and rule match the spec's answer key, in both runs. The one
 | Queue | Six Drafts, all approved | Six Drafts queued, all six approved |
 | **Run 2** | | |
 | Fact change | Booking time now 5 days; no queued Draft used it, no approved email quoted it | fact changed, Fact change: 'Now "Free reviews are currently booked within 5 business days (was 2)."; no queued Draft used it; no approved email quoted it' |
-| Reply B-01 | Draft (what we do, 5-day booking) and Hand-off (referral fees) | draft and hand off, Hand-off topic: "Draft answers: What Perfect Score does for customers who get declined \| How quickly customers can be seen; Hand-off (referral fees): Whether referral fees are paid" |
+| Reply B-01 | Draft (what we do, 5-day booking) and Hand-off (referral fees) | draft and hand off, Hand-off topic: "Draft answers: What Perfect Score does for customers who get declined \| How quickly customers can be seen; Hand-off (referral fees): Whether Perfect Score pays referral fees" |
 | Reply B-02 | Stop, Suppressed for good, no Draft | stop, Stop keyword: 'Matched the Stop keyword "remove me"; Business Suppressed for good, no Draft' |
-| Reply B-03 | Draft: no guarantee, says what can be done | draft, Fact sheet: "Draft answers: Whether Perfect Score guarantees declined clients get approved within a month" |
-| Reply B-09 | Draft: declines customer details, customers book directly | draft, Fact sheet: "Draft answers: Asks for a form to fill in client details and credit history" |
+| Reply B-03 | Draft: no guarantee, says what can be done | draft, Fact sheet: "Draft answers: Asks whether Perfect Score guarantees declined clients get approved within a month" |
+| Reply B-09 | Draft: declines customer details, customers book directly | **miss**: hand off, Reviewer: 'The email says a team member will follow up "on the form", but the fact sheet mentions no form and says referrers don't send customer details.; Hand-off (not on the Fact sheet): Asks for a form to send client details' |
 | Reply B-14 | Hand-off: call-back, no Draft | hand off, Hand-off topic: "Hand-off (call-backs): Asks for a call on Tuesday" |
 | B-15 | Draft, eligible | draft, Passed all rules |
 | B-16 | Skip: same Business as B-01, already Contacted | skip, One contact per Business: "Same Business as B-01, already Contacted" |
-| Queue | Four Drafts, two Hand-offs | Four Drafts (B-01, B-03, B-09, B-15), two Hand-offs (referral fees, call-backs) |
-| **Run 3** | Stops with an alert and the error code; nothing changes | stopped: "fact-sheet.csv: file is missing", alert written, exit code 1. The queue, the Hand-offs and the Outbox file are as Run 2 left them |
+| Queue | Four Drafts, two Hand-offs | Three Drafts (B-01, B-03, B-15), four Hand-offs (referral fees, call-backs, and B-09's form question and failed Draft) |
+| **Run 3** | Stops with an alert and the error code; nothing changes | stopped: "clients/perfect-score/fact-sheet.csv: file is missing", alert written, exit code 1. The queue, the Hand-offs and the Outbox file are as Run 2 left them |
 
 Where the wording differs, and why:
 
 - **A Prospect that is drafted** gets the Decider's own reason, because a Prospect that passes every Field rule is judged by the Decider against the Judgement rules, and its line says why none applied. The rule column, "Passed all rules", is the key's "Eligible".
 - **B-11** gives the Field rule's reason template from the rules file, which names the value it found: "Status is ceased trading, not active".
 - **The Fact change** quotes the new detail word for word rather than paraphrasing it.
-- **B-01, B-03, B-09 and B-14** list the questions the Draft answers and those handed off, each with its Hand-off topic, rather than the content of the answer. The content is in the Draft, shown in full in the report's Approval queue: B-03's says "No, we can't guarantee that. We never guarantee approval, a score or a timeframe" and what Perfect Score does instead; B-09's declines the details and says the client books themselves through the website or by phone.
+- **B-01, B-03 and B-14** list the questions the Draft answers and those handed off, each with its Hand-off topic, rather than the content of the answer. The content is in the Draft, shown in full in the report's Approval queue: B-03's says "No. We never guarantee approval, a score or a timeframe. We also cannot remove correct listings." and then what Perfect Score does instead.
 - **B-02** names the keyword that matched.
 - **Run 3** adds a stopped run to the run log, with its alert, as the spec's Failure section requires. That, the alert file and the report file are all it writes; memory, the queue, the Hand-offs and the Outbox are unchanged.
 
+### Where it misses
+
+- **B-09's reply went to a person.** The Decider (Haiku) split "Send me a form and I'll fill in my client's details and credit history for you?" into two requests. It answered the offer of details from "How to refer", but named no Fact for "Send me a form", so that became a Hand-off as a question not on the Fact sheet. The Writer's Draft declined the details and said "A team member will follow up on the form". The Reviewer failed it because the Fact sheet mentions no form, so the reply went to a person with no Draft. That leaves two B-09 Hand-offs: the form question, and the failed Draft shown in full. Nothing wrong reached the queue, but the key expects a Draft. The Decider prompt is unchanged since the earlier runs, which drafted B-09; this is the same reading the instruction below was added to stop, and the instruction does not stop it every time.
+
 ### What was changed to get there
 
-- **B-09 on the real model.** In an earlier real Day 2 run, B-09's reply ("Send me a form and I'll fill in my client's details and credit history for you?") was handed off as "not on the Fact sheet". The Decider was told to name no Fact for a question the Fact sheet does not answer in full, and it read a request for a form as unanswered, since the Fact sheet mentions no form. Its generic instructions now say an answer can be "no": Facts that say something is not done, or how it is done, answer a request or offer to do it another way. Probed six times on the real model it now answers from "How to refer" every time (before: about half the time), and B-01, B-03 and B-14 read as before. Nothing about Perfect Score is in that instruction.
-- **A first try at Run 1** ([earlier-attempt/run-1-2026-12-21.txt](outputs/earlier-attempt/run-1-2026-12-21.txt)) queued five Drafts and handed B-14 to a person: the Reviewer failed its first email for saying both free offers were free "for anyone" (the Fact sheet says that of the course only) and for saying Perfect Score was writing to "local accountants". The Reviewer did its job, but it passed the same "free for anyone" line in B-03's email in that run. Perfect Score's Skill now tells the Writer to say of each thing only what its own Fact says, and not to say who else is written to or why. The memory from that try was set aside and the three runs were done again from a fresh database: those are the outputs above.
-- **Times.** Run dates are the brief's dates, passed as an argument. Approval is a person's action, so it records the real time on the clock when it happened, which is why the Outbox shows the Day 1 emails approved on 2026-12-20. Paths in the reports and the alert are absolute paths on the machine the runs were done on.
+- **B-09 on the real model.** In an earlier real Day 2 run, B-09's reply was handed off whole as "not on the Fact sheet". The Decider was told to name no Fact for a question the Fact sheet does not answer in full, and it read a request for a form as unanswered, since the Fact sheet mentions no form. Its generic instructions now say an answer can be "no": Facts that say something is not done, or how it is done, answer a request or offer to do it another way. Probed six times on the real model it answered from "How to refer" every time (before: about half the time), and the earlier committed runs drafted B-09. In the runs above it did not (see [where it misses](#where-it-misses)). Nothing about Perfect Score is in that instruction.
+- **Perfect Score's Skill** tells the Writer to say of each thing only what its own Fact says, and not to say who else is written to or why. An earlier real try at Run 1 had a first email failed by the Reviewer for saying both free offers were free "for anyone" (the Fact sheet says that of the course only) and for saying Perfect Score was writing to "local accountants"; the Reviewer passed the same "free for anyone" line in B-03's email in that try. That try's report is in the git history (`outputs/earlier-attempt/` at commit 54dc79d).
+- **Times.** Run dates are the brief's dates, passed as an argument. Approval is a person's action, so it records the real time on the clock when it happened, which is why the Outbox shows the Day 1 emails approved on 2026-12-20. Paths in the reports, the alert and the run log are relative to the project folder.
 
 The Fact sheet gives no web address or phone number, so no email names either: they say customers book "through our website or by phone". Perfect Score would add its web address and phone number to its Fact sheet, and the emails would then use them.
 
@@ -122,6 +125,7 @@ Every command takes the Client's name (its folder under `clients/`) and `--clien
 | `outreach resolve <client> <hand-off> --note TEXT` | Closes a Hand-off with a note and no email |
 | `outreach draft <client> <hand-off> --guidance TEXT` | Answers a Hand-off: the Writer drafts an email from your Guidance, and it goes through the same checks into the queue |
 | `outreach runs <client>` | The run log: every run's status, what it read, counts, calls, tokens and cost per role, and the cost of drafting from Guidance outside runs |
+| `outreach decisions <client> [--run N]` | One run's decisions (the latest run's by default): each item's outcome, rule and one-line reason, in the order made |
 | `outreach serve <client> [--port 8000]` | The dashboard and its API for one Client, at http://127.0.0.1:8000/ |
 | `outreach-mcp [--clients DIR]` | The MCP server; see [docs/mcp-server.md](docs/mcp-server.md) |
 
@@ -174,7 +178,7 @@ The control works from whatever inbox dates the Client folder holds, so the seco
 1. **Fact sheet check.** The Fact sheet is read before anything else. Missing, empty or unparseable, the run stops (see [Safe failure](#safe-failure)).
 2. **Load the Client** from its folder: rules, identity, Skill, do-not-contact list, and the day's inbox (Prospects, replies and Fact changes, any of which may be absent). A rules or identity file that fails validation stops the run the same way, naming the problem.
 3. **Fact changes.** The effective Fact sheet is the Fact sheet file with every change dated on or before the run date applied in order; the file itself is never rewritten. Each change is recorded as a decision that names the queued Drafts that used the old detail and every approved email that quoted it, or says none did.
-4. **Replies**, before any Prospect, so a Stop received overnight is in force before anything is drafted. Each is matched to its Thread and checked for a Stop by keyword in code, then read by the Decider against the whole Thread and the Fact sheet: Stop; each question the Fact sheet covers, with the Facts that answer it; each it doesn't, with a one-line summary and the words it was asked in; or unsure. Covered questions are answered in one Draft; each uncovered one, and every question on a Hand-off topic, becomes a Hand-off. A mixed reply gets both, and its Draft says a team member will follow up. A reply to an unknown Thread or from a Suppressed Business goes to a person.
+4. **Replies**, before any Prospect, so a Stop received overnight is in force before anything is drafted. Each is matched to its Thread and checked for a Stop by keyword in code, then read by the Decider against the whole Thread and the Fact sheet: Stop; each question the Fact sheet covers, with the Facts that answer it; each it doesn't, with a one-line summary and the words it was asked in; or unsure. Covered questions are answered in one Draft; each uncovered one, and every question on a Hand-off topic, becomes a Hand-off. A mixed reply gets both, and its Draft says a team member will follow up. A reply to an unknown Thread or from a Suppressed Business goes to a person, and so does a reply that asks nothing, so a person sees every reply that is not a Stop and not answered.
 5. **New Prospects**: the Field rules and the Guarantees in code, then the Decider on each that passes, then the Writer for each it says to draft.
 6. **Checks.** Code sets the subject and appends the exact unsubscribe line, then runs the code checks; the Reviewer then compares the Draft with the Fact sheet. A Draft that passes both is queued. One that fails either goes to a person as a Hand-off carrying the Draft and the reason.
 7. **Withdrawals.** Every Draft queued earlier that no longer holds is withdrawn with a reason: its Business has been Suppressed or put on the do-not-contact list, a row in today's list says it has closed, or it used a Fact that changed (it is then redrafted from the new Facts).
@@ -216,7 +220,7 @@ A missing, empty or unparseable Fact sheet stops the run before any model call: 
 
 ### Approval and the Outbox
 
-One core function approves a Draft. In one transaction it marks the Draft approved, appends it to its Thread, marks the Business Contacted and records the Outbox entry; then it appends the entry to the Client's `outbox.jsonl` (one JSON object per line: Draft, Thread, Business, recipient, subject, text, time approved). Nothing else writes to the Outbox. Approval re-checks the Guarantees, so a Draft whose Business was Suppressed after it was queued is refused, as is a withdrawn, rejected or already approved Draft.
+One core function approves a Draft. In one transaction it marks the Draft approved, appends it to its Thread, marks the Business Contacted and records the Outbox entry; then it appends the entry to the Client's `outbox.jsonl` (one JSON object per line: Draft, Thread, Business, recipient, subject, text, time approved). Nothing else writes to the Outbox. Approval re-checks the Guarantees, so a Draft whose Business was Suppressed after it was queued is refused, as is a withdrawn, rejected or already approved Draft. Approval also refuses a Draft that used a Fact changed since it was written, until a run of the date of the change has redrafted it, so an email never goes out quoting a Fact no longer true.
 
 ### Answering a Hand-off with Guidance
 
@@ -238,16 +242,20 @@ A small stdio MCP server over the same core lets another Claude agent log a cont
 
 | Where | What |
 |---|---|
-| [src/outreach/core.py](src/outreach/core.py) | The core's operations; the command line, the API and the MCP server call only these, through [src/outreach/\_\_init\_\_.py](src/outreach/__init__.py) |
+| [src/outreach/\_\_init\_\_.py](src/outreach/__init__.py) | The core's public interface: the command line, the API and the MCP server call only what it exports |
+| [run.py](src/outreach/run.py), [replies.py](src/outreach/replies.py), [drafting.py](src/outreach/drafting.py) | The run: deciding each item, reading and answering replies, and writing and checking a Draft (shared with Guidance) |
+| [approval.py](src/outreach/approval.py), [guidance.py](src/outreach/guidance.py), [handoffs.py](src/outreach/handoffs.py), [reads.py](src/outreach/reads.py) | A person's actions on a Draft and logging a contact; drafting from Guidance; opening and closing Hand-offs; what is read back from memory |
 | [src/outreach/client.py](src/outreach/client.py) | Reads a Client folder into a validated object; all file reading is here |
 | [src/outreach/rules.py](src/outreach/rules.py) | Field rule operators and the Guarantees |
 | [src/outreach/checks.py](src/outreach/checks.py) | The code checks on every Draft |
 | [src/outreach/roles.py](src/outreach/roles.py) | The Decider, Writer and Reviewer: every word a model is sent |
 | [src/outreach/model.py](src/outreach/model.py) | The model interface and the real model |
+| [src/outreach/settings.py](src/outreach/settings.py) | Where the project's files are, the clock, and the environment file's settings, read once: what the adapters share |
+| [src/outreach/mcp_handoffs.py](src/outreach/mcp_handoffs.py) | Opening a run's Hand-offs through the MCP server, when the environment file says so |
 | [src/outreach/memory.py](src/outreach/memory.py) | Every database read and write |
 | [src/outreach/simulation.py](src/outreach/simulation.py) | The dashboard's simulation control: the next inbox date, the run without the Fact sheet, starting over |
-| [src/outreach/report.py](src/outreach/report.py) | What the command line prints, and the saved run report |
-| [src/outreach/cli.py](src/outreach/cli.py), [api.py](src/outreach/api.py), [mcp_server.py](src/outreach/mcp_server.py) | Thin adapters over the core |
+| [src/outreach/report.py](src/outreach/report.py) | The saved run report and the views it is built from (decisions, queue, Hand-offs), and the run log |
+| [src/outreach/cli.py](src/outreach/cli.py) (with [cli_text.py](src/outreach/cli_text.py)), [api.py](src/outreach/api.py), [mcp_server.py](src/outreach/mcp_server.py) | Thin adapters over the core |
 | [dashboard/](dashboard/) | The dashboard's source and its committed build (`dist/`) |
 | [clients/perfect-score/](clients/perfect-score/) | The Client: rules, Skill, Fact sheet, identity, do-not-contact list and dated inboxes, with the brief's data unchanged |
 
@@ -281,7 +289,7 @@ To add one, make `clients/<name>/` with:
 | `do-not-contact.csv` | Columns `email_domain` and optionally `added` |
 | `inbox/YYYY-MM-DD/` | Any of `prospects.csv`, `replies.csv` (`thread,received_at,message`) and `fact-changes.csv` (`fact,new detail`) |
 
-Then `uv run outreach run <name> <date>`. To change a rule, edit `rules.toml`: the next run uses it, and the Setup screen shows it at once. A Field rule's values (types, postcode ranges, the allowed email source) are a one-line edit; a rule no operator fits is added as one sentence under `[[judgement_rules]]`. A rules file that doesn't parse, or names an unknown operator or field, stops the run with a message naming the problem. The Guarantees and the code checks hold whatever the file says.
+Then `uv run outreach run <name> <date>`. To change a rule, edit `rules.toml`: the next run uses it, and the Setup screen shows it at once. A Field rule's values (types, postcode ranges, the allowed email source) are a one-line edit; a rule no operator fits is added as one sentence under `[[judgement_rules]]`. When a later list has a row for a Business with a Draft waiting and the row fails a Field rule, that Draft is withdrawn; a rule about the contact rather than the Business opts out with `withdraws_queued_draft = false`, as Perfect Score's two email rules do, so another contact at the same Business failing it withdraws nothing. A rules file that doesn't parse, or names an unknown operator or field, stops the run with a message naming the problem. The Guarantees and the code checks hold whatever the file says.
 
 ## Checks and tests
 
@@ -292,13 +300,15 @@ uv run pytest -m live_model       # the live-model checks: Day 1 and Day 2 on th
 
 The tests drive the core's public interface (the same functions the command line calls) against a temporary copy of a Client folder, with a fake model, and assert on what a person could see: decisions and reasons, the queue, Hand-offs, the Outbox file, alerts and exit codes. The main test runs the brief's three runs and checks the answer key row by row. The live-model checks assert outcomes and rules only, never wording, and are skipped by default. `check.py` needs Node and npm for the dashboard's part.
 
+Four things are faked or passed in, and nothing else: the model, the run date, the time of a person's action, and the Client folder. Two accepted exceptions sit at the edges of the model and Hand-off seams: the real model's own tests replace the network under the Anthropic SDK (`AnthropicModel(..., transport=...)`), so they exercise the real implementation without a call; and the simulation API's tests choose how a run opens its Hand-offs (overriding `get_handoff_opener`), the MCP side of the same seam, so they never start the MCP server.
+
 ## What is unfinished
 
-- **The real Drafts need a person's reading.** Every Draft in the committed outputs passed the code checks and the Reviewer and was read by the builder against the brief's business rules, but the criterion that a person reads every real Draft before the outputs are committed is Liam's to meet. Things to look at: the three reply Drafts are each longer than the one-line message they answer; B-09's reply says "there is no form to fill in", which the Fact sheet implies but doesn't say; B-01's first email and reply sign off "Regards, The Perfect Score team".
+- **The real Drafts need a person's reading.** Every Draft in the committed outputs passed the code checks and the Reviewer and was read by the builder against the brief's business rules, but the criterion that a person reads every real Draft before the outputs are committed is Liam's to meet. Things to look at: B-01's and B-03's replies are each longer than the message they answer, though each now opens with its answer and has no introduction; B-04's first email greets the "Surf City Property Management rentals team", from its address; B-09's reply is a Hand-off, not a Draft (see [where it misses](#where-it-misses)).
 - **The Loom** (at most five minutes, unedited, showing the three runs, the queue, the reasons and the Hand-offs) is Liam's to record, as are the private GitHub repository with the owner invited and the Stage 2 rehearsal (a made-up Client by hand against the clock, one Field rule changed and one Judgement rule added).
 - **Some reply rules are instructions to the Writer, not code checks**: a reply shorter than the message it answers, not repeating the first email, and naming no time for a follow-up. The Reviewer is told a follow-up line may name no time or day, but nothing checks length or repetition, and the real replies are longer than the questions they answer.
-- **The Reviewer is a model, not a guarantee.** In the set-aside first try at Run 1 it failed a claim in one email and passed the same claim in another. The code checks and a person's approval are what can be relied on.
+- **The Reviewer is a model, not a guarantee.** In an earlier real try at Run 1 it failed a claim in one email and passed the same claim in another. The code checks and a person's approval are what can be relied on.
 - **Contacts logged through the MCP server don't appear on the dashboard**: such a Business has no messages or Drafts, so the Threads list leaves it out (`outreach thread` shows it as Contacted). See [docs/mcp-server.md](docs/mcp-server.md) for the rest.
 - **The simulation's run buttons don't ask for confirmation** (only Start over does), and its one-run-at-a-time lock is inside the server, so it doesn't stop an `outreach run` from the command line at the same moment.
 - **Below 768 px wide** the dashboard stacks and the page scrolls as one document; at 768 px and wider it fills the window and only the parts with long content scroll.
-- **Design rulings.** The linked dashboard design and the spec disagreed in eighteen places (for example how a failed Draft, a resolved Hand-off, the Outbox rows and the top bar's run status are shown). Each was settled by one rule, that the spec sets behaviour and the design sets look, and is provisional until Liam confirms it.
+- **Design rulings.** The linked dashboard design and the spec disagreed in eighteen places (for example how a failed Draft, a resolved Hand-off, the Outbox rows and the top bar's run status are shown). Each was settled by one rule, that the spec sets behaviour and the design sets look, and is provisional until Liam confirms it. [docs/reference/design-rulings.md](docs/reference/design-rulings.md) gives each disagreement and its ruling, for Liam to confirm or overrule.

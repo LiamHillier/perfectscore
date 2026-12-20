@@ -1,10 +1,20 @@
-"""The dashboard's Node tooling, as `check.py` and `build_dashboard.py` run it."""
+"""The dashboard's tooling, as `check.py`, `build_dashboard.py` and `export_openapi.py` run it."""
 
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
+from outreach.api import OPENAPI_FILE, openapi_document
+
 DASHBOARD = Path(__file__).resolve().parents[1] / "dashboard"
+
+
+def write_openapi() -> None:
+    """Write the API's OpenAPI document to ``dashboard/openapi.json``, which the dashboard's
+    TypeScript types are generated from. No server is started."""
+    OPENAPI_FILE.write_text(openapi_document(), encoding="utf-8", newline="\n")
+    sys.stdout.write(f"wrote {OPENAPI_FILE}\n")
 
 
 def npm(*args: str) -> None:

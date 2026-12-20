@@ -35,7 +35,7 @@ ELIGIBLE: dict[str, object] = {
 PASSES: dict[str, object] = {"verdict": "pass", "reason": "Every claim is on the fact sheet"}
 
 #: What the fake Decider decides about a reply unless a test scripts otherwise: not a Stop,
-#: and asking nothing, so nothing is drafted in answer and nothing goes to a person.
+#: and asking nothing, so nothing is drafted in answer and a person reads it.
 NOT_A_STOP: dict[str, object] = {
     "outcome": "not_stop",
     "reason": "Not a request to stop, and asks nothing",
@@ -62,6 +62,11 @@ def perfect_score(clients_dir: Path) -> Path:
 
 @pytest.fixture
 def model() -> FakeModel:
+    """A fake model that decides, writes and reviews Day 1 as the answer key says."""
+    return day_1_model()
+
+
+def day_1_model() -> FakeModel:
     """A fake model that decides, writes and reviews Day 1 as the answer key says.
 
     The Decider finds every Prospect it is asked about eligible, and flags B-04's notes as

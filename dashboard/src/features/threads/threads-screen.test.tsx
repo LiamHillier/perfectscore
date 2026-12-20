@@ -10,13 +10,16 @@ const CLIENT = '/api/clients/perfect-score'
 
 const noRuns: Schemas['RunLog'] = { runs: [], outside_runs: [] }
 
+const unsubscribeLine = 'Reply "remove me" to stop.'
+const b01Body = 'Hello,\n\nI am writing from Perfect Score.\n\nThe Perfect Score team'
+
 const b01Draft: Schemas['Draft'] = {
   id: 1,
   thread: 'B-01',
   business: 'Gold Coast Prestige Cars',
   recipient: 'sales@gcprestige.example',
   subject: 'Introducing Perfect Score',
-  text: 'Hello,\n\nI am writing from Perfect Score.\n\nThe Perfect Score team\n\nReply "remove me" to stop.',
+  text: `${b01Body}\n\n${unsubscribeLine}`,
   facts_used: ['Who we are', 'Free review'],
   status: 'queued',
   checks: [
@@ -61,15 +64,16 @@ const threads: Schemas['ThreadSummary'][] = [
 const b01: Schemas['Thread'] = {
   business: threads[0]!.business,
   messages: [],
-  drafts: [{ draft: b01Draft, run_date: '2026-12-21', reason: 'Eligible' }],
+  drafts: [{ draft: b01Draft, run_date: '2026-12-21', reason: 'Eligible', body: b01Body }],
   prospects: [
     {
-      prospect: { fields: { id: 'B-01', business: 'Gold Coast Prestige Cars', email: 'sales@gcprestige.example', type: 'car dealer', suburb: 'Southport', postcode: '4215' } },
+      fields: [{ name: 'id', value: 'B-01' }, { name: 'business', value: 'Gold Coast Prestige Cars' }, { name: 'type', value: 'car dealer' }, { name: 'suburb', value: 'Southport' }, { name: 'postcode', value: '4215' }, { name: 'email', value: 'sales@gcprestige.example' }],
       run_date: '2026-12-21',
       decision: { item_kind: 'prospect', item_id: 'B-01', subject: 'Gold Coast Prestige Cars', outcome: 'draft', rule: 'Passed all rules', reason: 'Eligible', failures: [] },
     },
   ],
   handoffs: [],
+  unsubscribe_line: unsubscribeLine,
 }
 
 test('Threads lists what needs a person and approves the Draft shown', async () => {
@@ -329,6 +333,7 @@ test('Picking another Thread shows it from its top and leaves the list where it 
       drafts: [],
       prospects: [],
       handoffs: [],
+      unsubscribe_line: unsubscribeLine,
     } satisfies Schemas['Thread']),
   })
 
@@ -384,10 +389,11 @@ test('A reply the Business sent shows when it was received, not as an approved e
       business: b04Business,
       messages: [b04EmailMessage, b04Reply],
       drafts: [
-        { draft: { ...b01Draft, id: 4, thread: 'B-04', status: 'approved' }, run_date: '2026-12-21', reason: 'Eligible' },
+        { draft: { ...b01Draft, id: 4, thread: 'B-04', status: 'approved' }, run_date: '2026-12-21', reason: 'Eligible', body: b01Body },
       ],
       prospects: [],
       handoffs: [],
+      unsubscribe_line: unsubscribeLine,
     } satisfies Schemas['Thread']),
   })
 
@@ -400,4 +406,47 @@ test('A reply the Business sent shows when it was received, not as an approved e
   expect(reply).not.toHaveTextContent('Outbox')
   expect(within(thread).getAllByText(/in the Outbox/)).toHaveLength(1)
   expect(within(thread).getByText('Nothing is waiting for you on this Thread.')).toBeInTheDocument()
+})
+
+test("A Thread shows the Business's fields as its Client's rules file maps them", async () => {
+  // A Client with its own column names: no type or postcode, but a category and a pcode.
+  const tidewater = '/api/clients/tidewater'
+  const business: Schemas['Business'] = { domain: 'baysiderealty.example', name: 'Bayside Realty', thread: 'T-101', state: 'claimed' }
+  const draft: Schemas['Draft'] = { ...b01Draft, thread: 'T-101', business: 'Bayside Realty', recipient: 'sales@baysiderealty.example' }
+  stubApi({
+    'GET /api/served-client': json(200, { client: 'tidewater' }),
+    [`GET ${tidewater}`]: json(200, { name: 'Tidewater Home Loans', tagline: null }),
+    [`GET ${tidewater}/runs`]: json(200, noRuns),
+    [`GET ${tidewater}/simulation`]: json(200, { dates: [], next_date: null, running: null }),
+    [`GET ${tidewater}/threads`]: json(200, [{ ...threads[0]!, business, waiting_draft: draft }]),
+    [`GET ${tidewater}/outbox`]: json(200, []),
+    [`GET ${tidewater}/threads/T-101`]: json(200, {
+      business,
+      messages: [],
+      drafts: [{ draft, run_date: '2027-02-01', reason: 'Eligible', body: b01Body }],
+      prospects: [
+        {
+          fields: [{ name: 'id', value: 'T-101' }, { name: 'business', value: 'Bayside Realty' }, { name: 'email', value: 'sales@baysiderealty.example' }, { name: 'category', value: 'real estate agent' }, { name: 'suburb', value: 'Brighton' }, { name: 'pcode', value: '3186' }],
+          run_date: '2027-02-01',
+          decision: { item_kind: 'prospect', item_id: 'T-101', subject: 'Bayside Realty', outcome: 'draft', rule: 'Passed all rules', reason: 'Eligible', failures: [] },
+        },
+      ],
+      handoffs: [],
+    }),
+  })
+
+  renderApp('/')
+
+  expect(await screen.findByRole('heading', { level: 2, name: 'Bayside Realty' })).toBeInTheDocument()
+  const details = screen.getByRole('heading', { name: 'Business' }).nextElementSibling as HTMLElement
+  expect([...details.querySelectorAll('dt')].map((term) => term.textContent)).toEqual([
+    'State',
+    'Category',
+    'Suburb',
+    'Pcode',
+    'Domain',
+    'Prospects',
+  ])
+  expect(details).toHaveTextContent('real estate agent')
+  expect(details).toHaveTextContent('3186')
 })

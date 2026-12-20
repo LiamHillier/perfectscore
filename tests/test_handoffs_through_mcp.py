@@ -14,15 +14,16 @@ from outreach import (
     HandOffCause,
     HandOffOpener,
     HandOffRequest,
-    ModelSettingsError,
+    McpHandOffs,
+    SettingsError,
     approve_all,
     list_handoffs,
     list_runs,
     open_handoff,
+    read_settings,
     run_day,
 )
 from outreach.cli import ExitCode, main
-from outreach.mcp_server import McpHandOffs, handoff_opener
 from outreach.model import Role
 from tests.answer_key import answer_day_2
 from tests.conftest import ELIGIBLE, FIRST_EMAIL
@@ -130,7 +131,7 @@ def test_a_handoff_with_no_thread_business_or_reason_opens_the_same_either_way(
 def test_a_run_opens_its_handoffs_through_the_mcp_server_as_it_would_directly(
     perfect_score: Path, model: FakeModel, direct: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.INFO, logger="outreach.mcp_server")
+    caplog.set_level(logging.INFO, logger="outreach.mcp_handoffs")
 
     two_days(perfect_score, model, McpHandOffs())
 
@@ -160,15 +161,15 @@ def test_the_environment_file_says_whether_a_run_opens_its_handoffs_through_the_
     if env is not None:
         env_file.write_text(env, encoding="utf-8")
 
-    assert isinstance(handoff_opener(env_file), McpHandOffs) is through_the_server
+    assert isinstance(read_settings(env_file).handoff_opener(), McpHandOffs) is through_the_server
 
 
 def test_a_setting_that_is_neither_true_nor_false_is_refused_by_name(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text("HANDOFFS_THROUGH_MCP_SERVER=yes please\n", encoding="utf-8")
 
-    with pytest.raises(ModelSettingsError) as refused:
-        handoff_opener(env_file)
+    with pytest.raises(SettingsError) as refused:
+        read_settings(env_file).handoff_opener()
 
     assert refused.value.cause == (
         "HANDOFFS_THROUGH_MCP_SERVER must be true or false, not 'yes please'"
@@ -178,7 +179,7 @@ def test_a_setting_that_is_neither_true_nor_false_is_refused_by_name(tmp_path: P
 def test_outreach_run_opens_the_runs_handoffs_through_the_server_when_the_file_says_so(
     clients_dir: Path, model: FakeModel, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.INFO, logger="outreach.mcp_server")
+    caplog.set_level(logging.INFO, logger="outreach.mcp_handoffs")
     env_file = tmp_path / ".env"
     env_file.write_text("HANDOFFS_THROUGH_MCP_SERVER=true\n", encoding="utf-8")
     model.script(

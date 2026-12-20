@@ -14,6 +14,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
+from outreach.checks import without_unsubscribe_line
 from outreach.domain import (
     Alert,
     Business,
@@ -45,6 +46,7 @@ from outreach.domain import (
     ThreadDraft,
     ThreadProspect,
     ThreadSummary,
+    shown_fields,
 )
 from outreach.model import Role
 
@@ -169,6 +171,7 @@ CREATE TABLE IF NOT EXISTS suppressions (
 );
 
 -- A Stop is permanent (a Guarantee): whatever writes here, a Suppressed Business stays so.
+-- A backstop only: the Guarantees in rules.py (contact_refusal) refuse first, with the reason.
 CREATE TRIGGER IF NOT EXISTS a_stop_is_permanent
 BEFORE UPDATE OF state ON businesses
 WHEN OLD.state = 'suppressed' AND NEW.state IS NOT 'suppressed'
@@ -289,6 +292,15 @@ def _received_at(text: str | None) -> datetime | None:
 def _role_usage(stored: dict[str, Any]) -> RoleUsage:
     """A role's usage as memory stores it: a JSON object of its fields."""
     return RoleUsage(**{**stored, "role": Role(stored["role"])})
+
+
+def erase_memory(client_folder: Path) -> None:
+    """Erase the Client's memory: its database file and any SQLite left beside it. Raises
+    OSError when the database file cannot go, such as while another program has it open; then
+    nothing is erased."""
+    (client_folder / DATABASE_FILE).unlink(missing_ok=True)
+    for leftover in client_folder.glob(f"{DATABASE_FILE}-*"):
+        leftover.unlink(missing_ok=True)
 
 
 @contextmanager
@@ -597,12 +609,14 @@ class Memory:
         ).fetchone()
         return None if row is None else Prospect(json.loads(row[0]))
 
-    def withdraw_draft(self, draft_id: int, reason: str) -> None:
-        """Mark a Draft withdrawn, with the one line saying why. It can never be approved."""
-        self._db.execute(
-            "UPDATE drafts SET status = ?, withdrawn_reason = ? WHERE id = ?",
-            (DraftStatus.WITHDRAWN, reason, draft_id),
+    def withdraw_draft(self, draft_id: int, reason: str) -> bool:
+        """Mark a queued Draft withdrawn, with the one line saying why. It can never be approved.
+        A Draft that is not queued is left as it is. Returns whether it was withdrawn."""
+        cursor = self._db.execute(
+            "UPDATE drafts SET status = ?, withdrawn_reason = ? WHERE id = ? AND status = ?",
+            (DraftStatus.WITHDRAWN, reason, draft_id, DraftStatus.QUEUED),
         )
+        return cursor.rowcount == 1
 
     def draft(self, draft_id: int) -> Draft | None:
         """A Draft, whatever its status. None when there is no such Draft."""
@@ -768,9 +782,9 @@ class Memory:
             for domain, name, thread, suppressed_on, reply, rule, reason in rows
         ]
 
-    def thread(self, thread: str) -> Thread | None:
-        """A Thread, by its name, with its messages, Drafts and Prospects, each in order.
-        None when there is no such Thread."""
+    def thread(self, thread: str, unsubscribe_line: str = "") -> Thread | None:
+        """A Thread, by its name, with its messages, Drafts and Prospects, each in order, and
+        each Draft's body without ``unsubscribe_line``. None when there is no such Thread."""
         handoffs = tuple(self._handoffs("WHERE h.thread = ? ORDER BY h.id", (thread,)))
         row = self._db.execute(
             "SELECT domain, name, thread, state FROM businesses WHERE thread = ?", (thread,)
@@ -785,6 +799,7 @@ class Memory:
                 drafts=(),
                 prospects=self._thread_prospects(business.domain) if business.domain else (),
                 handoffs=handoffs,
+                unsubscribe_line=unsubscribe_line,
             )
         domain, name, thread, state = row
         messages = self._db.execute(
@@ -795,12 +810,17 @@ class Memory:
             business=Business(domain, name, thread, BusinessState(state)),
             messages=tuple(_message(*message) for (_, *message) in messages),
             drafts=tuple(
-                ThreadDraft(draft, *origins[draft.id])
+                ThreadDraft(
+                    draft,
+                    *origins[draft.id],
+                    without_unsubscribe_line(draft.text, unsubscribe_line),
+                )
                 for draft in self._drafts("WHERE d.domain = ? ORDER BY d.id", (domain,))
             ),
             prospects=self._thread_prospects(domain),
             handoffs=handoffs,
             stop=next(iter(self.suppressions(domain)), None),
+            unsubscribe_line=unsubscribe_line,
         )
 
     def _new_business(self, handoff: HandOff) -> Business:
@@ -898,7 +918,7 @@ class Memory:
         found: dict[tuple[str, str], ThreadProspect] = {}
         for run_date, fields, kind, item_id, subject, outcome, rule, reason, failures in rows:
             found[run_date, item_id] = ThreadProspect(
-                prospect=Prospect(json.loads(fields)),
+                fields=shown_fields(Prospect(json.loads(fields))),
                 run_date=date.fromisoformat(run_date),
                 decision=Decision(
                     item_kind=ItemKind(kind),
@@ -1155,7 +1175,8 @@ class Memory:
                     prospect = prospects.get(decision.item_id)
                     domain = None if prospect is None else prospect.domain
                     thread = threads.get(domain or "") or on_handoffs.get(key)
-                    rows.append(RunDecision(decision, thread, prospect=prospect))
+                    shown = () if prospect is None else shown_fields(prospect)
+                    rows.append(RunDecision(decision, thread, fields=shown))
                 case ItemKind.REPLY:
                     thread = next(
                         (name for name in names if decision.item_id.startswith(f"{name} ")), None

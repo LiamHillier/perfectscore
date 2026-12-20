@@ -81,10 +81,11 @@ const b14: Schemas['Thread'] = {
     { kind: 'email', at: '2026-12-21T09:41:00+10:00', subject: firstEmail.subject, text: firstEmail.text, draft_id: 5 },
     reply,
   ],
-  drafts: [{ draft: firstEmail, run_date: '2026-12-21', reason: 'Eligible' }],
+  drafts: [{ draft: firstEmail, run_date: '2026-12-21', reason: 'Eligible', body: firstEmail.text }],
   prospects: [],
   handoffs: [callBack],
   stop: null,
+  unsubscribe_line: '',
 }
 
 /** The writes the dashboard made, in order, with their bodies. */
@@ -187,7 +188,7 @@ test('Drafting from Guidance shows a model error beside the actions, then the an
       json(
         200,
         drafted
-          ? { ...b14, handoffs: [answered], drafts: [...b14.drafts, { draft: fromGuidance, run_date: null, reason: null }] }
+          ? { ...b14, handoffs: [answered], drafts: [...b14.drafts, { draft: fromGuidance, run_date: null, reason: null, body: fromGuidance.text }] }
           : b14,
       ),
     [`POST ${CLIENT}/handoffs/3/draft`]: () => {
@@ -264,10 +265,11 @@ test('A Draft that failed a check is shown in full above its Hand-off and cannot
     [`GET ${CLIENT}/threads/B-03`]: json(200, {
       business,
       messages: [{ kind: 'email', at: '2026-12-21T09:41:00+10:00', subject: 'Introducing Perfect Score', text: 'Hello', draft_id: 2 }, replyMessage],
-      drafts: [{ draft: failed, run_date: '2026-12-22', reason: 'Failed the Reviewer' }],
+      drafts: [{ draft: failed, run_date: '2026-12-22', reason: 'Failed the Reviewer', body: failed.text }],
       prospects: [],
       handoffs: [handOff],
       stop: null,
+      unsubscribe_line: '',
     } satisfies Schemas['Thread']),
   })
 
@@ -310,6 +312,7 @@ test("A Suppressed Business's Thread shows its Stop after the reply that caused 
         rule: 'Stop keyword',
         reason: 'Matched the Stop keyword "remove me"; Business Suppressed for good, no Draft',
       },
+      unsubscribe_line: '',
     } satisfies Schemas['Thread']),
   })
 
@@ -352,13 +355,14 @@ test('A Hand-off for a Prospect the Decider was unsure about drafts a first emai
       drafts: [],
       prospects: [
         {
-          prospect: { fields: { id: 'B-15', business: 'Nerang Motors', email: 'hello@nerangmotors.example', type: 'car dealer', suburb: 'Nerang', postcode: '4211' } },
+          fields: [{ name: 'id', value: 'B-15' }, { name: 'business', value: 'Nerang Motors' }, { name: 'type', value: 'car dealer' }, { name: 'suburb', value: 'Nerang' }, { name: 'postcode', value: '4211' }, { name: 'email', value: 'hello@nerangmotors.example' }],
           run_date: '2026-12-22',
           decision: { item_kind: 'prospect', item_id: 'B-15', subject: 'Nerang Motors', outcome: 'hand off', rule: 'Decider', reason: 'Unclear whether it sells cars on finance', failures: [] },
         },
       ],
       handoffs: [unsure],
       stop: null,
+      unsubscribe_line: '',
     } satisfies Schemas['Thread']),
   })
 

@@ -1,5 +1,6 @@
 import type { Schemas } from '@/lib/api/client'
 import { longDate, plural, sentence, shortDate, time } from '@/lib/format'
+import { describingFields } from '@/lib/prospect'
 
 /**
  * The Runs screen worked out from the run log and one run's decisions. Every line here is composed
@@ -72,31 +73,26 @@ export function deferredCount(run: Run): number {
   return run.outcomes?.deferred ?? 0
 }
 
+/** How each run status is shown: what it says of a run, and its tone. One entry per status, so tsc
+ * names a status left out. */
+const RUN_STATUSES: Record<Schemas['RunStatus'], { said: (run: Run) => string; tone: Tone }> = {
+  completed: { said: () => 'completed', tone: 'green' },
+  'completed with deferred items': { said: (run) => `completed, ${deferredCount(run)} deferred`, tone: 'amber' },
+  stopped: { said: () => 'stopped', tone: 'red' },
+}
+
 /** The status pill of a run in the list. */
 export function runStatus(run: Run): { label: string; tone: Tone } {
-  switch (run.status) {
-    case 'completed':
-      return { label: 'Completed', tone: 'green' }
-    case 'completed with deferred items':
-      return { label: `Completed, ${deferredCount(run)} deferred`, tone: 'amber' }
-    case 'stopped':
-      return { label: 'Stopped', tone: 'red' }
-  }
+  const { said, tone } = RUN_STATUSES[run.status]
+  return { label: sentence(said(run)), tone }
 }
 
 /** The latest run's date and status, as the top bar shows it on every screen. */
 export function latestRunPill(runs: Run[]): { label: string; tone: Tone } {
   const run = latestRun(runs)
   if (run === undefined) return { label: 'No runs yet', tone: 'neutral' }
-  const of = `Run of ${longDate(run.run_date)}`
-  switch (run.status) {
-    case 'completed':
-      return { label: `${of} completed`, tone: 'green' }
-    case 'completed with deferred items':
-      return { label: `${of} completed, ${deferredCount(run)} deferred`, tone: 'amber' }
-    case 'stopped':
-      return { label: `${of} stopped`, tone: 'red' }
-  }
+  const { said, tone } = RUN_STATUSES[run.status]
+  return { label: `Run of ${longDate(run.run_date)} ${said(run)}`, tone }
 }
 
 /** Calls, tokens and cost summed over roles. */
@@ -162,6 +158,9 @@ export function stoppedBanner(runs: Run[], run: Run, client: string): { title: s
   }
 }
 
+/** The rule a decision deferred because a model gave no usable answer names. */
+const MODEL_ERROR = 'Model error'
+
 /** The banner over a run that completed with deferred items: each item, its role and its rule. */
 export function deferredBanner(
   runs: Run[],
@@ -172,9 +171,13 @@ export function deferredBanner(
   if (run.status !== 'completed with deferred items' || n === 0) return null
   const one = n === 1
   const deferred = (decisions ?? []).filter((row) => row.decision.outcome === 'deferred')
+  // A model call that failed, or a Thread a person changed while the run was drafting for it.
+  const why = deferred.every((row) => row.decision.rule === MODEL_ERROR)
+    ? `${one ? 'One model call' : `${n} model calls`} failed`
+    : 'A model call failed or a person changed a Thread during the run'
   return {
     title: `${runName(runs, run)} finished with ${plural(n, 'item')} deferred`,
-    body: `${one ? 'One model call' : `${n} model calls`} failed, so ${one ? 'that item was' : 'those items were'} left for later and the rest of the run carried on. Nothing was drafted for ${one ? 'it' : 'them'}. Run ${longDate(run.run_date)} again to pick ${one ? 'it' : 'them'} up; nothing else is repeated.`,
+    body: `${why}, so ${one ? 'that item was' : 'those items were'} left for later and the rest of the run carried on. Nothing was drafted for ${one ? 'it' : 'them'}. Run ${longDate(run.run_date)} again to pick ${one ? 'it' : 'them'} up; nothing else is repeated.`,
     chips: deferred.map(({ decision }) =>
       [itemId(decision), decision.role ? sentence(decision.role) : null, decision.rule.toLowerCase()]
         .filter(Boolean)
@@ -205,15 +208,13 @@ export const KINDS: Record<Schemas['ItemKind'], string> = {
   thread: 'Thread',
 }
 
-/** The line under a decision's Business: the Prospect's type and area, when the reply came, or
- * what kind of item it is. A field the Client's list lacks is left out. */
+/** The line under a decision's Business: for a Prospect, the values of the Client's own fields in
+ * the order its rules file maps them; when a reply came; or what kind of item it is. */
 export function subLine(row: RunDecision): string | null {
   switch (row.decision.item_kind) {
     case 'prospect': {
-      const fields = row.prospect?.fields ?? {}
-      const type = fields.type?.trim() ? sentence(fields.type.trim()) : null
-      const area = [fields.suburb, fields.postcode].filter((part) => part?.trim()).join(' ')
-      return [type, area || null].filter(Boolean).join(' · ') || null
+      const values = describingFields(row.fields).map((field) => field.value)
+      return values.length > 0 ? sentence(values.join(' · ')) : null
     }
     case 'reply':
       return row.received_at ? `Reply received ${shortDate(row.received_at)}, ${time(row.received_at)}` : null
@@ -244,8 +245,6 @@ export function outcomePill(outcome: Outcome): { label: string; tone: Tone; dot:
       return { label: 'Deferred', tone: 'amber', dot: true }
     case 'withdrawn':
       return { label: 'Withdrawn', tone: 'neutral', dot: true }
-    case 'nothing to answer':
-      return { label: 'Nothing to answer', tone: 'neutral', dot: true }
     case 'eligible':
       return { label: 'Eligible', tone: 'neutral', dot: true }
   }

@@ -1,6 +1,7 @@
 """Changes overnight: a Fact change takes effect on that day's run, and anything queued that
 no longer holds is withdrawn (and, for a changed Fact, redrafted)."""
 
+import shutil
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -29,6 +30,8 @@ from outreach import (
 )
 from outreach.model import Role
 from tests.fakes.model import FakeModel
+from tests.made_up_client import DAY_1 as TIDEWATER_DAY_1
+from tests.made_up_client import make_tidewater, tidewater_model
 
 DAY_1 = date(2026, 12, 21)
 DAY_2 = date(2026, 12, 22)
@@ -242,7 +245,11 @@ def test_a_redraft_that_fails_its_checks_goes_to_a_person_and_the_old_draft_stay
         "Used Booking time, which changed on 2026-12-22; "
         "the redraft failed its checks and went to a person: "
     )
-    [handoff] = [h for h in list_handoffs(perfect_score) if h.thread == "B-01"]
+    [handoff] = [
+        h
+        for h in list_handoffs(perfect_score)
+        if h.thread == "B-01" and h.cause is not HandOffCause.NOTHING_ASKED
+    ]
     assert (handoff.cause, handoff.item_kind, handoff.item_id) == (
         HandOffCause.DRAFT_CHECK,
         ItemKind.DRAFT,
@@ -377,6 +384,31 @@ def test_another_contact_failing_a_rule_about_the_contact_withdraws_nothing(
     run_day(perfect_score, LATER, model)
 
     assert list_queue(perfect_score) == queue
+
+
+def test_a_field_rule_that_says_nothing_about_withdrawal_withdraws_a_waiting_draft(
+    tmp_path: Path,
+) -> None:
+    tidewater = make_tidewater(tmp_path)
+    model = tidewater_model()
+    run_day(tidewater, TIDEWATER_DAY_1, model)
+    t101 = queued(tidewater, "T-101")
+    shutil.rmtree(tidewater / "inbox" / "2027-02-02")
+    later = tidewater / "inbox" / "2027-02-08" / "prospects.csv"
+    later.parent.mkdir(parents=True)
+    later.write_text(
+        "ref,company,category,suburb,pcode,mail,remarks\n"
+        "T-111,Bayside Realty,real estate agent,Geelong,3220,office@baysiderealty.example,\n",
+        encoding="utf-8",
+    )
+
+    run_day(tidewater, date(2027, 2, 8), model)
+
+    withdrawn = read_draft(tidewater, t101.id)
+    assert (withdrawn.status, withdrawn.withdrawn_reason) == (
+        DraftStatus.WITHDRAWN,
+        "T-111 in the list of 2027-02-08 fails Melbourne: Postcode 3220 is outside Melbourne",
+    )
 
 
 def test_a_queued_draft_is_withdrawn_when_its_domain_is_added_to_the_do_not_contact_list(

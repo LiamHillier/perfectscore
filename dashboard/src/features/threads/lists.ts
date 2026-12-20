@@ -164,31 +164,85 @@ export function rowLine(row: ThreadRow): string {
 
 export type Tone = 'neutral' | 'green' | 'amber' | 'red'
 
+/** What a Hand-off's explanation can say about where it is shown. */
+export interface HandOffSeen {
+  /** Its question is highlighted in the reply above it. */
+  marked: boolean
+  /** The failed Draft it carries is shown in full above it. */
+  failedAbove: boolean
+}
+
+const FAILED_CHECK = {
+  pill: { label: 'Failed check', tone: 'red' },
+  why: 'A Draft that fails a check goes to a person',
+  explanation: (_: HandOff, { failedAbove }: HandOffSeen) =>
+    failedAbove
+      ? 'The Draft above was stopped before the Approval queue, so it came to a person.'
+      : 'A Draft written for this failed a check, so it came to a person.',
+} as const
+
 /**
- * The pill naming what a Hand-off is about: its Hand-off topic, or a failed check, or else what
- * caused it. Only a topic and a failed check have a colour of their own in the design; the rest
- * use the neutral pill.
+ * How each cause of a Hand-off is shown: the pill naming it (only a failed check, an uncovered
+ * question and a Hand-off topic have a colour of their own in the design), the "Why" beside it,
+ * and the sentence saying why it came to a person. One entry per cause, so tsc names a cause left
+ * out.
  */
+export const HAND_OFF_CAUSES: Record<
+  Schemas['HandOffCause'],
+  {
+    pill: { label: string; tone: Tone }
+    why: string
+    explanation: (handOff: HandOff, seen: HandOffSeen) => string
+  }
+> = {
+  'draft check': FAILED_CHECK,
+  reviewer: FAILED_CHECK,
+  'uncovered question': {
+    pill: { label: 'Not in the Fact sheet', tone: 'amber' },
+    why: 'The Fact sheet does not answer the question',
+    explanation: (_, { marked }) =>
+      `${marked ? 'The highlighted question' : 'Their question'} is not answered by the Fact sheet, so it came to a person.`,
+  },
+  'hand-off topic': {
+    pill: { label: 'Hand-off topic', tone: 'amber' },
+    why: 'It is on a listed Hand-off topic',
+    explanation: () => 'It is on a listed Hand-off topic, so it always comes to a person.',
+  },
+  'decider unsure': {
+    pill: { label: 'Decider unsure', tone: 'neutral' },
+    why: 'The Decider was unsure',
+    explanation: (handOff) =>
+      handOff.item_kind === 'prospect'
+        ? 'The Decider could not tell whether this Prospect fits, so it came to a person.'
+        : 'The Decider could not tell how to answer this, so it came to a person.',
+  },
+  'unknown thread': {
+    pill: { label: 'Unknown Thread', tone: 'neutral' },
+    why: 'The reply names a Thread that does not exist',
+    explanation: () => 'The reply names a Thread that does not exist, so it came to a person.',
+  },
+  'suppressed sender': {
+    pill: { label: 'Suppressed sender', tone: 'neutral' },
+    why: 'The sender is Suppressed',
+    explanation: () => 'The sender is Suppressed, so nothing more is written to them.',
+  },
+  'nothing asked': {
+    pill: { label: 'Nothing asked', tone: 'neutral' },
+    why: 'The reply asks nothing to answer',
+    explanation: () => 'The reply asks nothing the Fact sheet could answer, so it came to a person.',
+  },
+  agent: {
+    pill: { label: 'From an agent', tone: 'neutral' },
+    why: 'Another agent asked for a person',
+    explanation: () => 'Another agent passed this to a person.',
+  },
+}
+
+/** The pill naming what a Hand-off is about: its Hand-off topic, or else what caused it. */
 export function handOffPill(handOff: HandOff): { label: string; tone: Tone } {
   const topic = handOff.question?.topic
   if (topic) return { label: sentence(topic), tone: 'amber' }
-  switch (handOff.cause) {
-    case 'draft check':
-    case 'reviewer':
-      return { label: 'Failed check', tone: 'red' }
-    case 'uncovered question':
-      return { label: 'Not in the Fact sheet', tone: 'amber' }
-    case 'hand-off topic':
-      return { label: 'Hand-off topic', tone: 'amber' }
-    case 'decider unsure':
-      return { label: 'Decider unsure', tone: 'neutral' }
-    case 'unknown thread':
-      return { label: 'Unknown Thread', tone: 'neutral' }
-    case 'suppressed sender':
-      return { label: 'Suppressed sender', tone: 'neutral' }
-    case 'agent':
-      return { label: 'From an agent', tone: 'neutral' }
-  }
+  return HAND_OFF_CAUSES[handOff.cause].pill
 }
 
 /**

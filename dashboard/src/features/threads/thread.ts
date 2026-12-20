@@ -1,6 +1,9 @@
 import type { Confirmation } from '@/components/ui/confirm-dialog'
 import type { Schemas } from '@/lib/api/client'
 import { longDate, plural, sentence, shortDate, time } from '@/lib/format'
+import { describingFields, fieldLabel, fieldValue } from '@/lib/prospect'
+
+import { HAND_OFF_CAUSES, type HandOffSeen } from './lists'
 
 /**
  * A Thread as the screen lays it out, worked out from one read of the Thread. Every line here
@@ -218,17 +221,6 @@ export function paragraphs(text: string, ours = true): { lines: string[]; unsubs
   }))
 }
 
-/**
- * A Draft's text as a person edits it: the body, which they may change, and the unsubscribe line
- * code appends after a blank line, which they may not.
- */
-export function editableParts(text: string): { body: string; unsubscribe: string } {
-  const whole = text.replace(/\r\n/g, '\n').trimEnd()
-  const at = whole.lastIndexOf('\n\n')
-  if (at < 0) return { body: whole, unsubscribe: '' }
-  return { body: whole.slice(0, at).trimEnd(), unsubscribe: whole.slice(at).trim() }
-}
-
 /** The start of a folded email, after its greeting, cut at a word near 200 characters. */
 export function preview(text: string): string {
   const blocks = paragraphs(text).map((block) => block.lines.join(' '))
@@ -242,26 +234,26 @@ export function preview(text: string): string {
 /** The Prospect the Thread is named by, whose fields describe the Business. */
 function ownProspect(thread: Thread) {
   return (
-    thread.prospects.find((each) => each.prospect.fields.id === thread.business.thread) ??
+    thread.prospects.find((each) => each.decision.item_id === thread.business.thread) ??
     thread.prospects[0]
   )
 }
 
 /** The email address the Thread writes to. */
 export function threadAddress(thread: Thread): string | undefined {
-  return ownProspect(thread)?.prospect.fields.email ?? thread.drafts[0]?.draft.recipient
+  return fieldValue(ownProspect(thread)?.fields ?? [], 'email') ?? thread.drafts[0]?.draft.recipient
 }
 
-/** The Business's details beside the Thread. A field the Client's list lacks is left out. */
+/** The Business's details beside the Thread: its state, then each of the Client's own fields that
+ * has a value, in the order its rules file maps them, then its domain. */
 export function businessDetails(thread: Thread): { label: string; value: string; mono?: boolean }[] {
-  const fields = ownProspect(thread)?.prospect.fields ?? {}
   const firstEmail = thread.messages.find((message) => message.kind === 'email')
-  const area = [fields.suburb, fields.postcode].filter((part) => part?.trim()).join(' ')
   const details: { label: string; value: string; mono?: boolean }[] = [
     { label: 'State', value: stateLine(thread.business.state, firstEmail?.at, thread.stop?.suppressed_on) },
   ]
-  if (fields.type?.trim()) details.push({ label: 'Type', value: sentence(fields.type.trim()) })
-  if (area) details.push({ label: 'Area', value: area })
+  for (const field of describingFields(ownProspect(thread)?.fields ?? [])) {
+    details.push({ label: fieldLabel(field.name), value: field.value })
+  }
   if (thread.business.domain) details.push({ label: 'Domain', value: thread.business.domain, mono: true })
   return details
 }
@@ -286,7 +278,7 @@ const OUTCOMES: Record<string, string> = {
 export function prospectLines(thread: Thread): string[] {
   const own = ownProspect(thread)
   return thread.prospects.map((each) => {
-    const id = each.prospect.fields.id ?? each.decision.item_id
+    const id = each.decision.item_id
     const list = `from the ${shortDate(each.run_date)} list`
     if (each === own) return `${id} ${thread.business.state}, ${list}`
     const outcome = OUTCOMES[each.decision.outcome] ?? each.decision.outcome
@@ -461,45 +453,12 @@ function topicOf(handOff: HandOff): string | undefined {
 }
 
 /** Why a Hand-off came to a person, in one sentence, from its cause and what is stored on it. */
-export function handOffExplanation(
-  thread: Thread,
-  handOff: HandOff,
-  { marked, failedAbove }: { marked: boolean; failedAbove: boolean },
-): string {
+export function handOffExplanation(thread: Thread, handOff: HandOff, seen: HandOffSeen): string {
   const topic = topicOf(handOff)
-  let why: string
-  if (topic) why = `${sentence(topic)} is a listed Hand-off topic, so it always comes to a person.`
-  else {
-    switch (handOff.cause) {
-      case 'uncovered question':
-        why = `${marked ? 'The highlighted question' : 'Their question'} is not answered by the Fact sheet, so it came to a person.`
-        break
-      case 'draft check':
-      case 'reviewer':
-        why = failedAbove
-          ? 'The Draft above was stopped before the Approval queue, so it came to a person.'
-          : 'A Draft written for this failed a check, so it came to a person.'
-        break
-      case 'decider unsure':
-        why =
-          handOff.item_kind === 'prospect'
-            ? 'The Decider could not tell whether this Prospect fits, so it came to a person.'
-            : 'The Decider could not tell how to answer this, so it came to a person.'
-        break
-      case 'unknown thread':
-        why = 'The reply names a Thread that does not exist, so it came to a person.'
-        break
-      case 'suppressed sender':
-        why = 'The sender is Suppressed, so nothing more is written to them.'
-        break
-      case 'agent':
-        why = 'Another agent passed this to a person.'
-        break
-      default:
-        why = 'It came to a person.'
-    }
-  }
-  if (failedAbove || handOff.cause === 'unknown thread' || handOff.cause === 'suppressed sender') {
+  const why = topic
+    ? `${sentence(topic)} is a listed Hand-off topic, so it always comes to a person.`
+    : HAND_OFF_CAUSES[handOff.cause].explanation(handOff, seen)
+  if (seen.failedAbove || handOff.cause === 'unknown thread' || handOff.cause === 'suppressed sender') {
     return why
   }
   // A Draft written for the same reply answered its other questions: say so, and say which.
@@ -523,23 +482,7 @@ export function handOffExplanation(
 export function handOffWhy(handOff: HandOff): string {
   const topic = topicOf(handOff)
   if (topic) return `${sentence(topic)} is a listed Hand-off topic`
-  switch (handOff.cause) {
-    case 'draft check':
-    case 'reviewer':
-      return 'A Draft that fails a check goes to a person'
-    case 'uncovered question':
-      return 'The Fact sheet does not answer the question'
-    case 'hand-off topic':
-      return 'It is on a listed Hand-off topic'
-    case 'decider unsure':
-      return 'The Decider was unsure'
-    case 'unknown thread':
-      return 'The reply names a Thread that does not exist'
-    case 'suppressed sender':
-      return 'The sender is Suppressed'
-    case 'agent':
-      return 'Another agent asked for a person'
-  }
+  return HAND_OFF_CAUSES[handOff.cause].why
 }
 
 /** Who opened a Hand-off: the run, by its date, or another agent. */

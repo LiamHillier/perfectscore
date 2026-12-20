@@ -159,7 +159,7 @@ class SystemRule(StrEnum):
     HANDOFF_TOPIC = "Hand-off topic"
     #: A reply asked a question the Fact sheet does not cover, on no Hand-off topic.
     NOT_ON_FACT_SHEET = "Not on the Fact sheet"
-    #: A reply that is not a Stop asked nothing.
+    #: A reply that is not a Stop asked nothing, so it went to a person.
     NOTHING_ASKED = "Nothing asked"
     #: The item's Draft failed a code check, so it went to a person.
     DRAFT_CHECK = "Draft check"
@@ -167,6 +167,8 @@ class SystemRule(StrEnum):
     REVIEWER = "Reviewer"
     #: A model gave no usable answer about the item, so it was deferred.
     MODEL_ERROR = "Model error"
+    #: A person changed the item's Thread while the run was drafting for it, so it was deferred.
+    THREAD_CHANGED = "Thread changed"
     FACT_CHANGE = "Fact change"
     WITHDRAWN = "Withdrawn"
 
@@ -183,9 +185,10 @@ class FieldRule:
     #: The operator and value as the rules file writes them, which ``check`` was built from.
     operator: str
     value: RuleValue
-    #: Whether it is about the Business itself, such as whether it still trades: a later list
-    #: naming a Business with a Draft waiting, in a row that fails it, withdraws that Draft.
-    withdraws_queued_draft: bool = False
+    #: Whether a later list naming a Business with a Draft waiting, in a row that fails it,
+    #: withdraws that Draft. True unless the rules file opts out, as a rule about the contact
+    #: (not the Business itself) does: another contact failing it says nothing of the Business.
+    withdraws_queued_draft: bool = True
 
     def failure(self, prospect: Prospect) -> RuleFailure | None:
         value = prospect.fields[self.field]
@@ -249,6 +252,8 @@ def contact_refusal(business: Business, do_not_contact: Set[str]) -> str | None:
 
     Approval asks this again at the moment of approval, so a Business Suppressed since its
     Draft was queued is never contacted. ``do_not_contact`` holds lower-cased email domains.
+    Memory holds the Stop again as a backstop (the trigger ``a_stop_is_permanent`` in
+    memory.py), refusing any write that would lift it.
     """
     if business.state is BusinessState.SUPPRESSED:
         return f"{business.name} is Suppressed: it asked not to be contacted"

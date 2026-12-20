@@ -2,15 +2,15 @@ Perfect Score: run of 2026-12-22 (completed)
 
 Item                         Subject                    Outcome             Rule                      Reason
 2026-12-22 Booking time      Booking time               fact changed        Fact change               Now "Free reviews are currently booked within 5 business days (was 2)."; no queued Draft used it; no approved email quoted it
-B-01 2026-12-21T13:20+10:00  Gold Coast Prestige Cars   draft and hand off  Hand-off topic            Draft answers: What Perfect Score does for customers who get declined | How quickly customers can be seen; Hand-off (referral fees): Whether referral fees are paid
+B-01 2026-12-21T13:20+10:00  Gold Coast Prestige Cars   draft and hand off  Hand-off topic            Draft answers: What Perfect Score does for customers who get declined | How quickly customers can be seen; Hand-off (referral fees): Whether Perfect Score pays referral fees
 B-02 2026-12-21T15:45+10:00  Northside Finance Brokers  stop                Stop keyword              Matched the Stop keyword "remove me"; Business Suppressed for good, no Draft
-B-03 2026-12-21T17:05+10:00  Coastal Home Loans         draft               Fact sheet                Draft answers: Whether Perfect Score guarantees declined clients get approved within a month
-B-09 2026-12-22T09:30+10:00  Banora Accounting          draft               Fact sheet                Draft answers: Asks for a form to fill in client details and credit history
+B-03 2026-12-21T17:05+10:00  Coastal Home Loans         draft               Fact sheet                Draft answers: Asks whether Perfect Score guarantees declined clients get approved within a month
+B-09 2026-12-22T09:30+10:00  Banora Accounting          hand off            Reviewer                  The email says a team member will follow up "on the form", but the fact sheet mentions no form and says referrers don't send customer details.; Hand-off (not on the Fact sheet): Asks for a form to send client details
 B-14 2026-12-22T11:00+10:00  GC Business Accountants    hand off            Hand-off topic            Hand-off (call-backs): Asks for a call on Tuesday
 B-15                         Nerang Motors              draft               Passed all rules          Car dealer is not a credit repair business or debt collector; no rule applies
 B-16                         Gold Coast Prestige Cars   skip                One contact per Business  Same Business as B-01, already Contacted
 
-Approval queue: 4 Drafts
+Approval queue: 3 Drafts
 
 ------------------------------------------------------------------------
 Draft 7  Thread B-01  Gold Coast Prestige Cars
@@ -19,15 +19,12 @@ Subject: Re: Introducing Perfect Score
 Facts used: What we do, What we can't do, Booking time
 Answers: What Perfect Score does for customers who get declined; How quickly customers can be seen
 
-Hello,
-
 We dispute listings that may be incorrect or unfair with the credit provider or bureau. We cannot remove correct listings, and we never guarantee approval, a score or a timeframe.
 
 Free reviews are currently booked within 5 business days.
 
 A team member will follow up on your question about referral fees.
 
-Regards,
 The Perfect Score team
 
 If you would rather not hear from us, reply "remove me" and we will not contact you again.
@@ -37,30 +34,11 @@ Draft 8  Thread B-03  Coastal Home Loans
 To: info@coastalhomeloans.example
 Subject: Re: Introducing Perfect Score
 Facts used: What we can't do, What we do
-Answers: Whether Perfect Score guarantees declined clients get approved within a month
+Answers: Asks whether Perfect Score guarantees declined clients get approved within a month
 
-Hello,
+No. We never guarantee approval, a score or a timeframe. We also cannot remove correct listings.
 
-No, we can't guarantee that. We never guarantee approval, a score or a timeframe.
-
-We also cannot remove correct listings. What we do is dispute listings that may be incorrect or unfair with the credit provider or bureau.
-
-The Perfect Score team
-
-If you would rather not hear from us, reply "remove me" and we will not contact you again.
-
-------------------------------------------------------------------------
-Draft 9  Thread B-09  Banora Accounting
-To: office@banoraaccounting.example
-Subject: Re: Introducing Perfect Score
-Facts used: How to refer
-Answers: Asks for a form to fill in client details and credit history
-
-Hello,
-
-Thank you for the offer, but we can't take your client's details or credit history, and there is no form to fill in. Your client books themselves through our website or by phone.
-
-Please don't send their details to us by email.
+We dispute listings that may be incorrect or unfair with the credit provider or bureau.
 
 The Perfect Score team
 
@@ -76,36 +54,62 @@ Hello,
 
 This is Perfect Score, a credit repair business holding Australian Credit Licence 562270.
 
-We offer two free things. One is an online credit education course anyone can do. The other is a credit file review, where a specialist explains what is on the file and what can and cannot be challenged.
+We offer two free things. One is an online credit education course that anyone can do. The other is a credit file review, where a specialist explains what is on the file and what can and cannot be challenged.
 
-If a person you refer wants help, they book through our website or by phone. You don't send us their details.
+If you point someone to us, they remain your customer. We send them back when they're ready to apply.
 
-People you refer remain your customer. We send them back when they're ready to apply.
-
-No reply is needed. If you meet people who are struggling with their credit, you are welcome to point them to us.
+Your customer books themselves through our website or by phone. You don't send us their details.
 
 The Perfect Score team
 
 If you would rather not hear from us, reply "remove me" and we will not contact you again.
 
-2 open Hand-offs
+4 open Hand-offs
 
 ------------------------------------------------------------------------
 Hand-off 1  Thread B-01  Gold Coast Prestige Cars
 Cause: hand-off topic (referral fees)
-Summary: Whether referral fees are paid
+Summary: Whether Perfect Score pays referral fees
 Asked as: "do you pay referral fees?"
 
 ------------------------------------------------------------------------
-Hand-off 2  Thread B-14  GC Business Accountants
+Hand-off 2  Thread B-09  Banora Accounting
+Cause: uncovered question
+Summary: Asks for a form to send client details
+Asked as: "Send me a form"
+
+------------------------------------------------------------------------
+Hand-off 3  Thread B-14  GC Business Accountants
 Cause: hand-off topic (call-backs)
 Summary: Asks for a call on Tuesday
 Asked as: "Can someone call me Tuesday?"
 
+------------------------------------------------------------------------
+Hand-off 4  Thread B-09  Banora Accounting
+Cause: reviewer
+Summary: The email says a team member will follow up "on the form", but the fact sheet mentions no form and says referrers don't send customer details.
+
+Failed Draft 9
+To: office@banoraaccounting.example
+Subject: Re: Introducing Perfect Score
+  passed  Client's name: Names Perfect Score
+  passed  Unsubscribe line: Has the unsubscribe line
+  passed  Promise wording: Uses no promise wording
+  passed  Customer details: Asks for no customer details
+  FAILED  Reviewer: The email says a team member will follow up "on the form", but the fact sheet mentions no form and says referrers don't send customer details.
+
+Hello,
+
+No. Your client books themselves through our website or by phone. A team member will follow up on the form.
+
+The Perfect Score team
+
+If you would rather not hear from us, reply "remove me" and we will not contact you again.
+
 Read: 2 Prospects, 5 replies
-Outcomes: draft 3, skip 1, hand off 1, stop 1, draft and hand off 1, fact changed 1
+Outcomes: draft 2, skip 1, hand off 2, stop 1, draft and hand off 1, fact changed 1
 Role      Model              Calls  Tokens in  Tokens out     Cost
-Decider   claude-haiku-5-5       5      9,127         658  $0.0012
-Writer    claude-sonnet-5-5      4      9,542         639  $0.0255
-Reviewer  claude-sonnet-5-5      4      4,577         410  $0.0133
-Total                           13     23,246       1,707  $0.0400
+Decider   claude-haiku-5-5       5      9,136       1,169  $0.0015
+Writer    claude-sonnet-5-5      4      9,907       1,044  $0.0303
+Reviewer  claude-sonnet-5-5      4      4,485         617  $0.0151
+Total                           13     23,528       2,830  $0.0469

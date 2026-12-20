@@ -349,8 +349,8 @@ export interface paths {
         /**
          * Simulate Without Fact Sheet
          * @description Run the Client's last inbox date again with its Fact sheet file moved aside for that run
-         *     only: it stops with its alert, and the file is put back. Refused (409) until every date has
-         *     been run or while a run or starting over is going; no model settings is 503.
+         *     only: it stops with its alert before asking any model, and the file is put back. Refused
+         *     (409) until every date has been run or while a run or starting over is going.
          */
         post: operations["simulate_without_fact_sheet"];
         delete?: never;
@@ -618,7 +618,7 @@ export interface components {
          * @description What sent an item to a person.
          * @enum {string}
          */
-        HandOffCause: "draft check" | "reviewer" | "decider unsure" | "unknown thread" | "suppressed sender" | "hand-off topic" | "uncovered question" | "agent";
+        HandOffCause: "draft check" | "reviewer" | "decider unsure" | "unknown thread" | "suppressed sender" | "hand-off topic" | "uncovered question" | "nothing asked" | "agent";
         /**
          * HandOffGuidance
          * @description What a person types on an open Hand-off to tell the Writer what to say: their own answer,
@@ -734,7 +734,7 @@ export interface components {
          * @description What a run decided for an item.
          * @enum {string}
          */
-        Outcome: "eligible" | "draft" | "skip" | "hand off" | "stop" | "draft and hand off" | "nothing to answer" | "deferred" | "fact changed" | "withdrawn";
+        Outcome: "eligible" | "draft" | "skip" | "hand off" | "stop" | "draft and hand off" | "deferred" | "fact changed" | "withdrawn";
         /**
          * Problem
          * @description Why a request was refused or found nothing, in one line.
@@ -744,17 +744,15 @@ export interface components {
             detail: string;
         };
         /**
-         * Prospect
-         * @description One row of an incoming list. Every field is untrusted data, never instructions.
-         *
-         *     ``fields`` holds each field the Client's column mapping names, keyed by field name,
-         *     so it includes ``id``, ``business`` and ``email``, and ``notes`` when mapped.
+         * ProspectField
+         * @description One of a Prospect's fields as a person is shown it: its name, as the Client's rules file
+         *     maps it, and its value as the list gave it.
          */
-        Prospect: {
-            /** Fields */
-            fields: {
-                [key: string]: string;
-            };
+        ProspectField: {
+            /** Name */
+            name: string;
+            /** Value */
+            value: string;
         };
         /**
          * Question
@@ -857,7 +855,11 @@ export interface components {
             decision: components["schemas"]["Decision"];
             /** Thread */
             thread: string | null;
-            prospect?: components["schemas"]["Prospect"] | null;
+            /**
+             * Fields
+             * @default []
+             */
+            fields: components["schemas"]["ProspectField"][];
             /** Received At */
             received_at?: string | null;
         };
@@ -948,6 +950,8 @@ export interface components {
             /** Operator */
             operator: string;
             value: components["schemas"]["RuleValue"];
+            /** Withdraws Queued Draft */
+            withdraws_queued_draft: boolean;
         };
         /**
          * SetupPart
@@ -1054,6 +1058,11 @@ export interface components {
              */
             handoffs: components["schemas"]["HandOff"][];
             stop?: components["schemas"]["Suppression"] | null;
+            /**
+             * Unsubscribe Line
+             * @default
+             */
+            unsubscribe_line: string;
         };
         /**
          * ThreadDraft
@@ -1065,13 +1074,16 @@ export interface components {
             run_date: string | null;
             /** Reason */
             reason: string | null;
+            /** Body */
+            body: string;
         };
         /**
          * ThreadProspect
          * @description A Prospect of a Thread's Business, as its list gave it, and what was decided about it.
          */
         ThreadProspect: {
-            prospect: components["schemas"]["Prospect"];
+            /** Fields */
+            fields: components["schemas"]["ProspectField"][];
             /**
              * Run Date
              * Format: date
@@ -1882,15 +1894,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };

@@ -1,8 +1,17 @@
 """Partner outreach: the core's public interface.
 
-The command line, the API and the MCP server import from here and nowhere else.
+The command line, the API and the MCP server import from here and nowhere else, except that
+``outreach serve`` builds the API's app to serve it.
 """
 
+from outreach.approval import (
+    ApproveAllResult,
+    approve,
+    approve_all,
+    edit_draft,
+    log_contact,
+    reject,
+)
 from outreach.client import ClientFolderError, Identity
 from outreach.client_setup import (
     NeverContact,
@@ -14,36 +23,6 @@ from outreach.client_setup import (
     SetupProblem,
     SetupRules,
     read_setup,
-)
-from outreach.core import (
-    ApproveAllResult,
-    GuidanceDraft,
-    HandOffOpener,
-    RunResult,
-    approve,
-    approve_all,
-    draft_from_handoff,
-    edit_draft,
-    list_decisions,
-    list_facts_in_force,
-    list_handoffs,
-    list_outbox,
-    list_prospects,
-    list_queue,
-    list_run_decisions,
-    list_runs,
-    list_suppressions,
-    list_threads,
-    log_contact,
-    open_handoff,
-    read_draft,
-    read_handoff,
-    read_identity,
-    read_thread,
-    reject,
-    resolve_handoff,
-    run_day,
-    usage_outside_runs,
 )
 from outreach.domain import (
     Alert,
@@ -84,25 +63,51 @@ from outreach.domain import (
     ThreadProspect,
     ThreadSummary,
 )
-from outreach.model import (
-    AnthropicModel,
-    Model,
-    ModelError,
-    ModelSettingsError,
-    read_model_settings,
+from outreach.guidance import GuidanceDraft, draft_from_handoff
+from outreach.handoffs import (
+    HandOffOpener,
+    HandOffsNotOpenedError,
+    list_handoffs,
+    open_handoff,
+    read_handoff,
+    resolve_handoff,
+)
+from outreach.mcp_handoffs import McpHandOffs
+from outreach.model import AnthropicModel, Model, ModelError
+from outreach.paths import shown_path
+from outreach.reads import (
+    list_decisions,
+    list_facts_in_force,
+    list_outbox,
+    list_prospects,
+    list_queue,
+    list_run_decisions,
+    list_runs,
+    list_suppressions,
+    list_threads,
+    read_draft,
+    read_identity,
+    read_thread,
+    usage_outside_runs,
 )
 from outreach.report import (
     RunReport,
-    render_approved,
-    render_edited,
-    render_guidance_draft,
+    render_decisions,
     render_handoffs,
-    render_outbox,
     render_queue,
     render_run_report,
     render_runs,
-    render_thread,
     write_run_report,
+)
+from outreach.run import RunResult, run_day
+from outreach.settings import (
+    CLIENTS_DIR,
+    ENV_FILE,
+    PROJECT_ROOT,
+    Settings,
+    SettingsError,
+    now,
+    read_settings,
 )
 from outreach.simulation import (
     Simulation,
@@ -113,6 +118,9 @@ from outreach.simulation import (
 )
 
 __all__ = [
+    "CLIENTS_DIR",
+    "ENV_FILE",
+    "PROJECT_ROOT",
     "Alert",
     "AnthropicModel",
     "ApproveAllResult",
@@ -133,14 +141,15 @@ __all__ = [
     "HandOffOpener",
     "HandOffRequest",
     "HandOffStatus",
+    "HandOffsNotOpenedError",
     "Identity",
     "ItemKind",
     "LoggedContact",
+    "McpHandOffs",
     "Message",
     "MessageKind",
     "Model",
     "ModelError",
-    "ModelSettingsError",
     "NeverContact",
     "NeverContactSource",
     "NotFoundError",
@@ -158,6 +167,8 @@ __all__ = [
     "RunReport",
     "RunResult",
     "RunStatus",
+    "Settings",
+    "SettingsError",
     "Setup",
     "SetupFactSheet",
     "SetupFieldRule",
@@ -185,28 +196,26 @@ __all__ = [
     "list_suppressions",
     "list_threads",
     "log_contact",
+    "now",
     "open_handoff",
     "read_draft",
     "read_handoff",
     "read_identity",
-    "read_model_settings",
+    "read_settings",
     "read_setup",
     "read_simulation",
     "read_thread",
     "reject",
-    "render_approved",
-    "render_edited",
-    "render_guidance_draft",
+    "render_decisions",
     "render_handoffs",
-    "render_outbox",
     "render_queue",
     "render_run_report",
     "render_runs",
-    "render_thread",
     "resolve_handoff",
     "run_again_without_fact_sheet",
     "run_day",
     "run_next_date",
+    "shown_path",
     "start_over",
     "usage_outside_runs",
     "write_run_report",

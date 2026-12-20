@@ -408,7 +408,7 @@ Run 3 (2026-12-22 again, Fact sheet removed): stops with an alert and the error 
   - A second, made-up Client with different column names, types and a Judgement rule, to prove nothing about Perfect Score lives in code.
 - Field rule operators get direct unit tests, since they are pure functions with many edge values (range boundaries such as 4299 and 4300, 2486 and 2487).
 - The API gets a few tests through FastAPI's test client: the queue lists, approve writes the Outbox, approve of a withdrawn Draft is refused.
-- The dashboard gets no more than a smoke test per screen.
+- The dashboard gets a few smoke tests per screen, covering what a person does there.
 - A small set of live-model checks, marked separately and not part of the default run, replays the brief's data against the real model and asserts outcomes only, not wording.
 - Prior art: damis-eval's fakes for outside services and its rule that code takes the clock instead of reading it.
 

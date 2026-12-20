@@ -17,6 +17,7 @@ from outreach import (
     reject,
     run_day,
 )
+from tests.conftest import FIRST_EMAIL
 from tests.fakes.model import FakeModel
 
 DAY_1 = date(2026, 12, 21)
@@ -92,6 +93,21 @@ def test_a_thread_holds_every_draft_written_for_it_with_why_it_was_drafted(
     assert written.reason == "Eligible; instruction-like text in notes ignored"
 
 
+def test_a_thread_gives_each_drafts_body_and_the_unsubscribe_line_code_appends_apart(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    run_day(perfect_score, DAY_1, model)
+
+    thread = read_thread(perfect_score, "B-04")
+
+    [written] = thread.drafts
+    assert thread.unsubscribe_line == (
+        'If you would rather not hear from us, reply "remove me" and we will not contact you again.'
+    )
+    assert written.body == FIRST_EMAIL["body"]
+    assert written.draft.text == f"{written.body}\n\n{thread.unsubscribe_line}"
+
+
 def test_a_decided_draft_stays_in_its_thread_with_its_new_status(
     perfect_score: Path, model: FakeModel
 ) -> None:
@@ -117,10 +133,11 @@ def test_a_thread_names_each_prospect_of_its_business_and_what_was_decided(
     thread = read_thread(perfect_score, "B-01")
 
     assert [
-        (p.prospect.id, p.run_date, p.decision.outcome, p.decision.reason) for p in thread.prospects
+        (p.decision.item_id, p.run_date, p.decision.outcome, p.decision.reason)
+        for p in thread.prospects
     ] == [
         ("B-01", DAY_1, Outcome.DRAFT, "Eligible"),
         ("B-16", DAY_2, Outcome.SKIP, "Same Business as B-01, already Contacted"),
     ]
-    assert thread.prospects[0].prospect.fields["type"] == "car dealer"
-    assert thread.prospects[0].prospect.fields["postcode"] == "4215"
+    fields = {field.name: field.value for field in thread.prospects[0].fields}
+    assert (fields["type"], fields["postcode"]) == ("car dealer", "4215")

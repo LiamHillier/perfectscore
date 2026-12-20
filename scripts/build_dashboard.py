@@ -9,14 +9,11 @@ dashboard's packages first (``npm ci``) when they are missing. Commit what it ch
 import subprocess
 import sys
 
-from dashboard_tools import DASHBOARD, npm
-
-from outreach.api import OPENAPI_FILE, openapi_document
+from dashboard_tools import DASHBOARD, npm, write_openapi
 
 
 def main() -> int:
-    OPENAPI_FILE.write_text(openapi_document(), encoding="utf-8", newline="\n")
-    sys.stdout.write(f"wrote {OPENAPI_FILE}\n")
+    write_openapi()
     try:
         npm("run", "api:types")
         npm("run", "build")

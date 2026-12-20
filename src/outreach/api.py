@@ -2,10 +2,11 @@
 
 One process serves one Client: ``create_app`` takes its folder. Every endpoint names the
 Client, calls the core's public interface and returns what it returns; nothing here decides
-anything. Approval, editing and drafting from a Hand-off read the clock here and pass the time
-to the core; drafting, and a run the simulation starts, ask the real model, set up from the
-environment file each time they ask. A run's date is always the Client's next inbox date, never
-the clock. No endpoint changes a rule or a setting.
+anything. Approval, editing and drafting from a Hand-off read the clock and pass the time to the
+core; drafting, and a run the simulation starts, ask the real model, set up from the environment
+file, read each time they ask. Running the last date again without the Fact sheet asks no model,
+so it needs no model settings. A run's date is always the Client's next inbox date, never the
+clock. No endpoint changes a rule or a setting.
 
 Everything outside ``/api`` is the dashboard's built files (``dashboard/dist``), with any other
 path answered by its ``index.html``, so a deep link opens the right screen.
@@ -24,6 +25,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from outreach import (
+    ENV_FILE,
+    PROJECT_ROOT,
     AnthropicModel,
     ApproveAllResult,
     ClientFolderError,
@@ -33,7 +36,6 @@ from outreach import (
     HandOffOpener,
     Model,
     ModelError,
-    ModelSettingsError,
     NotFoundError,
     OutboxEntry,
     RefusedError,
@@ -41,6 +43,8 @@ from outreach import (
     Run,
     RunDecision,
     RunResult,
+    Settings,
+    SettingsError,
     Setup,
     Simulation,
     Thread,
@@ -53,8 +57,9 @@ from outreach import (
     list_run_decisions,
     list_runs,
     list_threads,
+    now,
     read_identity,
-    read_model_settings,
+    read_settings,
     read_setup,
     read_simulation,
     read_thread,
@@ -65,18 +70,12 @@ from outreach import (
     start_over,
     usage_outside_runs,
 )
-from outreach.mcp_server import handoff_opener
-
-_PROJECT = Path(__file__).resolve().parents[2]
 
 #: The dashboard: its built files are committed with the code, and so is the OpenAPI document
 #: its TypeScript types are generated from.
-DASHBOARD = _PROJECT / "dashboard"
+DASHBOARD = PROJECT_ROOT / "dashboard"
 DASHBOARD_DIST = DASHBOARD / "dist"
 OPENAPI_FILE = DASHBOARD / "openapi.json"
-
-#: The project's environment file: the API key, and each role's model and prices.
-ENV_FILE = _PROJECT / ".env"
 
 #: Nothing the dashboard loads may come from another site.
 CONTENT_SECURITY_POLICY = (
@@ -91,23 +90,28 @@ type Clock = Callable[[], datetime]
 
 def get_clock() -> Clock:
     """The real clock. Tests override this dependency to stop it."""
-    return lambda: datetime.now().astimezone()
+    return now
 
 
-def get_model(request: Request) -> Model:
-    """The real model, set up from the environment file the app was created with. Tests override
-    this dependency with a fake. Raises ModelSettingsError when the file is missing or
-    incomplete."""
+def get_settings(request: Request) -> Settings:
+    """The environment file the app was created with, read once for the request."""
     env_file: Path = request.app.state.env_file
-    return AnthropicModel(read_model_settings(env_file))
+    return read_settings(env_file)
 
 
-def get_handoff_opener(request: Request) -> HandOffOpener | None:
+def get_model(settings: Annotated[Settings, Depends(get_settings)]) -> Model:
+    """The real model, set up from the environment file. Tests override this dependency with a
+    fake. Raises SettingsError when the file is missing or incomplete."""
+    return AnthropicModel(settings.model())
+
+
+def get_handoff_opener(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> HandOffOpener | None:
     """How a run opens its Hand-offs, as the environment file says, exactly as for a run from the
     command line: through the MCP server, or directly. Tests override this dependency. Raises
-    ModelSettingsError when the file's setting is neither true nor false."""
-    env_file: Path = request.app.state.env_file
-    return handoff_opener(env_file)
+    SettingsError when the file's setting is neither true nor false."""
+    return settings.handoff_opener()
 
 
 class Problem(BaseModel):
@@ -331,14 +335,12 @@ def simulate_next_date(
     return run_next_date(folder, model, opener)
 
 
-@_api.post("/clients/{client}/simulation/run-again-without-fact-sheet", responses=_RUNNING)
-def simulate_without_fact_sheet(
-    folder: ClientFolder, model: ModelDep, opener: HandOffOpenerDep
-) -> RunResult:
+@_api.post("/clients/{client}/simulation/run-again-without-fact-sheet", responses=_REFUSED)
+def simulate_without_fact_sheet(folder: ClientFolder) -> RunResult:
     """Run the Client's last inbox date again with its Fact sheet file moved aside for that run
-    only: it stops with its alert, and the file is put back. Refused (409) until every date has
-    been run or while a run or starting over is going; no model settings is 503."""
-    return run_again_without_fact_sheet(folder, model, opener)
+    only: it stops with its alert before asking any model, and the file is put back. Refused
+    (409) until every date has been run or while a run or starting over is going."""
+    return run_again_without_fact_sheet(folder)
 
 
 @_api.post("/clients/{client}/simulation/start-over", status_code=204, responses=_REFUSED)
@@ -368,7 +370,7 @@ def _handle_core_errors(app: FastAPI) -> None:
     app.add_exception_handler(RefusedError, handler(409))
     app.add_exception_handler(ClientFolderError, handler(422))
     app.add_exception_handler(ModelError, handler(502))
-    app.add_exception_handler(ModelSettingsError, handler(503))
+    app.add_exception_handler(SettingsError, handler(503))
 
 
 def _serve_dashboard(app: FastAPI, dist: Path) -> None:

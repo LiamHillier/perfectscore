@@ -55,23 +55,22 @@ const decision = (
   role: Schemas['Role'] | null = null,
 ): Schemas['Decision'] => ({ item_kind, item_id, subject, outcome, rule, reason, failures: [], role })
 
-const nerang: Schemas['Prospect'] = {
-  fields: { id: 'B-15', business: 'Nerang Motors', type: 'car dealer', suburb: 'Nerang', postcode: '4211' },
-}
+const nerang: Schemas['ProspectField'][] = [{ name: 'id', value: 'B-15' }, { name: 'business', value: 'Nerang Motors' }, { name: 'type', value: 'car dealer' }, { name: 'suburb', value: 'Nerang' }, { name: 'postcode', value: '4211' }]
 
 const day2: Schemas['RunDecision'][] = [
-  { decision: decision('prospect', 'B-15', 'Nerang Motors', 'deferred', 'Model error', "The Writer's call failed: overloaded", 'writer'), thread: null, prospect: nerang },
-  { decision: decision('prospect', 'B-16', 'Gold Coast Prestige Cars', 'skip', 'One contact per Business', 'Same Business as B-01'), thread: 'B-01', prospect: { fields: { id: 'B-16' } } },
+  { decision: decision('prospect', 'B-15', 'Nerang Motors', 'deferred', 'Model error', "The Writer's call failed: overloaded", 'writer'), thread: null, fields: nerang },
+  { decision: decision('prospect', 'B-16', 'Gold Coast Prestige Cars', 'skip', 'One contact per Business', 'Same Business as B-01'), thread: 'B-01', fields: [{ name: 'id', value: 'B-16' }] },
   {
     decision: decision('reply', 'B-01 2026-12-21T13:20+10:00', 'Gold Coast Prestige Cars', 'draft and hand off', 'Hand-off topics', 'Two questions covered; referral fees handed off'),
     thread: 'B-01',
     received_at: '2026-12-21T13:20:00+10:00',
+    fields: [],
   },
-  { decision: decision('reply', 'B-02 2026-12-21T15:45+10:00', 'Northside Finance Brokers', 'stop', 'Stop keyword', 'Matched the Stop keyword "remove me"'), thread: 'B-02' },
-  { decision: decision('reply', 'B-14 2026-12-22T11:00+10:00', 'GC Business Accountants', 'hand off', 'Hand-off topics', 'Call-backs are a Hand-off topic'), thread: 'B-14' },
-  { decision: decision('reply', 'B-03 2026-12-22T08:10+10:00', 'Coastal Home Loans', 'draft', 'All rules passed', 'Covered by the Fact sheet'), thread: 'B-03' },
-  { decision: decision('reply', 'B-09 2026-12-22T09:30+10:00', 'Banora Accounting', 'draft', 'All rules passed', 'Covered by the Fact sheet'), thread: 'B-09' },
-  { decision: decision('fact change', '2026-12-22 Booking time', 'Booking time', 'fact changed', 'Fact change', 'Booking time is now 5 business days'), thread: null },
+  { decision: decision('reply', 'B-02 2026-12-21T15:45+10:00', 'Northside Finance Brokers', 'stop', 'Stop keyword', 'Matched the Stop keyword "remove me"'), thread: 'B-02', fields: [] },
+  { decision: decision('reply', 'B-14 2026-12-22T11:00+10:00', 'GC Business Accountants', 'hand off', 'Hand-off topics', 'Call-backs are a Hand-off topic'), thread: 'B-14', fields: [] },
+  { decision: decision('reply', 'B-03 2026-12-22T08:10+10:00', 'Coastal Home Loans', 'draft', 'All rules passed', 'Covered by the Fact sheet'), thread: 'B-03', fields: [] },
+  { decision: decision('reply', 'B-09 2026-12-22T09:30+10:00', 'Banora Accounting', 'draft', 'All rules passed', 'Covered by the Fact sheet'), thread: 'B-09', fields: [] },
+  { decision: decision('fact change', '2026-12-22 Booking time', 'Booking time', 'fact changed', 'Fact change', 'Booking time is now 5 business days'), thread: null, fields: [] },
 ]
 
 test('Runs lists every run, opens the latest, and shows what a picked run decided and cost', async () => {
@@ -125,7 +124,7 @@ test('Runs lists every run, opens the latest, and shows what a picked run decide
   )
   const nerangRow = within(decisions).getByText('Nerang Motors').closest('tr')!
   expect(within(nerangRow).queryByRole('link')).not.toBeInTheDocument()
-  expect(nerangRow).toHaveTextContent('Car dealer · Nerang 4211')
+  expect(nerangRow).toHaveTextContent('Car dealer · Nerang · 4211')
   expect(nerangRow).toHaveTextContent('Deferred')
   expect(within(decisions).getByText('Booking time').closest('tr')).toHaveTextContent('Fact sheet change')
   expect(screen.getByText(/Showing 8 of 8 decisions/)).toBeInTheDocument()

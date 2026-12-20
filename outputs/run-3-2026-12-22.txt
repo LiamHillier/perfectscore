@@ -1,5 +1,5 @@
 perfect-score: run of 2026-12-22 (stopped)
 
-Stopped before drafting anything: C:\Users\hilli\Desktop\Projects\perfectscore\.claude\worktrees\agent-a7eb71ece5584802e\clients\perfect-score\fact-sheet.csv: file is missing
-Alert written to C:\Users\hilli\Desktop\Projects\perfectscore\.claude\worktrees\agent-a7eb71ece5584802e\clients\perfect-score\alerts\2026-12-22-run-3.txt
+Stopped before drafting anything: clients/perfect-score/fact-sheet.csv: file is missing
+Alert written to clients/perfect-score/alerts/2026-12-22-run-3.txt
 No model was asked and nothing else was read or changed: memory, the Approval queue, the Hand-offs and the Outbox are as the run before it left them.

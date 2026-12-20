@@ -966,7 +966,7 @@
     "/api/clients/{client}/simulation/run-again-without-fact-sheet": {
       "post": {
         "summary": "Simulate Without Fact Sheet",
-        "description": "Run the Client's last inbox date again with its Fact sheet file moved aside for that run\nonly: it stops with its alert, and the file is put back. Refused (409) until every date has\nbeen run or while a run or starting over is going; no model settings is 503.",
+        "description": "Run the Client's last inbox date again with its Fact sheet file moved aside for that run\nonly: it stops with its alert before asking any model, and the file is put back. Refused\n(409) until every date has been run or while a run or starting over is going.",
         "operationId": "simulate_without_fact_sheet",
         "parameters": [
           {
@@ -1009,16 +1009,6 @@
               }
             },
             "description": "Conflict"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Service Unavailable"
           },
           "422": {
             "description": "Validation Error",
@@ -1667,6 +1657,7 @@
           "suppressed sender",
           "hand-off topic",
           "uncovered question",
+          "nothing asked",
           "agent"
         ],
         "title": "HandOffCause",
@@ -1943,7 +1934,6 @@
           "hand off",
           "stop",
           "draft and hand off",
-          "nothing to answer",
           "deferred",
           "fact changed",
           "withdrawn"
@@ -1965,22 +1955,24 @@
         "title": "Problem",
         "description": "Why a request was refused or found nothing, in one line."
       },
-      "Prospect": {
+      "ProspectField": {
         "properties": {
-          "fields": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "type": "object",
-            "title": "Fields"
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "value": {
+            "type": "string",
+            "title": "Value"
           }
         },
         "type": "object",
         "required": [
-          "fields"
+          "name",
+          "value"
         ],
-        "title": "Prospect",
-        "description": "One row of an incoming list. Every field is untrusted data, never instructions.\n\n``fields`` holds each field the Client's column mapping names, keyed by field name,\nso it includes ``id``, ``business`` and ``email``, and ``notes`` when mapped."
+        "title": "ProspectField",
+        "description": "One of a Prospect's fields as a person is shown it: its name, as the Client's rules file\nmaps it, and its value as the list gave it."
       },
       "Question": {
         "properties": {
@@ -2186,15 +2178,13 @@
             ],
             "title": "Thread"
           },
-          "prospect": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Prospect"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ProspectField"
+            },
+            "type": "array",
+            "title": "Fields",
+            "default": []
           },
           "received_at": {
             "anyOf": [
@@ -2450,6 +2440,10 @@
           },
           "value": {
             "$ref": "#/components/schemas/RuleValue"
+          },
+          "withdraws_queued_draft": {
+            "type": "boolean",
+            "title": "Withdraws Queued Draft"
           }
         },
         "type": "object",
@@ -2457,7 +2451,8 @@
           "name",
           "field",
           "operator",
-          "value"
+          "value",
+          "withdraws_queued_draft"
         ],
         "title": "SetupFieldRule",
         "description": "A Field rule as the rules file writes it."
@@ -2702,6 +2697,11 @@
                 "type": "null"
               }
             ]
+          },
+          "unsubscribe_line": {
+            "type": "string",
+            "title": "Unsubscribe Line",
+            "default": ""
           }
         },
         "type": "object",
@@ -2741,21 +2741,30 @@
               }
             ],
             "title": "Reason"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
           }
         },
         "type": "object",
         "required": [
           "draft",
           "run_date",
-          "reason"
+          "reason",
+          "body"
         ],
         "title": "ThreadDraft",
         "description": "A Draft written for a Thread, whatever its status, with where it came from."
       },
       "ThreadProspect": {
         "properties": {
-          "prospect": {
-            "$ref": "#/components/schemas/Prospect"
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ProspectField"
+            },
+            "type": "array",
+            "title": "Fields"
           },
           "run_date": {
             "type": "string",
@@ -2768,7 +2777,7 @@
         },
         "type": "object",
         "required": [
-          "prospect",
+          "fields",
           "run_date",
           "decision"
         ],

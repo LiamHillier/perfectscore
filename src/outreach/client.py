@@ -8,9 +8,11 @@ import csv
 import io
 import json
 import re
+import shutil
 import tomllib
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -18,7 +20,18 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
 
-from outreach.domain import Alert, Fact, FactChange, FactSheet, OutboxEntry, Prospect, Reply
+from outreach.checks import DraftStandard
+from outreach.domain import (
+    Alert,
+    Fact,
+    FactChange,
+    FactSheet,
+    OutboxEntry,
+    Prospect,
+    RefusedError,
+    Reply,
+)
+from outreach.paths import shown_path
 from outreach.rules import FieldRule, build_check
 
 # The files of a Client folder.
@@ -36,6 +49,8 @@ FACT_CHANGES_FILE = "fact-changes.csv"  # in an inbox folder: Facts changed from
 ALERTS_DIR = "alerts"  # written by a stopped run, one file each
 REPORTS_DIR = "reports"  # one file per run: what it decided, and the queue it left
 OUTBOX_FILE = "outbox.jsonl"  # appended to by approval, and by nothing else
+#: Where the Fact sheet file waits, beside itself, while a run goes without it.
+MOVED_ASIDE = f"{FACT_SHEET_FILE}.moved-aside"
 
 #: Fields the column mapping must name: the pipeline itself needs them.
 REQUIRED_FIELDS = ("id", "business", "email")
@@ -107,6 +122,15 @@ class Client:
     skill: Skill
     #: Lower-cased email domains of the Businesses never to contact.
     do_not_contact: frozenset[str]
+
+    @property
+    def draft_standard(self) -> DraftStandard:
+        """What code holds every Draft of the Client to."""
+        return DraftStandard(
+            client_name=self.identity.name,
+            unsubscribe_line=self.identity.unsubscribe_line,
+            promise_wording=self.rules.promise_wording,
+        )
 
 
 @dataclass(frozen=True)
@@ -338,7 +362,8 @@ def _write_alert(
     alerts.mkdir(exist_ok=True)
     file = alerts / f"{run_date.isoformat()}-{name}.txt"
     file.write_text(
-        f"{heading}\nRun date: {run_date.isoformat()}\nPath: {error.path}\nCause: {error.cause}\n",
+        f"{heading}\nRun date: {run_date.isoformat()}\nPath: {shown_path(error.path)}\n"
+        f"Cause: {error.cause}\n",
         encoding="utf-8",
     )
     return Alert(path=error.path, cause=error.cause, file=file)
@@ -351,6 +376,46 @@ def write_report(folder: Path, run_id: int, run_date: date, text: str) -> Path:
     file = reports / f"run-{run_id}-{run_date.isoformat()}.txt"
     file.write_text(text, encoding="utf-8", newline="\n")
     return file
+
+
+@contextmanager
+def fact_sheet_moved_aside(folder: Path) -> Iterator[None]:
+    """Move the Client's Fact sheet file aside, beside itself, for the length of the block, and
+    put it back afterwards, whatever happens. A Fact sheet that is missing already has nothing
+    to move aside or put back."""
+    fact_sheet = folder / FACT_SHEET_FILE
+    aside = folder / MOVED_ASIDE
+    moved = fact_sheet.exists()
+    if moved:
+        fact_sheet.rename(aside)
+    try:
+        yield
+    finally:
+        if moved:
+            aside.replace(fact_sheet)
+
+
+def put_back_fact_sheet(folder: Path) -> None:
+    """Put back a Fact sheet that a block of ``fact_sheet_moved_aside`` left aside, as a crash in
+    it would. With another Fact sheet in its place, which to keep is a person's call: refused."""
+    aside = folder / MOVED_ASIDE
+    if not aside.exists():
+        return
+    fact_sheet = folder / FACT_SHEET_FILE
+    if fact_sheet.exists():
+        raise RefusedError(
+            f"A Fact sheet moved aside by an earlier run is still at {aside}, and there is "
+            f"another at {fact_sheet}: keep the right one, delete the other, and try again"
+        )
+    aside.rename(fact_sheet)
+
+
+def erase_written_files(folder: Path) -> None:
+    """Delete what runs and approvals wrote into the Client folder: its Outbox file, its alerts
+    and its run reports. The Client's own files are never touched."""
+    (folder / OUTBOX_FILE).unlink(missing_ok=True)
+    shutil.rmtree(folder / ALERTS_DIR, ignore_errors=True)
+    shutil.rmtree(folder / REPORTS_DIR, ignore_errors=True)
 
 
 def append_to_outbox_file(folder: Path, entry: OutboxEntry) -> None:
@@ -394,7 +459,7 @@ class _FieldRuleEntry(BaseModel):
     operator: str
     value: str | list[str] | None = None
     reason: str
-    withdraws_queued_draft: bool = False
+    withdraws_queued_draft: bool = True
 
 
 class _JudgementRuleEntry(BaseModel):

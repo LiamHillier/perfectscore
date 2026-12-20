@@ -9,16 +9,26 @@ from pathlib import Path
 
 from outreach.model import Role
 
+#: The field holding a Prospect's free text, which only the Decider is ever shown.
+NOTES_FIELD = "notes"
+
 
 @dataclass(frozen=True)
 class Prospect:
     """One row of an incoming list. Every field is untrusted data, never instructions.
 
-    ``fields`` holds each field the Client's column mapping names, keyed by field name,
-    so it includes ``id``, ``business`` and ``email``, and ``notes`` when mapped.
+    ``fields`` holds each field the Client's column mapping names, keyed by field name, in the
+    rules file's order, so it includes ``id``, ``business`` and ``email``, and ``notes`` when
+    mapped.
     """
 
     fields: Mapping[str, str]
+
+    @property
+    def fields_shown(self) -> dict[str, str]:
+        """Every field but its notes, in the rules file's order: all the Writer, the Reviewer
+        and a person on the dashboard are shown of a Prospect."""
+        return {name: value for name, value in self.fields.items() if name != NOTES_FIELD}
 
     @property
     def id(self) -> str:
@@ -39,6 +49,21 @@ class Prospect:
         if not at or not domain.strip():
             return None
         return domain.strip().lower()
+
+
+@dataclass(frozen=True)
+class ProspectField:
+    """One of a Prospect's fields as a person is shown it: its name, as the Client's rules file
+    maps it, and its value as the list gave it."""
+
+    name: str
+    value: str
+
+
+def shown_fields(prospect: Prospect) -> tuple[ProspectField, ...]:
+    """A Prospect's fields as a person is shown them: all but its notes, in the rules file's
+    order."""
+    return tuple(ProspectField(name, value) for name, value in prospect.fields_shown.items())
 
 
 @dataclass(frozen=True)
@@ -99,9 +124,6 @@ class Outcome(StrEnum):
     #: A reply with questions the Fact sheet covers, answered in a Draft, and others it does
     #: not, each passed to a person as a Hand-off.
     DRAFT_AND_HAND_OFF = "draft and hand off"
-    #: A reply that is not a Stop and asks nothing. It is added to its Thread; nothing is
-    #: drafted in answer and nothing is passed to a person.
-    NOTHING_TO_ANSWER = "nothing to answer"
     #: A model gave no usable answer. Not processed: a later run of its date takes it up.
     DEFERRED = "deferred"
     #: A Fact change was applied: the Fact's new detail is in force from this run on.
@@ -257,8 +279,9 @@ class RunDecision:
     #: The Thread of the item's Business as it stands now; None when it has none, as for a
     #: Prospect skipped before anything was drafted for its Business, or a Fact change.
     thread: str | None
-    #: For a Prospect, the Prospect as the run's list gave it.
-    prospect: Prospect | None = None
+    #: For a Prospect, its fields as the run's list gave them, but its notes, in the rules file's
+    #: order. Empty for any other item.
+    fields: tuple[ProspectField, ...] = ()
     #: For a reply, the time it was received, as its identifier gives it.
     received_at: datetime | None = None
 
@@ -428,13 +451,17 @@ class ThreadDraft:
     run_date: date | None
     #: Why it was drafted: the one-line reason of the decision that drafted it, if one did.
     reason: str | None
+    #: The Draft's text without the Thread's unsubscribe line, which code appended to it: what
+    #: a person edits.
+    body: str
 
 
 @dataclass(frozen=True)
 class ThreadProspect:
     """A Prospect of a Thread's Business, as its list gave it, and what was decided about it."""
 
-    prospect: Prospect
+    #: Its fields, but its notes, in the rules file's order.
+    fields: tuple[ProspectField, ...]
     #: The run date whose list it came in.
     run_date: date
     decision: Decision
@@ -454,6 +481,9 @@ class Thread:
     handoffs: tuple[HandOff, ...] = ()
     #: The Stop that Suppressed the Business, for good. None for a Business not Suppressed by one.
     stop: Suppression | None = None
+    #: The Client's unsubscribe line, which code appends to every Draft and keeps through an
+    #: edit. Empty when the Thread was read without it.
+    unsubscribe_line: str = ""
 
 
 @dataclass(frozen=True)
@@ -543,6 +573,9 @@ class HandOffCause(StrEnum):
     HANDOFF_TOPIC = "hand-off topic"
     #: A reply asked a question the Fact sheet does not cover, on no Hand-off topic.
     UNCOVERED_QUESTION = "uncovered question"
+    #: A reply that is not a Stop asked nothing, so there is nothing to answer from the Fact sheet;
+    #: a person reads it.
+    NOTHING_ASKED = "nothing asked"
     #: Another agent passed it to a person, through the MCP server, with its own summary.
     AGENT = "agent"
 

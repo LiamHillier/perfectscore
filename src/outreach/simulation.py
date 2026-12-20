@@ -6,7 +6,6 @@ the Fact sheet, then starts the walk-through over. The run date is always an inb
 never the clock.
 """
 
-import shutil
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -14,22 +13,20 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+from pydantic import BaseModel
+
 from outreach.client import (
-    ALERTS_DIR,
-    FACT_SHEET_FILE,
-    OUTBOX_FILE,
-    REPORTS_DIR,
+    erase_written_files,
+    fact_sheet_moved_aside,
+    put_back_fact_sheet,
     read_inbox_dates,
 )
-from outreach.core import HandOffOpener, RunResult, run_day
 from outreach.domain import RefusedError, RunStatus
-from outreach.memory import DATABASE_FILE, open_memory
-from outreach.model import Model
+from outreach.handoffs import HandOffOpener
+from outreach.memory import erase_memory, open_memory
+from outreach.model import Model, ModelError, ModelReply, ModelRequest
 from outreach.report import write_run_report
-
-#: Where the Fact sheet file waits, beside itself in the Client folder, while the last date is
-#: run again without it. Found there at the start of a run or of starting over, it is put back.
-MOVED_ASIDE = f"{FACT_SHEET_FILE}.moved-aside"
+from outreach.run import RunResult, run_day
 
 
 @dataclass(frozen=True)
@@ -64,7 +61,7 @@ def run_next_date(
     over is going.
     """
     with _one_at_a_time(client_folder) as going:
-        _put_back_fact_sheet(client_folder)
+        put_back_fact_sheet(client_folder)
         simulation = read_simulation(client_folder)
         if simulation.next_date is None:
             raise RefusedError(_every_date_run(simulation))
@@ -72,19 +69,18 @@ def run_next_date(
         return _run_and_report(client_folder, simulation.next_date, model, handoff_opener)
 
 
-def run_again_without_fact_sheet(
-    client_folder: Path, model: Model, handoff_opener: HandOffOpener | None = None
-) -> RunResult:
+def run_again_without_fact_sheet(client_folder: Path) -> RunResult:
     """Run the Client's last inbox date again with its Fact sheet file moved aside, for that
     run only: the brief's Run 3. The run stops with its alert and the error status before any
-    model call, and memory, the queue and the Outbox are unchanged apart from the stopped run,
-    exactly as from the command line. The file is put back afterwards, whatever happens.
+    model call, so none is needed, and memory, the queue and the Outbox are unchanged apart from
+    the stopped run, exactly as from the command line. The file is put back afterwards, whatever
+    happens.
 
     Refused, with the reason, until every inbox date has been run, or while a run or starting
     over is going.
     """
     with _one_at_a_time(client_folder) as going:
-        _put_back_fact_sheet(client_folder)
+        put_back_fact_sheet(client_folder)
         simulation = read_simulation(client_folder)
         if not simulation.dates:
             raise RefusedError(_every_date_run(simulation))
@@ -94,17 +90,8 @@ def run_again_without_fact_sheet(
             )
         last = simulation.dates[-1]
         going.run(last)
-        fact_sheet = client_folder / FACT_SHEET_FILE
-        aside = client_folder / MOVED_ASIDE
-        # A Fact sheet that is missing already has nothing to move aside or put back.
-        moved = fact_sheet.exists()
-        if moved:
-            fact_sheet.rename(aside)
-        try:
-            return _run_and_report(client_folder, last, model, handoff_opener)
-        finally:
-            if moved:
-                aside.replace(fact_sheet)
+        with fact_sheet_moved_aside(client_folder):
+            return _run_and_report(client_folder, last, _NO_MODEL, None)
 
 
 def start_over(client_folder: Path) -> None:
@@ -116,20 +103,25 @@ def start_over(client_folder: Path) -> None:
     while another program has it open; then nothing is cleared.
     """
     with _one_at_a_time(client_folder, starting_over=True):
-        _put_back_fact_sheet(client_folder)
-        database = client_folder / DATABASE_FILE
+        put_back_fact_sheet(client_folder)
         # Memory first: if it cannot go, nothing else has gone either.
         try:
-            database.unlink(missing_ok=True)
+            erase_memory(client_folder)
         except OSError as error:
             raise RefusedError(
                 f"Memory could not be cleared ({error.strerror}); try again"
             ) from None
-        for leftover in client_folder.glob(f"{DATABASE_FILE}-*"):
-            leftover.unlink(missing_ok=True)
-        (client_folder / OUTBOX_FILE).unlink(missing_ok=True)
-        shutil.rmtree(client_folder / ALERTS_DIR, ignore_errors=True)
-        shutil.rmtree(client_folder / REPORTS_DIR, ignore_errors=True)
+        erase_written_files(client_folder)
+
+
+class _NoModel:
+    """The model of a run without its Fact sheet: it stops before asking one."""
+
+    def ask[T: BaseModel](self, request: ModelRequest[T]) -> ModelReply[T]:
+        raise ModelError("a run without its Fact sheet asks no model", role=request.role)
+
+
+_NO_MODEL = _NoModel()
 
 
 def _run_and_report(
@@ -177,21 +169,6 @@ def _one_at_a_time(client_folder: Path, *, starting_over: bool = False) -> Itera
     finally:
         with _guard:
             del _going[key]
-
-
-def _put_back_fact_sheet(client_folder: Path) -> None:
-    """Put back a Fact sheet that a run without it left moved aside, as a crash in that run
-    would. With another Fact sheet in its place, which to keep is a person's call: refused."""
-    aside = client_folder / MOVED_ASIDE
-    if not aside.exists():
-        return
-    fact_sheet = client_folder / FACT_SHEET_FILE
-    if fact_sheet.exists():
-        raise RefusedError(
-            f"A Fact sheet moved aside by an earlier run is still at {aside}, and there is "
-            f"another at {fact_sheet}: keep the right one, delete the other, and try again"
-        )
-    aside.rename(fact_sheet)
 
 
 def _every_date_run(simulation: Simulation) -> str:
