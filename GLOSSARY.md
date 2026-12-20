@@ -64,7 +64,7 @@ The only source of answers about the credit repair business. Anything it does no
 One named entry in the Fact sheet, such as the booking time.
 
 **Draft**:
-A proposed email in a Thread, awaiting a person's approval. It records which Facts it used, and any Guidance it was written from.
+A proposed email in a Thread, awaiting a person's approval. It records which Facts it used, any Guidance it was written from, and whether a person edited its text (keeping the Writer's original).
 _Avoid_: Message, email (for something not yet approved)
 
 **Hand-off**:
