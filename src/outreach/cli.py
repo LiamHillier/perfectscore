@@ -280,7 +280,7 @@ def _parser() -> argparse.ArgumentParser:
     thread = commands.add_parser(
         "thread", parents=[client], help="show a Business's Thread, its messages in order"
     )
-    thread.add_argument("thread", help="the Thread, named as `queue` shows it (such as B-01)")
+    thread.add_argument("thread", help="the Thread, named as `queue` shows it")
     commands.add_parser(
         "handoffs", parents=[client], help="list the open Hand-offs with their summaries"
     )

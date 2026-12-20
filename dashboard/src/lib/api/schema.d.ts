@@ -374,7 +374,7 @@ export interface components {
         DraftStatus: "queued" | "approved" | "rejected" | "failed" | "withdrawn";
         /**
          * Fact
-         * @description One named entry in the Fact sheet in force, such as the booking time.
+         * @description One named entry in the Fact sheet in force: its name and the detail it gives.
          */
         Fact: {
             /** Name */
