@@ -4,6 +4,14 @@ The command line, the API and the MCP server import from here and nowhere else, 
 ``outreach serve`` builds the API's app to serve it.
 """
 
+from outreach.approval import (
+    ApproveAllResult,
+    approve,
+    approve_all,
+    edit_draft,
+    log_contact,
+    reject,
+)
 from outreach.client import ClientFolderError, Identity
 from outreach.client_setup import (
     NeverContact,
@@ -15,37 +23,6 @@ from outreach.client_setup import (
     SetupProblem,
     SetupRules,
     read_setup,
-)
-from outreach.core import (
-    ApproveAllResult,
-    GuidanceDraft,
-    HandOffOpener,
-    HandOffsNotOpenedError,
-    RunResult,
-    approve,
-    approve_all,
-    draft_from_handoff,
-    edit_draft,
-    list_decisions,
-    list_facts_in_force,
-    list_handoffs,
-    list_outbox,
-    list_prospects,
-    list_queue,
-    list_run_decisions,
-    list_runs,
-    list_suppressions,
-    list_threads,
-    log_contact,
-    open_handoff,
-    read_draft,
-    read_handoff,
-    read_identity,
-    read_thread,
-    reject,
-    resolve_handoff,
-    run_day,
-    usage_outside_runs,
 )
 from outreach.domain import (
     Alert,
@@ -86,9 +63,33 @@ from outreach.domain import (
     ThreadProspect,
     ThreadSummary,
 )
+from outreach.guidance import GuidanceDraft, draft_from_handoff
+from outreach.handoffs import (
+    HandOffOpener,
+    HandOffsNotOpenedError,
+    list_handoffs,
+    open_handoff,
+    read_handoff,
+    resolve_handoff,
+)
 from outreach.mcp_handoffs import McpHandOffs
 from outreach.model import AnthropicModel, Model, ModelError
 from outreach.paths import shown_path
+from outreach.reads import (
+    list_decisions,
+    list_facts_in_force,
+    list_outbox,
+    list_prospects,
+    list_queue,
+    list_run_decisions,
+    list_runs,
+    list_suppressions,
+    list_threads,
+    read_draft,
+    read_identity,
+    read_thread,
+    usage_outside_runs,
+)
 from outreach.report import (
     RunReport,
     render_decisions,
@@ -98,6 +99,7 @@ from outreach.report import (
     render_runs,
     write_run_report,
 )
+from outreach.run import RunResult, run_day
 from outreach.settings import (
     CLIENTS_DIR,
     ENV_FILE,

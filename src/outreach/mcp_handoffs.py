@@ -15,8 +15,8 @@ from mcp import Client, StdioServerParameters
 from mcp.types import TextContent
 from pydantic import TypeAdapter
 
-from outreach.core import HandOffsNotOpenedError
 from outreach.domain import HandOffRequest
+from outreach.handoffs import HandOffsNotOpenedError
 
 _log = logging.getLogger(__name__)
 

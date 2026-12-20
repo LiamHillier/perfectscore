@@ -16,7 +16,7 @@ from pathlib import Path
 from dotenv import dotenv_values
 from pydantic import SecretStr
 
-from outreach.core import HandOffOpener
+from outreach.handoffs import HandOffOpener
 from outreach.mcp_handoffs import McpHandOffs
 from outreach.model import ModelSettings, Role, RoleSettings
 from outreach.paths import CLIENTS_DIR, ENV_FILE, PROJECT_ROOT

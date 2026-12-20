@@ -239,7 +239,9 @@ A small stdio MCP server over the same core lets another Claude agent log a cont
 
 | Where | What |
 |---|---|
-| [src/outreach/core.py](src/outreach/core.py) | The core's operations; the command line, the API and the MCP server call only these, through [src/outreach/\_\_init\_\_.py](src/outreach/__init__.py) |
+| [src/outreach/\_\_init\_\_.py](src/outreach/__init__.py) | The core's public interface: the command line, the API and the MCP server call only what it exports |
+| [run.py](src/outreach/run.py), [replies.py](src/outreach/replies.py), [drafting.py](src/outreach/drafting.py) | The run: deciding each item, reading and answering replies, and writing and checking a Draft (shared with Guidance) |
+| [approval.py](src/outreach/approval.py), [guidance.py](src/outreach/guidance.py), [handoffs.py](src/outreach/handoffs.py), [reads.py](src/outreach/reads.py) | A person's actions on a Draft and logging a contact; drafting from Guidance; opening and closing Hand-offs; what is read back from memory |
 | [src/outreach/client.py](src/outreach/client.py) | Reads a Client folder into a validated object; all file reading is here |
 | [src/outreach/rules.py](src/outreach/rules.py) | Field rule operators and the Guarantees |
 | [src/outreach/checks.py](src/outreach/checks.py) | The code checks on every Draft |

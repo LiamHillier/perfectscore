@@ -21,11 +21,12 @@ from outreach.client import (
     put_back_fact_sheet,
     read_inbox_dates,
 )
-from outreach.core import HandOffOpener, RunResult, run_day
 from outreach.domain import RefusedError, RunStatus
+from outreach.handoffs import HandOffOpener
 from outreach.memory import erase_memory, open_memory
 from outreach.model import Model, ModelError, ModelReply, ModelRequest
 from outreach.report import write_run_report
+from outreach.run import RunResult, run_day
 
 
 @dataclass(frozen=True)

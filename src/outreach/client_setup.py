@@ -23,8 +23,8 @@ from outreach.client import (
     read_skill,
     require_client_folder,
 )
-from outreach.core import list_runs, list_suppressions
 from outreach.domain import Fact
+from outreach.reads import list_runs, list_suppressions
 from outreach.rules import GUARANTEES, RuleValue
 
 
