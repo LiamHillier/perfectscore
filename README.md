@@ -217,7 +217,7 @@ A missing, empty or unparseable Fact sheet stops the run before any model call: 
 
 ### Approval and the Outbox
 
-One core function approves a Draft. In one transaction it marks the Draft approved, appends it to its Thread, marks the Business Contacted and records the Outbox entry; then it appends the entry to the Client's `outbox.jsonl` (one JSON object per line: Draft, Thread, Business, recipient, subject, text, time approved). Nothing else writes to the Outbox. Approval re-checks the Guarantees, so a Draft whose Business was Suppressed after it was queued is refused, as is a withdrawn, rejected or already approved Draft.
+One core function approves a Draft. In one transaction it marks the Draft approved, appends it to its Thread, marks the Business Contacted and records the Outbox entry; then it appends the entry to the Client's `outbox.jsonl` (one JSON object per line: Draft, Thread, Business, recipient, subject, text, time approved). Nothing else writes to the Outbox. Approval re-checks the Guarantees, so a Draft whose Business was Suppressed after it was queued is refused, as is a withdrawn, rejected or already approved Draft. Approval also refuses a Draft that used a Fact changed since it was written, until a run of the date of the change has redrafted it, so an email never goes out quoting a Fact no longer true.
 
 ### Answering a Hand-off with Guidance
 
