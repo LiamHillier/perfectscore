@@ -1,0 +1,125 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, test } from 'vitest'
+
+import type { Schemas } from '@/lib/api/client'
+import { json, renderApp, stubApi } from '@/test/harness'
+
+const CLIENT = '/api/clients/tidewater'
+
+const rules: Schemas['SetupRules'] = {
+  columns: [
+    { field: 'id', column: 'ref' },
+    { field: 'business', column: 'company' },
+    { field: 'email', column: 'mail' },
+    { field: 'category', column: 'category' },
+    { field: 'pcode', column: 'pcode' },
+  ],
+  field_rules: [
+    {
+      name: 'Agents only',
+      field: 'category',
+      operator: 'is one of',
+      value: ['real estate agent', 'conveyancer'],
+      reason: 'Category is {value}, not an agent or conveyancer',
+      withdraws_queued_draft: true,
+    },
+    {
+      name: 'Melbourne',
+      field: 'pcode',
+      operator: 'in ranges',
+      value: ['3000-3207'],
+      reason: 'Postcode {value} is outside Melbourne',
+      withdraws_queued_draft: true,
+    },
+  ],
+  judgement_rules: ['Skip an agency that sells only commercial property.'],
+  first_email_leaves_out: [],
+  handoff_topics: ['rates', 'exclusivity'],
+  stop_keywords: ['no thanks'],
+  promise_wording: ['lowest rate'],
+}
+
+const setup: Schemas['Setup'] = {
+  identity: {
+    name: 'Tidewater Home Loans',
+    sender_name: 'Tidewater Home Loans',
+    sign_off: 'Tidewater lending desk',
+    unsubscribe_line: 'Reply no thanks and we will not write again.',
+    first_email_subject: 'A note from Tidewater Home Loans',
+    tagline: null,
+  },
+  skill: {
+    name: 'tidewater-referrals',
+    description: 'How Tidewater Home Loans writes to agents who could refer buyers.',
+    body: '# Writing for Tidewater\n\nKeep it short. Never quote a rate.',
+  },
+  rules,
+  guarantees: ['A Stop is permanent.'],
+  fact_sheet: {
+    as_at: null,
+    facts: [
+      { name: 'Who we are', detail: 'Tidewater Home Loans, a mortgage broker.', changed_on: null, was: null },
+      { name: 'Response time', detail: 'We call a referred buyer within a day.', changed_on: null, was: null },
+    ],
+  },
+  never_contact: [],
+  problems: [],
+}
+
+/** The API for Setup, with `writes` answering the saves. Returns the requests made. */
+function answer(writes: Record<string, (request: Request) => Response | Promise<Response>> = {}) {
+  return stubApi({
+    'GET /api/served-client': json(200, { client: 'tidewater' }),
+    [`GET ${CLIENT}`]: json(200, { name: 'Tidewater Home Loans', tagline: null }),
+    [`GET ${CLIENT}/threads`]: json(200, []),
+    [`GET ${CLIENT}/outbox`]: json(200, []),
+    [`GET ${CLIENT}/runs`]: json(200, { runs: [], outside_runs: [] }),
+    [`GET ${CLIENT}/simulation`]: json(200, { dates: [], next_date: null, running: null }),
+    [`GET ${CLIENT}/setup`]: json(200, setup),
+    ...writes,
+  })
+}
+
+/** Answers a save with what it was sent, and keeps each body sent, in order. */
+function saves() {
+  const bodies: unknown[] = []
+  const answer = async (request: Request) => {
+    const body: unknown = await request.json()
+    bodies.push(body)
+    return json(200, body)
+  }
+  return { bodies, answer }
+}
+
+test('A Field rule is moved up and changed in place, and the whole rules file is saved', async () => {
+  const user = userEvent.setup()
+  const saved = saves()
+  answer({ [`PUT ${CLIENT}/setup/rules`]: saved.answer })
+  renderApp('/setup')
+
+  const section = await screen.findByRole('region', { name: 'Rules' })
+  await user.click(within(section).getByRole('button', { name: 'Edit' }))
+  await user.click(within(section).getByRole('button', { name: 'Move rule 2 up' }))
+  const first = within(section).getByRole('group', { name: 'Field rule 1' })
+  expect(within(first).getByLabelText('Name')).toHaveValue('Melbourne')
+  const reason = within(first).getByLabelText('Reason')
+  await user.clear(reason)
+  await user.type(reason, 'Postcode {{value} is not in Melbourne')
+  await user.click(within(first).getByRole('button', { name: 'Add a value' }))
+  await user.type(within(first).getByLabelText('Value 2'), '3800-3810')
+  await user.click(within(section).getByRole('button', { name: 'Save' }))
+
+  expect(await within(section).findByRole('button', { name: 'Edit' })).toBeInTheDocument()
+  expect(saved.bodies).toEqual([{
+    ...rules,
+    field_rules: [
+      {
+        ...rules.field_rules[1],
+        value: ['3000-3207', '3800-3810'],
+        reason: 'Postcode {value} is not in Melbourne',
+      },
+      rules.field_rules[0],
+    ],
+  }])
+})

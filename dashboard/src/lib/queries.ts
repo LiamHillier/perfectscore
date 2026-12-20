@@ -1,6 +1,6 @@
 import { queryOptions, useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 
-import { api, unwrap } from '@/lib/api/client'
+import { api, type Schemas, unwrap } from '@/lib/api/client'
 
 /**
  * Every read the dashboard makes, as TanStack Query options, and every write, as a mutation.
@@ -212,6 +212,54 @@ export function useStartOver(client: string) {
         await api.POST('/api/clients/{client}/simulation/start-over', { params: { path: { client } } }),
       )
     },
+    onSettled: refresh,
+  })
+}
+
+/**
+ * Save the Client's rules file from the rules given. The API checks it as a run reads it and
+ * refuses one that fails with the run's message, or any save while a run is going.
+ */
+export function useSaveRules(client: string) {
+  const refresh = useRefresh(client)
+  return useMutation({
+    mutationFn: async (rules: Schemas['SetupRules']) =>
+      unwrap(
+        await api.PUT('/api/clients/{client}/setup/rules', {
+          params: { path: { client } },
+          body: rules,
+        }),
+      ),
+    onSettled: refresh,
+  })
+}
+
+/** Save the Client's identity file. A blank required line is refused with the run's message. */
+export function useSaveIdentity(client: string) {
+  const refresh = useRefresh(client)
+  return useMutation({
+    mutationFn: async (identity: Schemas['SetupIdentity']) =>
+      unwrap(
+        await api.PUT('/api/clients/{client}/setup/identity', {
+          params: { path: { client } },
+          body: identity,
+        }),
+      ),
+    onSettled: refresh,
+  })
+}
+
+/** Save the Client's Skill file. One the Writer could not load is refused with the reason. */
+export function useSaveSkill(client: string) {
+  const refresh = useRefresh(client)
+  return useMutation({
+    mutationFn: async (skill: Schemas['Skill']) =>
+      unwrap(
+        await api.PUT('/api/clients/{client}/setup/skill', {
+          params: { path: { client } },
+          body: skill,
+        }),
+      ),
     onSettled: refresh,
   })
 }
