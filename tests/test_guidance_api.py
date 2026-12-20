@@ -35,7 +35,7 @@ ANSWER: dict[str, object] = {
 def api(perfect_score: Path, model: FakeModel) -> Iterator[TestClient]:
     """The API serving the temporary Perfect Score folder, with its clock stopped and the fake
     model in place of the real one."""
-    app = create_app(perfect_score)
+    app = create_app(perfect_score.parent)
 
     def stopped_clock() -> Clock:
         return lambda: DRAFTED_AT
@@ -130,7 +130,7 @@ def test_a_model_error_is_reported_and_changes_nothing(
 def test_without_model_settings_drafting_is_unavailable_and_says_why(
     perfect_score: Path, fees: HandOff, tmp_path: Path
 ) -> None:
-    app = create_app(perfect_score, env_file=tmp_path / "no-such.env")
+    app = create_app(perfect_score.parent, env_file=tmp_path / "no-such.env")
     with TestClient(app) as api:
         response = api.post(f"{CLIENT}/handoffs/{fees.id}/draft", json={"guidance": GUIDANCE})
 

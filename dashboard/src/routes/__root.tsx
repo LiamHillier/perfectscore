@@ -2,11 +2,13 @@ import { createRootRouteWithContext, Outlet } from '@tanstack/react-router'
 
 import { Shell } from '@/components/shell'
 import { ApiError } from '@/lib/api/client'
-import { servedClientQuery } from '@/lib/queries'
+import { clientListQuery } from '@/lib/queries'
 import type { RouterContext } from '@/router'
 
 export const Route = createRootRouteWithContext<RouterContext>()({
-  loader: ({ context }) => context.queryClient.ensureQueryData(servedClientQuery),
+  // Read again in the background when stale, so a Client added meanwhile shows on the next screen.
+  loader: ({ context }) =>
+    context.queryClient.ensureQueryData({ ...clientListQuery, revalidateIfStale: true }),
   component: () => (
     <Shell>
       <Outlet />
@@ -19,8 +21,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
         {error instanceof ApiError ? error.message : 'The dashboard’s server did not answer.'}
       </p>
       <p className="mt-2 text-13 text-fg-muted">
-        Start it with <code className="font-mono">uv run outreach serve &lt;client&gt;</code> and
-        reload this page.
+        Start it with <code className="font-mono">uv run outreach serve</code> and reload this page.
       </p>
     </div>
   ),

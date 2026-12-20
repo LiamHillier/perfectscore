@@ -1,4 +1,5 @@
-import { queryOptions, useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useParams } from '@tanstack/react-router'
 
 import { api, type Schemas, unwrap } from '@/lib/api/client'
 
@@ -8,15 +9,16 @@ import { api, type Schemas, unwrap } from '@/lib/api/client'
  * refreshes everything shown for that Client.
  */
 
-export const servedClientQuery = queryOptions({
-  queryKey: ['served-client'] as const,
-  queryFn: async () => unwrap(await api.GET('/api/served-client')),
-  staleTime: Infinity,
+/** Every Client in the clients folder, and the one the dashboard opens on. Read again when the
+ * window regains focus, so a Client added to the folder meanwhile shows in the sidebar. */
+export const clientListQuery = queryOptions({
+  queryKey: ['client-list'] as const,
+  queryFn: async () => unwrap(await api.GET('/api/clients')),
 })
 
-/** The Client this process serves, named as the API names it. */
+/** The Client the screen is for, named as the API names it: from the address. */
 export function useClient(): string {
-  return useSuspenseQuery(servedClientQuery).data.client
+  return useParams({ from: '/clients/$client' }).client
 }
 
 export const clientQueries = {

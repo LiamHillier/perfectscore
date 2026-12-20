@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 
 import type { Schemas } from '@/lib/api/client'
-import { json, renderApp, stubApi } from '@/test/harness'
+import { clientList, json, renderApp, stubApi } from '@/test/harness'
 
 const CLIENT = '/api/clients/tidewater'
 
@@ -70,7 +70,7 @@ const setup: Schemas['Setup'] = {
 /** The API for Setup, with `writes` answering the saves. Returns the requests made. */
 function answer(writes: Record<string, (request: Request) => Response | Promise<Response>> = {}) {
   return stubApi({
-    'GET /api/served-client': json(200, { client: 'tidewater' }),
+    'GET /api/clients': clientList('tidewater'),
     [`GET ${CLIENT}`]: json(200, { name: 'Tidewater Home Loans', tagline: null }),
     [`GET ${CLIENT}/threads`]: json(200, []),
     [`GET ${CLIENT}/outbox`]: json(200, []),
@@ -96,7 +96,7 @@ test('A Field rule is moved up and changed in place, and the whole rules file is
   const user = userEvent.setup()
   const saved = saves()
   answer({ [`PUT ${CLIENT}/setup/rules`]: saved.answer })
-  renderApp('/setup')
+  renderApp('/clients/tidewater/setup')
 
   const section = await screen.findByRole('region', { name: 'Rules' })
   await user.click(within(section).getByRole('button', { name: 'Edit' }))

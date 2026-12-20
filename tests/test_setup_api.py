@@ -19,7 +19,7 @@ SETUP = "/api/clients/perfect-score/setup"
 
 @pytest.fixture
 def api(perfect_score: Path) -> Iterator[TestClient]:
-    with TestClient(create_app(perfect_score)) as client:
+    with TestClient(create_app(perfect_score.parent)) as client:
         yield client
 
 
@@ -104,7 +104,7 @@ def test_a_rules_file_that_fails_validation_is_reported_not_refused(
 def test_another_client_is_served_its_own_setup(tmp_path: Path) -> None:
     tidewater = make_tidewater(tmp_path)
 
-    with TestClient(create_app(tidewater)) as api:
+    with TestClient(create_app(tidewater.parent)) as api:
         setup = api.get("/api/clients/tidewater/setup").json()
 
     assert setup["identity"]["name"] == "Tidewater Home Loans"
@@ -187,7 +187,7 @@ def test_an_identity_with_a_blank_line_is_refused_with_the_runs_message(
 
 def test_a_save_while_a_run_is_going_is_refused(perfect_score: Path, model: FakeModel) -> None:
     held = HeldModel(model)
-    app = create_app(perfect_score)
+    app = create_app(perfect_score.parent)
     app.dependency_overrides[get_model] = lambda: held
     app.dependency_overrides[get_handoff_opener] = lambda: None
     with TestClient(app) as api:

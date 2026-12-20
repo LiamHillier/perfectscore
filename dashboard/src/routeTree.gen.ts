@@ -10,63 +10,109 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as RunsRouteImport } from './routes/runs'
-import { Route as SetupRouteImport } from './routes/setup'
-import { Route as ThreadsRouteImport } from './routes/threads'
+import { Route as NewClientRouteImport } from './routes/new-client'
+import { Route as ClientsClientRouteRouteImport } from './routes/clients/$client/route'
+import { Route as ClientsClientIndexRouteImport } from './routes/clients/$client/index'
+import { Route as ClientsClientRunsRouteImport } from './routes/clients/$client/runs'
+import { Route as ClientsClientSetupRouteImport } from './routes/clients/$client/setup'
+import { Route as ClientsClientThreadsRouteImport } from './routes/clients/$client/threads'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const RunsRoute = RunsRouteImport.update({
+const NewClientRoute = NewClientRouteImport.update({
+  id: '/new-client',
+  path: '/new-client',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ClientsClientRouteRoute = ClientsClientRouteRouteImport.update({
+  id: '/clients/$client',
+  path: '/clients/$client',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ClientsClientIndexRoute = ClientsClientIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => ClientsClientRouteRoute,
+} as any)
+const ClientsClientRunsRoute = ClientsClientRunsRouteImport.update({
   id: '/runs',
   path: '/runs',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => ClientsClientRouteRoute,
 } as any)
-const SetupRoute = SetupRouteImport.update({
+const ClientsClientSetupRoute = ClientsClientSetupRouteImport.update({
   id: '/setup',
   path: '/setup',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => ClientsClientRouteRoute,
 } as any)
-const ThreadsRoute = ThreadsRouteImport.update({
+const ClientsClientThreadsRoute = ClientsClientThreadsRouteImport.update({
   id: '/threads',
   path: '/threads',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => ClientsClientRouteRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/runs': typeof RunsRoute
-  '/setup': typeof SetupRoute
-  '/threads': typeof ThreadsRoute
+  '/new-client': typeof NewClientRoute
+  '/clients/$client': typeof ClientsClientRouteRouteWithChildren
+  '/clients/$client/runs': typeof ClientsClientRunsRoute
+  '/clients/$client/setup': typeof ClientsClientSetupRoute
+  '/clients/$client/threads': typeof ClientsClientThreadsRoute
+  '/clients/$client/': typeof ClientsClientIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/runs': typeof RunsRoute
-  '/setup': typeof SetupRoute
-  '/threads': typeof ThreadsRoute
+  '/new-client': typeof NewClientRoute
+  '/clients/$client/runs': typeof ClientsClientRunsRoute
+  '/clients/$client/setup': typeof ClientsClientSetupRoute
+  '/clients/$client/threads': typeof ClientsClientThreadsRoute
+  '/clients/$client': typeof ClientsClientIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/runs': typeof RunsRoute
-  '/setup': typeof SetupRoute
-  '/threads': typeof ThreadsRoute
+  '/new-client': typeof NewClientRoute
+  '/clients/$client': typeof ClientsClientRouteRouteWithChildren
+  '/clients/$client/runs': typeof ClientsClientRunsRoute
+  '/clients/$client/setup': typeof ClientsClientSetupRoute
+  '/clients/$client/threads': typeof ClientsClientThreadsRoute
+  '/clients/$client/': typeof ClientsClientIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/runs' | '/setup' | '/threads'
+  fullPaths:
+    | '/'
+    | '/new-client'
+    | '/clients/$client'
+    | '/clients/$client/runs'
+    | '/clients/$client/setup'
+    | '/clients/$client/threads'
+    | '/clients/$client/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/runs' | '/setup' | '/threads'
-  id: '__root__' | '/' | '/runs' | '/setup' | '/threads'
+  to:
+    | '/'
+    | '/new-client'
+    | '/clients/$client/runs'
+    | '/clients/$client/setup'
+    | '/clients/$client/threads'
+    | '/clients/$client'
+  id:
+    | '__root__'
+    | '/'
+    | '/new-client'
+    | '/clients/$client'
+    | '/clients/$client/runs'
+    | '/clients/$client/setup'
+    | '/clients/$client/threads'
+    | '/clients/$client/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  RunsRoute: typeof RunsRoute
-  SetupRoute: typeof SetupRoute
-  ThreadsRoute: typeof ThreadsRoute
+  NewClientRoute: typeof NewClientRoute
+  ClientsClientRouteRoute: typeof ClientsClientRouteRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
@@ -78,35 +124,72 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/runs': {
-      id: '/runs'
+    '/new-client': {
+      id: '/new-client'
+      path: '/new-client'
+      fullPath: '/new-client'
+      preLoaderRoute: typeof NewClientRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/clients/$client': {
+      id: '/clients/$client'
+      path: '/clients/$client'
+      fullPath: '/clients/$client'
+      preLoaderRoute: typeof ClientsClientRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/clients/$client/': {
+      id: '/clients/$client/'
+      path: '/'
+      fullPath: '/clients/$client/'
+      preLoaderRoute: typeof ClientsClientIndexRouteImport
+      parentRoute: typeof ClientsClientRouteRoute
+    }
+    '/clients/$client/runs': {
+      id: '/clients/$client/runs'
       path: '/runs'
-      fullPath: '/runs'
-      preLoaderRoute: typeof RunsRouteImport
-      parentRoute: typeof rootRouteImport
+      fullPath: '/clients/$client/runs'
+      preLoaderRoute: typeof ClientsClientRunsRouteImport
+      parentRoute: typeof ClientsClientRouteRoute
     }
-    '/setup': {
-      id: '/setup'
+    '/clients/$client/setup': {
+      id: '/clients/$client/setup'
       path: '/setup'
-      fullPath: '/setup'
-      preLoaderRoute: typeof SetupRouteImport
-      parentRoute: typeof rootRouteImport
+      fullPath: '/clients/$client/setup'
+      preLoaderRoute: typeof ClientsClientSetupRouteImport
+      parentRoute: typeof ClientsClientRouteRoute
     }
-    '/threads': {
-      id: '/threads'
+    '/clients/$client/threads': {
+      id: '/clients/$client/threads'
       path: '/threads'
-      fullPath: '/threads'
-      preLoaderRoute: typeof ThreadsRouteImport
-      parentRoute: typeof rootRouteImport
+      fullPath: '/clients/$client/threads'
+      preLoaderRoute: typeof ClientsClientThreadsRouteImport
+      parentRoute: typeof ClientsClientRouteRoute
     }
   }
 }
 
+interface ClientsClientRouteRouteChildren {
+  ClientsClientRunsRoute: typeof ClientsClientRunsRoute
+  ClientsClientSetupRoute: typeof ClientsClientSetupRoute
+  ClientsClientThreadsRoute: typeof ClientsClientThreadsRoute
+  ClientsClientIndexRoute: typeof ClientsClientIndexRoute
+}
+
+const ClientsClientRouteRouteChildren: ClientsClientRouteRouteChildren = {
+  ClientsClientRunsRoute: ClientsClientRunsRoute,
+  ClientsClientSetupRoute: ClientsClientSetupRoute,
+  ClientsClientThreadsRoute: ClientsClientThreadsRoute,
+  ClientsClientIndexRoute: ClientsClientIndexRoute,
+}
+
+const ClientsClientRouteRouteWithChildren =
+  ClientsClientRouteRoute._addFileChildren(ClientsClientRouteRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  RunsRoute: RunsRoute,
-  SetupRoute: SetupRoute,
-  ThreadsRoute: ThreadsRoute,
+  NewClientRoute: NewClientRoute,
+  ClientsClientRouteRoute: ClientsClientRouteRouteWithChildren,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

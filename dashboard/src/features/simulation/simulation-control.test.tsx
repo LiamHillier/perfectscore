@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 
 import type { Schemas } from '@/lib/api/client'
-import { json, renderApp, stubApi } from '@/test/harness'
+import { clientList, json, renderApp, stubApi } from '@/test/harness'
 
 const CLIENT = '/api/clients/perfect-score'
 
@@ -52,7 +52,7 @@ const simulation = (next_date: string | null, running: string | null = null): Sc
 })
 
 const base = {
-  'GET /api/served-client': json(200, { client: 'perfect-score' }),
+  'GET /api/clients': clientList('perfect-score'),
   [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
   [`GET ${CLIENT}/threads`]: json(200, []),
   [`GET ${CLIENT}/outbox`]: json(200, []),
@@ -80,7 +80,7 @@ test('Run <date> runs the next inbox date, says which date is running, then open
       }),
   })
 
-  const { router } = renderApp('/threads')
+  const { router } = renderApp('/clients/perfect-score/threads')
 
   const run = await within(await screen.findByRole('region', { name: 'Simulation' })).findByRole('button', {
     name: 'Run 21 Dec 2026',
@@ -98,7 +98,7 @@ test('Run <date> runs the next inbox date, says which date is running, then open
   finish(json(200, day1))
 
   // When it ends, the Runs screen opens on that run, and every screen's data is read again.
-  await waitFor(() => expect(router.state.location.pathname).toBe('/runs'))
+  await waitFor(() => expect(router.state.location.pathname).toBe('/clients/perfect-score/runs'))
   expect(router.state.location.search).toEqual({ run: 1 })
   expect(await screen.findByRole('heading', { level: 2, name: 'Run of 21 Dec 2026' })).toBeInTheDocument()
   const after = paths(requests.slice(before), 'GET')
@@ -119,7 +119,7 @@ test('Once every date has been run, it runs the last again without the Fact shee
     },
   })
 
-  const { router } = renderApp('/threads')
+  const { router } = renderApp('/clients/perfect-score/threads')
 
   await userEvent.click(
     await within(await screen.findByRole('region', { name: 'Simulation' })).findByRole('button', {
@@ -144,7 +144,7 @@ test('Start over asks first: Esc sends nothing, and confirming clears the walk-t
     },
   })
 
-  const { router } = renderApp('/runs?run=1')
+  const { router } = renderApp('/clients/perfect-score/runs?run=1')
 
   const startOver = await within(await screen.findByRole('region', { name: 'Simulation' })).findByRole('button', {
     name: 'Start over',
@@ -165,7 +165,7 @@ test('Start over asks first: Esc sends nothing, and confirming clears the walk-t
 
   await waitFor(() => expect(paths(requests, 'POST')).toEqual([`${CLIENT}/simulation/start-over`]))
   await waitFor(() => expect(router.state.location.search).toEqual({}))
-  expect(router.state.location.pathname).toBe('/runs')
+  expect(router.state.location.pathname).toBe('/clients/perfect-score/runs')
   expect(await within(topBar()).findByRole('button', { name: 'Run 21 Dec 2026' })).toBeEnabled()
   expect(screen.getByText(/^No runs yet\. A run is started/)).toBeInTheDocument()
 })
@@ -179,14 +179,14 @@ test('A missing model setting shows its reason beside the control, and nothing e
     [`POST ${CLIENT}/simulation/run-next`]: json(503, { detail: reason }),
   })
 
-  const { router } = renderApp('/threads')
+  const { router } = renderApp('/clients/perfect-score/threads')
 
   await userEvent.click(
     await within(await screen.findByRole('region', { name: 'Simulation' })).findByRole('button', { name: 'Run 21 Dec 2026' }),
   )
 
   expect(await within(topBar()).findByRole('alert')).toHaveTextContent(reason)
-  expect(router.state.location.pathname).toBe('/threads')
+  expect(router.state.location.pathname).toBe('/clients/perfect-score/threads')
   expect(within(topBar()).getByRole('button', { name: 'Run 21 Dec 2026' })).toBeEnabled()
 })
 
@@ -197,7 +197,7 @@ test('A run started elsewhere is named, and the actions wait for it', async () =
     [`GET ${CLIENT}/simulation`]: json(200, simulation('2026-12-21', '2026-12-21')),
   })
 
-  renderApp('/threads')
+  renderApp('/clients/perfect-score/threads')
 
   expect(
     await within(await screen.findByRole('region', { name: 'Simulation' })).findByRole('button', {

@@ -40,7 +40,7 @@ import {
  */
 export function RunsScreen() {
   const client = useClient()
-  const { run: asked } = useSearch({ from: '/runs' })
+  const { run: asked } = useSearch({ from: '/clients/$client/runs' })
   const log = useSuspenseQuery(clientQueries.runs(client)).data
   const runs = log.runs
   const picked = runs.find((run) => run.run_id === asked) ?? latestRun(runs)
@@ -131,7 +131,7 @@ function Table({ label, minWidth, children }: { label: string; minWidth: number;
 }
 
 function RunsTable({ runs, picked, anyDeferred }: { runs: Run[]; picked: Run | undefined; anyDeferred: boolean }) {
-  const navigate = useNavigate({ from: '/runs' })
+  const navigate = useNavigate({ from: '/clients/$client/runs' })
   return (
     <Table label="All runs" minWidth={920}>
       <thead>
@@ -288,6 +288,7 @@ function Tile({ label, value }: { label: string; value: string }) {
 }
 
 function DecisionsTable({ rows }: { rows: ReturnType<typeof decisionsIn> }) {
+  const client = useClient()
   return (
     <Table label="Decisions" minWidth={820}>
       <thead>
@@ -311,7 +312,8 @@ function DecisionsTable({ rows }: { rows: ReturnType<typeof decisionsIn> }) {
               <th scope="row" className={cn(td, 'text-left font-normal')}>
                 {row.thread ? (
                   <Link
-                    to="/threads"
+                    to="/clients/$client/threads"
+                    params={{ client }}
                     search={{ filter: 'all', thread: row.thread }}
                     className="font-medium text-brand underline"
                   >
