@@ -10,7 +10,7 @@ import json
 import re
 import tomllib
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -83,6 +83,9 @@ class Rules:
     promise_wording: tuple[str, ...]
     #: Words and phrases that make a reply a Stop, caught in code before any model is asked.
     stop_keywords: tuple[str, ...] = ()
+    #: What a reply may ask about that always goes to a person, never answered from the Fact
+    #: sheet, such as referral fees.
+    handoff_topics: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -126,8 +129,8 @@ def load_client(folder: Path) -> Client:
     return Client(
         folder=folder,
         identity=read_identity(folder),
-        rules=_load_rules(folder / RULES_FILE),
-        skill=_read_skill(folder / SKILL_FILE),
+        rules=read_rules(folder),
+        skill=read_skill(folder),
         do_not_contact=read_do_not_contact(folder),
     )
 
@@ -138,13 +141,50 @@ def read_identity(folder: Path) -> Identity:
     return _validate(Identity, _read_toml(path), path)
 
 
+def read_skill(folder: Path) -> Skill:
+    """The Client's Skill file, validated. Raises ClientFolderError naming the problem."""
+    return _read_skill(folder / SKILL_FILE)
+
+
+def read_rules(folder: Path) -> Rules:
+    """The Client's rules file, validated. Raises ClientFolderError naming the problem."""
+    return _load_rules(folder / RULES_FILE)
+
+
+@dataclass(frozen=True)
+class DoNotContactEntry:
+    """One Business on the do-not-contact list, by its lower-cased email domain."""
+
+    domain: str
+    #: When it was added, from the list's optional ``added`` column (YYYY-MM-DD). None when the
+    #: list gives no date, or one that is not a date.
+    added: date | None
+
+
 def read_do_not_contact(folder: Path) -> frozenset[str]:
     """The lower-cased email domains on the Client's do-not-contact list, read fresh."""
+    return frozenset(entry.domain for entry in read_do_not_contact_list(folder))
+
+
+def read_do_not_contact_list(folder: Path) -> tuple[DoNotContactEntry, ...]:
+    """The Client's do-not-contact list, read fresh, in file order. Raises ClientFolderError
+    naming the problem when it is missing or has no ``email_domain`` column."""
     path = folder / DO_NOT_CONTACT_FILE
     if not path.exists():
         raise ClientFolderError(path, "file is missing")
-    rows = _read_csv(path, ["email_domain"])
-    return frozenset(domain for row in rows if (domain := row["email_domain"].lower()))
+    rows = _read_csv(path, ["email_domain"], optional=["added"])
+    return tuple(
+        DoNotContactEntry(domain=domain, added=_date_or_none(row["added"]))
+        for row in rows
+        if (domain := row["email_domain"].lower())
+    )
+
+
+def _date_or_none(text: str) -> date | None:
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return None
 
 
 def read_fact_sheet(folder: Path) -> dict[str, str]:
@@ -330,6 +370,12 @@ class _StopsEntry(BaseModel):
     keywords: list[_Text] = []
 
 
+class _HandoffsEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    topics: list[_Text] = []
+
+
 class _RulesFile(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -339,6 +385,7 @@ class _RulesFile(BaseModel):
     first_email: _FirstEmailEntry = _FirstEmailEntry()
     draft_checks: _DraftChecksEntry = _DraftChecksEntry()
     stops: _StopsEntry = _StopsEntry()
+    handoffs: _HandoffsEntry = _HandoffsEntry()
 
 
 def _load_rules(path: Path) -> Rules:
@@ -353,6 +400,7 @@ def _load_rules(path: Path) -> Rules:
         first_email_leaves_out=frozenset(parsed.first_email.leave_out_facts),
         promise_wording=tuple(parsed.draft_checks.promise_wording),
         stop_keywords=tuple(parsed.stops.keywords),
+        handoff_topics=tuple(parsed.handoffs.topics),
     )
 
 
@@ -371,6 +419,8 @@ def _field_rule(entry: _FieldRuleEntry, columns: Mapping[str, str], path: Path) 
         field=entry.field,
         check=check,
         reason=entry.reason,
+        operator=entry.operator,
+        value=entry.value,
         withdraws_queued_draft=entry.withdraws_queued_draft,
     )
 
@@ -467,11 +517,19 @@ def _read_replies(path: Path) -> tuple[Reply, ...]:
     return tuple(replies)
 
 
-def _read_csv(path: Path, columns: list[str]) -> list[dict[str, str]]:
-    """Every row of a CSV file, each value stripped. The named columns must be present."""
+def _read_csv(path: Path, columns: list[str], optional: Sequence[str] = ()) -> list[dict[str, str]]:
+    """Every row of a CSV file, each value stripped. The named columns must be present; an
+    optional column that is absent reads as blank."""
     with path.open(encoding="utf-8-sig", newline="") as file:
         reader = csv.DictReader(file, restval="")
-        missing = [column for column in columns if column not in (reader.fieldnames or [])]
+        header = reader.fieldnames or []
+        missing = [column for column in columns if column not in header]
         if missing:
             raise ClientFolderError(path, f"no column {', '.join(map(repr, missing))}")
-        return [{column: (row[column] or "").strip() for column in columns} for row in reader]
+        return [
+            {
+                **{column: (row[column] or "").strip() for column in columns},
+                **{column: (row.get(column) or "").strip() for column in optional},
+            }
+            for row in reader
+        ]

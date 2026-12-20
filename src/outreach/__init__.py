@@ -4,6 +4,17 @@ The command line, the API and the MCP server import from here and nowhere else.
 """
 
 from outreach.client import ClientFolderError, Identity
+from outreach.client_setup import (
+    NeverContact,
+    NeverContactSource,
+    Setup,
+    SetupFactSheet,
+    SetupFieldRule,
+    SetupPart,
+    SetupProblem,
+    SetupRules,
+    read_setup,
+)
 from outreach.core import (
     ApproveAllResult,
     RunResult,
@@ -101,6 +112,8 @@ __all__ = [
     "Model",
     "ModelError",
     "ModelSettingsError",
+    "NeverContact",
+    "NeverContactSource",
     "NotFoundError",
     "OutboxEntry",
     "Outcome",
@@ -112,6 +125,12 @@ __all__ = [
     "Run",
     "RunResult",
     "RunStatus",
+    "Setup",
+    "SetupFactSheet",
+    "SetupFieldRule",
+    "SetupPart",
+    "SetupProblem",
+    "SetupRules",
     "Suppression",
     "Thread",
     "ThreadDraft",
@@ -132,6 +151,7 @@ __all__ = [
     "read_draft",
     "read_identity",
     "read_model_settings",
+    "read_setup",
     "read_thread",
     "reject",
     "render_approved",

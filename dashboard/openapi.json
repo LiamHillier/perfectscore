@@ -242,6 +242,56 @@
         }
       }
     },
+    "/api/clients/{client}/setup": {
+      "get": {
+        "summary": "Get Setup",
+        "description": "What the pipeline works from, read fresh from the Client's folder. Read-only: nothing\nhere changes a rule, the Skill, the Fact sheet or a setting, and no secret is returned.",
+        "operationId": "get_setup",
+        "parameters": [
+          {
+            "name": "client",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Client"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Setup"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/clients/{client}/drafts/approve-all": {
       "post": {
         "summary": "Approve All Drafts",
@@ -782,6 +832,48 @@
         "title": "DraftStatus",
         "description": "Only a queued Draft can be approved or rejected."
       },
+      "Fact": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "changed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed On"
+          },
+          "was": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Was"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "detail"
+        ],
+        "title": "Fact",
+        "description": "One named entry in the Fact sheet in force, such as the booking time."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -794,6 +886,46 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "Identity": {
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/_Text"
+          },
+          "sender_name": {
+            "$ref": "#/components/schemas/_Text"
+          },
+          "sign_off": {
+            "$ref": "#/components/schemas/_Text"
+          },
+          "unsubscribe_line": {
+            "$ref": "#/components/schemas/_Text"
+          },
+          "first_email_subject": {
+            "$ref": "#/components/schemas/_Text"
+          },
+          "tagline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/_Text"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "sender_name",
+          "sign_off",
+          "unsubscribe_line",
+          "first_email_subject"
+        ],
+        "title": "Identity",
+        "description": "How the Client appears in every email, from its identity file."
       },
       "ItemKind": {
         "type": "string",
@@ -861,6 +993,79 @@
         ],
         "title": "MessageKind",
         "description": "What a message in a Thread is."
+      },
+      "NeverContact": {
+        "properties": {
+          "domain": {
+            "type": "string",
+            "title": "Domain"
+          },
+          "source": {
+            "$ref": "#/components/schemas/NeverContactSource"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "business": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Business"
+          },
+          "thread": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread"
+          },
+          "reply": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reply"
+          }
+        },
+        "type": "object",
+        "required": [
+          "domain",
+          "source",
+          "since"
+        ],
+        "title": "NeverContact",
+        "description": "A Business that must never be contacted, by its lower-cased email domain."
+      },
+      "NeverContactSource": {
+        "type": "string",
+        "enum": [
+          "do-not-contact list",
+          "stop"
+        ],
+        "title": "NeverContactSource",
+        "description": "Why a Business must never be contacted."
       },
       "OutboxEntry": {
         "properties": {
@@ -973,6 +1178,22 @@
         "title": "RuleFailure",
         "description": "A rule an item failed: the rule's name and the one-line reason it gives."
       },
+      "RuleValue": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "ServedClient": {
         "properties": {
           "client": {
@@ -986,6 +1207,250 @@
         ],
         "title": "ServedClient",
         "description": "The Client this process serves, named as the API names it: its folder's name."
+      },
+      "Setup": {
+        "properties": {
+          "identity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Identity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "skill": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Skill"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rules": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SetupRules"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "guarantees": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Guarantees"
+          },
+          "fact_sheet": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SetupFactSheet"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "never_contact": {
+            "items": {
+              "$ref": "#/components/schemas/NeverContact"
+            },
+            "type": "array",
+            "title": "Never Contact"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/SetupProblem"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "identity",
+          "skill",
+          "rules",
+          "guarantees",
+          "fact_sheet",
+          "never_contact",
+          "problems"
+        ],
+        "title": "Setup",
+        "description": "What the pipeline works from for one Client, as its folder holds it now. A part is None\nwhen its file fails validation; ``problems`` says why."
+      },
+      "SetupFactSheet": {
+        "properties": {
+          "as_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As At"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/Fact"
+            },
+            "type": "array",
+            "title": "Facts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_at",
+          "facts"
+        ],
+        "title": "SetupFactSheet",
+        "description": "The Fact sheet in force: the Fact sheet file with every Fact change dated on or before\nthe latest run's date applied. The file itself is never rewritten."
+      },
+      "SetupFieldRule": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "operator": {
+            "type": "string",
+            "title": "Operator"
+          },
+          "value": {
+            "$ref": "#/components/schemas/RuleValue"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "field",
+          "operator",
+          "value"
+        ],
+        "title": "SetupFieldRule",
+        "description": "A Field rule as the rules file writes it."
+      },
+      "SetupPart": {
+        "type": "string",
+        "enum": [
+          "identity",
+          "skill",
+          "rules",
+          "fact sheet",
+          "do-not-contact list"
+        ],
+        "title": "SetupPart",
+        "description": "A part of the setup, each read from its own file or files."
+      },
+      "SetupProblem": {
+        "properties": {
+          "part": {
+            "$ref": "#/components/schemas/SetupPart"
+          },
+          "path": {
+            "type": "string",
+            "format": "path",
+            "title": "Path"
+          },
+          "cause": {
+            "type": "string",
+            "title": "Cause"
+          }
+        },
+        "type": "object",
+        "required": [
+          "part",
+          "path",
+          "cause"
+        ],
+        "title": "SetupProblem",
+        "description": "A Client file a run would stop on: the file and the cause, as the run's alert gives\nthem, and the part of the setup it leaves out."
+      },
+      "SetupRules": {
+        "properties": {
+          "field_rules": {
+            "items": {
+              "$ref": "#/components/schemas/SetupFieldRule"
+            },
+            "type": "array",
+            "title": "Field Rules"
+          },
+          "judgement_rules": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Judgement Rules"
+          },
+          "handoff_topics": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Handoff Topics"
+          },
+          "stop_keywords": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Stop Keywords"
+          },
+          "promise_wording": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Promise Wording"
+          }
+        },
+        "type": "object",
+        "required": [
+          "field_rules",
+          "judgement_rules",
+          "handoff_topics",
+          "stop_keywords",
+          "promise_wording"
+        ],
+        "title": "SetupRules",
+        "description": "The Client's rules file. Its column mapping is left out: it stays in the file."
+      },
+      "Skill": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "body"
+        ],
+        "title": "Skill",
+        "description": "The Client's Skill: a Claude Skill file holding its business rules and tone."
       },
       "Thread": {
         "properties": {
@@ -1164,6 +1629,10 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "_Text": {
+        "type": "string",
+        "minLength": 1
       }
     }
   }

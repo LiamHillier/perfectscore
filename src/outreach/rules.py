@@ -124,6 +124,18 @@ def _parse_range(text: str) -> tuple[int, int]:
 
 # --- Field rules and Guarantees -----------------------------------------------------------
 
+#: The Guarantees, as a person reads them. They hold for every Client, whatever its rules file
+#: says, and no file or setting switches one off. The code that keeps each is here and in the
+#: core: check_prospects and contact_refusal, the processed-item keys, approval as the only
+#: writer to the Outbox, and the Fact sheet check that starts every run.
+GUARANTEES = (
+    "A Business is never Claimed or Contacted twice.",
+    "A Stop is permanent.",
+    "The do-not-contact list is honoured.",
+    "Only a person's approval writes to the Outbox.",
+    "No Fact sheet means no Drafts.",
+)
+
 
 class SystemRule(StrEnum):
     """The names decisions carry when no Field rule decided them. The same for every Client."""
@@ -160,6 +172,9 @@ class FieldRule:
     check: Check
     #: The one-line reason for a skip; ``{value}`` becomes the Prospect's value for the field.
     reason: str
+    #: The operator and value as the rules file writes them, which ``check`` was built from.
+    operator: str
+    value: RuleValue
     #: Whether it is about the Business itself, such as whether it still trades: a later list
     #: naming a Business with a Draft waiting, in a row that fails it, withdraws that Draft.
     withdraws_queued_draft: bool = False
