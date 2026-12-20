@@ -23,6 +23,7 @@ from outreach.domain import (
     Draft,
     DraftStatus,
     Fact,
+    Guidance,
     HandOff,
     HandOffCause,
     HandOffStatus,
@@ -194,6 +195,36 @@ CREATE TABLE IF NOT EXISTS draft_edits (
     edited_at TEXT NOT NULL     -- ISO 8601, with the offset it was given
 );
 
+-- Every contact with a Business logged from outside the pipeline, such as by another agent
+-- through the MCP server. Logging one makes its Business Contacted; nothing is in the Outbox.
+CREATE TABLE IF NOT EXISTS contacts (
+    domain TEXT PRIMARY KEY REFERENCES businesses (domain),
+    summary TEXT NOT NULL,      -- one line: what the contact was
+    contacted_at TEXT NOT NULL  -- ISO 8601, with the offset it was given
+);
+
+-- Every Guidance a Draft was written from, in the order given (rowid): the Hand-off it was given
+-- on and the person's words. A Draft that replaces a waiting one keeps the waiting one's
+-- Guidance, so one Guidance can be on more than one Draft; a Hand-off's latest row is the
+-- Guidance last given on it and the latest Draft written from it.
+CREATE TABLE IF NOT EXISTS guidance (
+    draft_id INTEGER NOT NULL REFERENCES drafts (id),
+    handoff_id INTEGER NOT NULL REFERENCES handoffs (id),
+    text TEXT NOT NULL,
+    failure TEXT,               -- why the Draft written from it failed its checks; NULL otherwise
+    PRIMARY KEY (draft_id, handoff_id)
+);
+
+-- A Draft written outside a run, from Guidance: when, the run date its Fact sheet was read as at,
+-- and the calls, tokens and cost of writing and checking it.
+CREATE TABLE IF NOT EXISTS drafts_outside_runs (
+    draft_id INTEGER PRIMARY KEY REFERENCES drafts (id),
+    written_at TEXT NOT NULL,   -- ISO 8601, with the offset it was given
+    facts_as_at TEXT NOT NULL,  -- ISO date
+    usage TEXT NOT NULL         -- JSON list of {"role", "model", "calls", "input_tokens",
+                                -- "output_tokens", "cost_usd"}, in role order
+);
+
 -- Every approved Draft, in the order approved (id). Only approval writes here.
 CREATE TABLE IF NOT EXISTS outbox (
     id INTEGER PRIMARY KEY,
@@ -208,14 +239,18 @@ CREATE TABLE IF NOT EXISTS outbox (
 
 _SELECT_DRAFTS = (
     "SELECT d.id, b.thread, b.name, d.recipient, d.subject, d.text, d.facts_used, d.status,"
-    " d.checks, d.withdrawn_reason, e.text, e.checks, e.edited_at, d.answers"
-    " FROM drafts d JOIN businesses b USING (domain)"
+    " d.checks, d.withdrawn_reason, e.text, e.checks, e.edited_at, d.answers, o.written_at,"
+    " o.usage FROM drafts d JOIN businesses b USING (domain)"
     " LEFT JOIN draft_edits e ON e.draft_id = d.id"
+    " LEFT JOIN drafts_outside_runs o ON o.draft_id = d.id"
 )
 
+#: Each Hand-off with the Guidance last given on it: the latest row of ``guidance`` for it.
 _SELECT_HANDOFFS = (
-    "SELECT id, run_id, item_kind, item_id, thread, business, cause, summary, draft_id, status,"
-    " note, question FROM handoffs"
+    "SELECT h.id, h.run_id, h.item_kind, h.item_id, h.thread, h.business, h.cause, h.summary,"
+    " h.draft_id, h.status, h.note, h.question, g.text, g.draft_id, g.failure FROM handoffs h"
+    " LEFT JOIN guidance g ON g.rowid ="
+    " (SELECT rowid FROM guidance WHERE handoff_id = h.id ORDER BY rowid DESC LIMIT 1)"
 )
 
 _SELECT_MESSAGES = "SELECT domain, kind, at, subject, text, draft_id FROM messages"
@@ -228,6 +263,11 @@ def _question(stored: dict[str, Any]) -> Question:
 
 def _message(kind: str, at: str, subject: str | None, text: str, draft_id: int | None) -> Message:
     return Message(MessageKind(kind), datetime.fromisoformat(at), subject, text, draft_id)
+
+
+def _role_usage(stored: dict[str, Any]) -> RoleUsage:
+    """A role's usage as memory stores it: a JSON object of its fields."""
+    return RoleUsage(**{**stored, "role": Role(stored["role"])})
 
 
 @contextmanager
@@ -261,6 +301,9 @@ class Memory:
         )
         assert cursor.lastrowid is not None
         return cursor.lastrowid
+
+    def has_run(self, run_id: int) -> bool:
+        return self._db.execute("SELECT 1 FROM runs WHERE id = ?", (run_id,)).fetchone() is not None
 
     def add_usage(self, run_id: int, usage: Sequence[RoleUsage]) -> None:
         self._db.executemany(
@@ -366,36 +409,34 @@ class Memory:
 
     def add_first_email(
         self,
-        run_id: int,
+        run_id: int | None,
         prospect: Prospect,
         subject: str,
         text: str,
         facts_used: Sequence[str],
         checks: Sequence[CheckResult],
         status: DraftStatus,
+        guidance: Sequence[Guidance] = (),
     ) -> int:
         """Add a first email to a Prospect's Business, queued or failed, with every check's
-        result. Either way the Business is Claimed."""
+        result and any Guidance it was written from. Either way the Business is Claimed.
+        ``run_id`` is None for a Draft written outside a run."""
         self._db.execute(
             "INSERT INTO businesses (domain, name, thread, state) VALUES (?, ?, ?, ?)",
             (prospect.domain, prospect.business_name, prospect.id, BusinessState.CLAIMED),
         )
-        cursor = self._db.execute(
-            "INSERT INTO drafts (run_id, domain, recipient, subject, text, facts_used, status,"
-            " checks) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                run_id,
-                prospect.domain,
-                prospect.email,
-                subject,
-                text,
-                json.dumps(list(facts_used)),
-                status,
-                json.dumps([asdict(check) for check in checks]),
-            ),
+        assert prospect.domain is not None
+        return self.add_draft(
+            run_id,
+            prospect.domain,
+            prospect.email,
+            subject,
+            text,
+            facts_used,
+            checks,
+            status,
+            guidance=guidance,
         )
-        assert cursor.lastrowid is not None
-        return cursor.lastrowid
 
     def add_handoff(
         self,
@@ -431,7 +472,7 @@ class Memory:
 
     def add_draft(
         self,
-        run_id: int,
+        run_id: int | None,
         domain: str,
         recipient: str,
         subject: str,
@@ -440,9 +481,11 @@ class Memory:
         checks: Sequence[CheckResult],
         status: DraftStatus,
         answers: Sequence[Question] = (),
+        guidance: Sequence[Guidance] = (),
     ) -> int:
-        """Add a Draft, queued or failed, with every check's result and, for a reply, the
-        questions it answers, to the Thread of a Business already drafted for."""
+        """Add a Draft, queued or failed, with every check's result, for a reply the questions
+        it answers, and any Guidance it was written from, to the Thread of a Business already
+        drafted for. ``run_id`` is None for a Draft written outside a run."""
         cursor = self._db.execute(
             "INSERT INTO drafts (run_id, domain, recipient, subject, text, facts_used, status,"
             " checks, answers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -458,8 +501,72 @@ class Memory:
                 json.dumps([asdict(question) for question in answers]),
             ),
         )
-        assert cursor.lastrowid is not None
-        return cursor.lastrowid
+        draft_id = cursor.lastrowid
+        assert draft_id is not None
+        self._db.executemany(
+            "INSERT INTO guidance (draft_id, handoff_id, text) VALUES (?, ?, ?)",
+            [(draft_id, given.handoff_id, given.text) for given in guidance],
+        )
+        return draft_id
+
+    def written_outside_run(
+        self, draft_id: int, written_at: datetime, facts_as_at: date, usage: Sequence[RoleUsage]
+    ) -> None:
+        """Record when a Draft written outside a run was written, the run date its Fact sheet was
+        read as at, and what its calls cost."""
+        self._db.execute(
+            "INSERT INTO drafts_outside_runs (draft_id, written_at, facts_as_at, usage)"
+            " VALUES (?, ?, ?, ?)",
+            (
+                draft_id,
+                written_at.isoformat(),
+                facts_as_at.isoformat(),
+                json.dumps([asdict(role) for role in usage]),
+            ),
+        )
+
+    def guidance_failed(self, draft_id: int, handoff_id: int, reason: str) -> None:
+        """Record on a Hand-off why the Draft written from the Guidance just given on it failed
+        its checks."""
+        self._db.execute(
+            "UPDATE guidance SET failure = ? WHERE draft_id = ? AND handoff_id = ?",
+            (reason, draft_id, handoff_id),
+        )
+
+    def usage_outside_runs(self) -> list[RoleUsage]:
+        """What every Draft written outside a run cost, totalled by role and model, in role
+        order."""
+        totals: dict[tuple[Role, str], RoleUsage] = {}
+        for (usage,) in self._db.execute("SELECT usage FROM drafts_outside_runs ORDER BY rowid"):
+            for role in map(_role_usage, json.loads(usage)):
+                total = totals.get((role.role, role.model))
+                if total is not None:
+                    role = RoleUsage(
+                        role=role.role,
+                        model=role.model,
+                        calls=total.calls + role.calls,
+                        input_tokens=total.input_tokens + role.input_tokens,
+                        output_tokens=total.output_tokens + role.output_tokens,
+                        cost_usd=total.cost_usd + role.cost_usd,
+                    )
+                totals[role.role, role.model] = role
+        return sorted(totals.values(), key=lambda usage: list(Role).index(usage.role))
+
+    def latest_run_date(self) -> date | None:
+        """The date of the latest run, whatever its status. None before the first run."""
+        (latest,) = self._db.execute("SELECT MAX(run_date) FROM runs").fetchone()
+        return None if latest is None else date.fromisoformat(latest)
+
+    def prospect(self, prospect_id: str, run_id: int | None) -> Prospect | None:
+        """A Prospect, as the list of the run's date gave it, or, without a run, as the latest
+        list holding it did. None when no list did."""
+        row = self._db.execute(
+            "SELECT fields FROM prospects WHERE prospect_id = ?"
+            " ORDER BY run_date = (SELECT run_date FROM runs WHERE id = ?) DESC, rowid DESC"
+            " LIMIT 1",
+            (prospect_id, run_id),
+        ).fetchone()
+        return None if row is None else Prospect(json.loads(row[0]))
 
     def withdraw_draft(self, draft_id: int, reason: str) -> None:
         """Mark a Draft withdrawn, with the one line saying why. It can never be approved."""
@@ -475,12 +582,16 @@ class Memory:
 
     def facts_changed_since_written(self, draft_id: int) -> list[str]:
         """The Facts a Draft used whose detail in force at the latest run date differs from the
-        one in force at the run that wrote it, in the order it named them. A Draft written
-        outside a run has none."""
+        one in force at the run that wrote it, in the order it named them. For a Draft written
+        outside a run, that is the latest run on or before the run date its Fact sheet was read
+        as at."""
         rows = self._db.execute(
-            "SELECT used.value FROM drafts d, json_each(d.facts_used) used"
-            " JOIN facts_in_force written ON written.run_id = d.run_id"
-            "  AND written.fact = used.value"
+            "SELECT used.value FROM drafts d"
+            " LEFT JOIN drafts_outside_runs o ON o.draft_id = d.id, json_each(d.facts_used) used"
+            " JOIN facts_in_force written ON written.fact = used.value AND written.run_id ="
+            "  COALESCE(d.run_id, (SELECT r.id FROM runs r WHERE r.run_date <= o.facts_as_at"
+            "  AND EXISTS (SELECT 1 FROM facts_in_force f WHERE f.run_id = r.id)"
+            "  ORDER BY r.run_date DESC, r.id DESC LIMIT 1))"
             " JOIN facts_in_force latest ON latest.fact = used.value AND latest.run_id = ("
             "  SELECT r.id FROM runs r WHERE EXISTS"
             "  (SELECT 1 FROM facts_in_force f WHERE f.run_id = r.id)"
@@ -570,6 +681,21 @@ class Memory:
         self._db.execute(
             "UPDATE drafts SET status = ? WHERE id = ?", (DraftStatus.REJECTED, draft_id)
         )
+
+    def add_contact(self, domain: str, name: str, summary: str, contacted_at: datetime) -> Business:
+        """Record a contact with a Business made outside the pipeline: the Business is added as
+        Contacted, its Thread named by its domain. The caller checks that it may be, inside a
+        transaction."""
+        business = Business(domain, name, domain, BusinessState.CONTACTED)
+        self._db.execute(
+            "INSERT INTO businesses (domain, name, thread, state) VALUES (?, ?, ?, ?)",
+            (business.domain, business.name, business.thread, business.state),
+        )
+        self._db.execute(
+            "INSERT INTO contacts (domain, summary, contacted_at) VALUES (?, ?, ?)",
+            (domain, summary, contacted_at.isoformat()),
+        )
+        return business
 
     def add_reply(self, domain: str, reply: Reply) -> None:
         """Append a reply to its Business's Thread."""
@@ -744,7 +870,14 @@ class Memory:
 
     def _drafts(self, where: str, parameters: Sequence[object]) -> list[Draft]:
         """The Drafts a ``where`` clause (fixed text in this module) picks."""
-        rows = self._db.execute(f"{_SELECT_DRAFTS} {where}", parameters)
+        rows = self._db.execute(f"{_SELECT_DRAFTS} {where}", parameters).fetchall()
+        guidance: defaultdict[int, list[Guidance]] = defaultdict(list)
+        for draft_id, handoff_id, text in self._db.execute(
+            "SELECT draft_id, handoff_id, text FROM guidance"
+            " WHERE draft_id IN (SELECT value FROM json_each(?)) ORDER BY rowid",
+            (json.dumps([row[0] for row in rows]),),
+        ):
+            guidance[draft_id].append(Guidance(handoff_id=handoff_id, text=text))
         return [
             Draft(
                 id=id_,
@@ -763,6 +896,9 @@ class Memory:
                 writer_text=None if edited_text is None else text,
                 edited_at=None if edited_at is None else datetime.fromisoformat(edited_at),
                 answers=tuple(_question(answer) for answer in json.loads(answers)),
+                guidance=tuple(guidance[id_]),
+                written_at=None if written_at is None else datetime.fromisoformat(written_at),
+                usage=() if usage is None else tuple(map(_role_usage, json.loads(usage))),
             )
             for (
                 id_,
@@ -779,15 +915,17 @@ class Memory:
                 edited_checks,
                 edited_at,
                 answers,
+                written_at,
+                usage,
             ) in rows
         ]
 
     def handoffs(self, status: HandOffStatus) -> list[HandOff]:
         """The Hand-offs in a status, oldest first, each with any failed Draft it carries."""
-        return self._handoffs("WHERE status = ? ORDER BY id", (status,))
+        return self._handoffs("WHERE h.status = ? ORDER BY h.id", (status,))
 
     def handoff(self, handoff_id: int) -> HandOff | None:
-        found = self._handoffs("WHERE id = ?", (handoff_id,))
+        found = self._handoffs("WHERE h.id = ?", (handoff_id,))
         return found[0] if found else None
 
     def resolve_handoff(self, handoff_id: int, note: str) -> None:
@@ -815,6 +953,9 @@ class Memory:
         status: str,
         note: str | None,
         question: str | None,
+        guidance: str | None,
+        guidance_draft_id: int | None,
+        guidance_failure: str | None,
     ) -> HandOff:
         return HandOff(
             id=id_,
@@ -829,6 +970,9 @@ class Memory:
             draft=None if draft_id is None else self._draft(draft_id),
             note=note,
             question=None if question is None else _question(json.loads(question)),
+            guidance=guidance,
+            guidance_draft=None if guidance_draft_id is None else self._draft(guidance_draft_id),
+            guidance_failure=guidance_failure,
         )
 
     def _draft(self, draft_id: int) -> Draft:

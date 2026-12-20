@@ -25,6 +25,8 @@ const b01Draft: Schemas['Draft'] = {
     { name: 'Reviewer', passed: true, reason: 'Every claim is in the Facts used' },
   ],
   answers: [],
+  guidance: [],
+  usage: [],
 }
 
 const b04Email: Schemas['OutboxEntry'] = {

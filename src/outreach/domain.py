@@ -178,6 +178,9 @@ class ItemKind(StrEnum):
     FACT_CHANGE = "fact change"
     #: A queued Draft, when a run withdraws it. Its identifier is the Draft's number.
     DRAFT = "draft"
+    #: A whole Thread. No run decides one: it is what a Hand-off opened outside a run is about,
+    #: such as one another agent opens through the MCP server. Its identifier is the Thread's.
+    THREAD = "thread"
 
 
 @dataclass(frozen=True)
@@ -312,6 +315,17 @@ class CheckResult:
 
 
 @dataclass(frozen=True)
+class Guidance:
+    """What a person typed on a Hand-off to tell the Writer what to say: their own answer, used
+    for one Draft only. It never becomes a Fact, and no later Draft is given it."""
+
+    #: The Hand-off it was given on.
+    handoff_id: int
+    #: The person's words, as they typed them.
+    text: str
+
+
+@dataclass(frozen=True)
 class Draft:
     """A proposed email in a Thread, awaiting a person's approval."""
 
@@ -343,6 +357,16 @@ class Draft:
     #: For a reply, every question it answers from the Fact sheet, each with the reply that
     #: asked it, in the order asked. A first email answers none.
     answers: tuple[Question, ...] = ()
+    #: Every Guidance the Writer wrote it from, in the order given, each with the Hand-off it was
+    #: given on: what in it came from a person and not the Fact sheet. Approving it resolves
+    #: each of those Hand-offs, with its Guidance as the note.
+    guidance: tuple[Guidance, ...] = ()
+    #: When it was written, for a Draft written outside a run (from Guidance); None for a Draft a
+    #: run wrote: the run's date says when.
+    written_at: datetime | None = None
+    #: For a Draft written outside a run, the calls, tokens and cost of writing and checking it,
+    #: by role. Empty for a Draft a run wrote: the run's figures hold them.
+    usage: tuple[RoleUsage, ...] = ()
 
 
 class MessageKind(StrEnum):
@@ -431,6 +455,15 @@ class RefusedError(Exception):
         self.reason = reason
 
 
+class RefusedWithAlertError(RefusedError):
+    """A person's request refused because a Client file is missing or invalid, such as the Fact
+    sheet. ``alert`` is the alert written for it, as a run that stops on the same file writes."""
+
+    def __init__(self, reason: str, alert: Alert) -> None:
+        super().__init__(reason)
+        self.alert = alert
+
+
 @dataclass(frozen=True)
 class OutboxEntry:
     """An approved Draft as the Outbox holds it. Nothing is sent from the Outbox."""
@@ -445,6 +478,20 @@ class OutboxEntry:
     approved_at: datetime
 
 
+@dataclass(frozen=True)
+class LoggedContact:
+    """A contact with a Business made outside the pipeline, such as by another agent, and logged
+    through the core so that the pipeline never contacts the Business again. Nothing was drafted,
+    approved or written to the Outbox for it."""
+
+    #: The Business, now Contacted. Its Thread is named by its email domain.
+    business: Business
+    #: One line: what the contact was.
+    summary: str
+    #: When it happened, as the caller passed it in.
+    contacted_at: datetime
+
+
 class HandOffCause(StrEnum):
     """What sent an item to a person."""
 
@@ -454,7 +501,8 @@ class HandOffCause(StrEnum):
     REVIEWER = "reviewer"
     #: The Decider was unsure about it.
     DECIDER_UNSURE = "decider unsure"
-    #: A reply named a Thread that does not exist.
+    #: A reply named a Thread that does not exist, or one the pipeline never emailed in (a
+    #: Business whose contact was logged from outside it), so there is no email to answer in.
     UNKNOWN_THREAD = "unknown thread"
     #: A reply came from a Suppressed Business: by a Stop, or on the do-not-contact list.
     SUPPRESSED_SENDER = "suppressed sender"
@@ -462,6 +510,8 @@ class HandOffCause(StrEnum):
     HANDOFF_TOPIC = "hand-off topic"
     #: A reply asked a question the Fact sheet does not cover, on no Hand-off topic.
     UNCOVERED_QUESTION = "uncovered question"
+    #: Another agent passed it to a person, through the MCP server, with its own summary.
+    AGENT = "agent"
 
 
 class HandOffStatus(StrEnum):
@@ -495,4 +545,35 @@ class HandOff:
     #: The question it carries, for a Hand-off caused by a reply's question the Fact sheet
     #: does not cover: with the reply that asked it, the words it was asked in, and the
     #: Hand-off topic it is on, if any. Its summary is the Hand-off's.
+    question: Question | None = None
+    #: The Guidance a person last gave on it to draft from. None when none has been given.
+    guidance: str | None = None
+    #: The latest Draft written from its Guidance, whatever its status: queued while it waits
+    #: (the Hand-off stays open meanwhile), failed when it failed its checks. A Draft that
+    #: replaces it on its Thread and keeps its Guidance becomes the latest.
+    guidance_draft: Draft | None = None
+    #: Why the Draft written from the Guidance last given on it failed its checks; None when it
+    #: passed, or no Draft has been written from Guidance on it.
+    guidance_failure: str | None = None
+
+
+@dataclass(frozen=True)
+class HandOffRequest:
+    """A Hand-off to open: all a Hand-off records when it opens, before any note or Guidance.
+
+    The pipeline asks for one for each item it passes to a person; another agent can ask for
+    one through the MCP server. The fields mean what the Hand-off's do.
+    """
+
+    thread: str
+    #: None takes the name of the Business that has the Thread. When a Business has it, its own
+    #: name is used whatever this says.
+    business: str | None
+    cause: HandOffCause
+    summary: str
+    run_id: int | None
+    item_kind: ItemKind
+    item_id: str
+    #: The failed Draft it carries, if any.
+    draft_id: int | None = None
     question: Question | None = None

@@ -5,10 +5,11 @@ import math
 from collections import Counter
 from collections.abc import Mapping, Sequence
 
-from outreach.core import RunResult
+from outreach.core import GuidanceDraft, RunResult
 from outreach.domain import (
     Decision,
     Draft,
+    DraftStatus,
     HandOff,
     ItemKind,
     MessageKind,
@@ -52,11 +53,10 @@ def _item(decision: Decision) -> str:
     return decision.item_id
 
 
-def render_runs(runs: Sequence[Run]) -> str:
-    """The run log: every run, oldest first, with its status and figures."""
-    if not runs:
-        return "There are no runs yet.\n"
-    blocks = [f"Runs: {len(runs)}"]
+def render_runs(runs: Sequence[Run], outside_runs: Sequence[RoleUsage] = ()) -> str:
+    """The run log: every run, oldest first, with its status and figures, then, on a line of its
+    own, the total cost of the Drafts written outside runs (from Guidance), if there were any."""
+    blocks = [f"Runs: {len(runs)}" if runs else "There are no runs yet."]
     for run in runs:
         lines = [f"Run {run.run_id}  {run.run_date.isoformat()}  {run.status}"]
         if run.alert is not None:
@@ -66,12 +66,21 @@ def render_runs(runs: Sequence[Run]) -> str:
             ]
         lines += _figures(run.prospects_read, run.replies_read, run.outcomes, run.usage)
         blocks.append("\n".join(lines))
+    if outside_runs:
+        blocks.append(
+            "Outside runs (Drafts from Guidance): "
+            f"{_count(sum(u.calls for u in outside_runs), 'call')}, "
+            f"{sum(u.input_tokens for u in outside_runs):,} tokens in, "
+            f"{sum(u.output_tokens for u in outside_runs):,} tokens out, "
+            f"${math.fsum(u.cost_usd for u in outside_runs):,.4f}"
+        )
     return "\n\n".join(blocks) + "\n"
 
 
 def render_queue(drafts: Sequence[Draft]) -> str:
     """The Approval queue: each Draft with its Thread, recipient, subject, Facts used, the
-    questions a reply answers, and its text."""
+    questions a reply answers, the Guidance it was written from, which came from a person and not
+    the Fact sheet, and its text."""
     if not drafts:
         return "The Approval queue is empty.\n"
     lines = [f"Approval queue: {len(drafts)} Draft{'' if len(drafts) == 1 else 's'}"]
@@ -87,6 +96,10 @@ def render_queue(drafts: Sequence[Draft]) -> str:
                 [f"Answers: {'; '.join(answer.summary for answer in draft.answers)}"]
                 if draft.answers
                 else []
+            ),
+            *(
+                f"Guidance on Hand-off {given.handoff_id}, from a person: {given.text}"
+                for given in draft.guidance
             ),
             *_edited(draft),
             "",
@@ -114,6 +127,31 @@ def render_edited(draft: Draft) -> str:
         f"Edited Draft {draft.id} (Thread {draft.thread}, {draft.business}): the code checks "
         "passed on the edit, and the Writer's version is kept. It waits in the Approval queue.\n"
     )
+
+
+def render_guidance_draft(handoff_id: int, result: GuidanceDraft) -> str:
+    """What drafting from a Hand-off's Guidance did: the Draft queued, and any it replaced; or
+    why it failed its checks, with the Hand-off left open."""
+    draft = result.draft
+    where = f"Thread {draft.thread}, {draft.business}"
+    if draft.status is DraftStatus.FAILED:
+        failed = "; ".join(
+            f"{check.name}: {check.reason}" for check in draft.checks if not check.passed
+        )
+        return (
+            f"Draft {draft.id} ({where}), written from the Guidance on Hand-off {handoff_id}, "
+            f"failed its checks: {failed}. Nothing was queued or replaced, and Hand-off "
+            f"{handoff_id} stays open: draft again with different Guidance, or resolve it.\n"
+        )
+    lines = [
+        f"Drafted Draft {draft.id} ({where}) from the Guidance on Hand-off {handoff_id}. It "
+        "waits in the Approval queue; approving it resolves the Hand-off."
+    ]
+    if result.replaced is not None:
+        lines.append(
+            f"Draft {result.replaced.id} is withdrawn: {result.replaced.withdrawn_reason}."
+        )
+    return "\n".join(lines) + "\n"
 
 
 def render_approved(entries: Sequence[OutboxEntry]) -> str:
@@ -189,6 +227,14 @@ def render_handoffs(handoffs: Sequence[HandOff]) -> str:
         ]
         if handoff.question is not None:
             lines.append(f'Asked as: "{handoff.question.quote}"')
+        if handoff.guidance is not None:
+            lines.append(f"Guidance: {handoff.guidance}")
+        if (answer := handoff.guidance_draft) is not None:
+            lines.append(
+                f"Draft {answer.id} from it failed: {handoff.guidance_failure}"
+                if handoff.guidance_failure is not None
+                else f"Draft {answer.id} from it: {answer.status}"
+            )
         if (draft := handoff.draft) is not None:
             lines += [
                 "",
