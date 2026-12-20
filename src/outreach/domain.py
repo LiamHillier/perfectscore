@@ -96,8 +96,12 @@ class Outcome(StrEnum):
     #: A reply asking not to be contacted: its Business is Suppressed for good and nothing
     #: is drafted in answer.
     STOP = "stop"
-    #: A reply that is not a Stop. It is added to its Thread; nothing is drafted for it.
-    NOT_A_STOP = "not a stop"
+    #: A reply with questions the Fact sheet covers, answered in a Draft, and others it does
+    #: not, each passed to a person as a Hand-off.
+    DRAFT_AND_HAND_OFF = "draft and hand off"
+    #: A reply that is not a Stop and asks nothing. It is added to its Thread; nothing is
+    #: drafted in answer and nothing is passed to a person.
+    NOTHING_TO_ANSWER = "nothing to answer"
     #: A model gave no usable answer. Not processed: a later run of its date takes it up.
     DEFERRED = "deferred"
     #: A Fact change was applied: the Fact's new detail is in force from this run on.
@@ -187,6 +191,31 @@ class Reply:
     thread: str
     received_at: datetime
     message: str
+
+
+@dataclass(frozen=True)
+class Question:
+    """A question a reply asks, as the Decider read it.
+
+    The Fact sheet covers it when Facts answer it and it is on no Hand-off topic. One on a
+    Hand-off topic is never covered, whatever Facts the Decider named.
+    """
+
+    #: The identifier of the reply that asks it.
+    reply: str
+    #: The question in one line.
+    summary: str
+    #: The words it was asked in, quoted from the reply. They may not be word for word.
+    quote: str
+    #: The names of the Facts that answer it; none when the Fact sheet does not cover it.
+    facts: tuple[str, ...] = ()
+    #: The Hand-off topic it is on, as the rules file spells it; None when it is on none.
+    topic: str | None = None
+
+    @property
+    def covered(self) -> bool:
+        """Whether the Fact sheet answers it, so that a Draft can."""
+        return bool(self.facts) and self.topic is None
 
 
 @dataclass(frozen=True)
@@ -311,6 +340,9 @@ class Draft:
     writer_text: str | None = None
     #: When a person last edited its text. None for a Draft not edited.
     edited_at: datetime | None = None
+    #: For a reply, every question it answers from the Fact sheet, each with the reply that
+    #: asked it, in the order asked. A first email answers none.
+    answers: tuple[Question, ...] = ()
 
 
 class MessageKind(StrEnum):
@@ -424,8 +456,12 @@ class HandOffCause(StrEnum):
     DECIDER_UNSURE = "decider unsure"
     #: A reply named a Thread that does not exist.
     UNKNOWN_THREAD = "unknown thread"
-    #: A reply came from a Business already Suppressed by a Stop.
+    #: A reply came from a Suppressed Business: by a Stop, or on the do-not-contact list.
     SUPPRESSED_SENDER = "suppressed sender"
+    #: A reply asked a question on one of the rules file's Hand-off topics.
+    HANDOFF_TOPIC = "hand-off topic"
+    #: A reply asked a question the Fact sheet does not cover, on no Hand-off topic.
+    UNCOVERED_QUESTION = "uncovered question"
 
 
 class HandOffStatus(StrEnum):
@@ -456,3 +492,7 @@ class HandOff:
     draft: Draft | None = None
     #: What the person who resolved it wrote.
     note: str | None = None
+    #: The question it carries, for a Hand-off caused by a reply's question the Fact sheet
+    #: does not cover: with the reply that asked it, the words it was asked in, and the
+    #: Hand-off topic it is on, if any. Its summary is the Hand-off's.
+    question: Question | None = None

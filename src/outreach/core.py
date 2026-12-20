@@ -5,7 +5,7 @@ an approval, is always passed in. Nothing here builds a model either: the caller
 passes one in, the real one or a fake.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
@@ -40,11 +40,13 @@ from outreach.domain import (
     HandOffCause,
     HandOffStatus,
     ItemKind,
+    Message,
     MessageKind,
     NotFoundError,
     OutboxEntry,
     Outcome,
     Prospect,
+    Question,
     RefusedError,
     Reply,
     RoleUsage,
@@ -56,7 +58,13 @@ from outreach.domain import (
 )
 from outreach.memory import Memory, open_memory
 from outreach.model import Model, ModelError, ModelReply, ModelRequest, Role, Usage
-from outreach.roles import decide_prospect, decide_reply, review_draft, write_first_email
+from outreach.roles import (
+    decide_prospect,
+    decide_reply,
+    review_draft,
+    write_first_email,
+    write_reply,
+)
 from outreach.rules import SystemRule, check_prospects, closure, contact_refusal, stop_keyword
 
 
@@ -158,8 +166,13 @@ def run_day(client_folder: Path, run_date: date, model: Model) -> RunResult:
 
     Replies come next, before any Prospect. Each is appended to its Thread and checked for a
     Stop: the Client's Stop keywords in code, then the Decider. A Stop Suppresses the
-    Business for good; nothing is drafted in answer. A reply naming no Thread, or from a
-    Business already Suppressed, is passed to a person.
+    Business for good; nothing is drafted in answer. A reply naming no Thread, from a
+    Suppressed Business, or that the Decider is unsure about, is passed to a person.
+    Otherwise the Decider reads it against its Thread: each question the Fact sheet covers is
+    answered in a reply Draft, written with the whole Thread as context and put through the
+    same checks as any Draft; each it does not, and each on a Hand-off topic, goes to a person
+    as a Hand-off of its own. A Thread never has two Drafts waiting: a reply on a Thread with a
+    Draft waiting gets one new Draft answering both, which replaces the waiting one.
 
     Then each new Prospect is checked against the Field rules and the Guarantees; the Decider
     judges each one that passes, and the Writer drafts a first email for each it says to.
@@ -175,8 +188,9 @@ def run_day(client_folder: Path, run_date: date, model: Model) -> RunResult:
     do-not-contact list, or a row of this run's list says it no
     longer holds (by a Field rule marked as withdrawing a queued Draft), or it used a Fact
     this run changes. The last is redrafted from the current Facts, through the same checks
-    as any first email. When the model gives no usable answer for a redraft, the Fact change
-    is deferred and its Draft stays queued, unapprovable, for a later run of the date.
+    as any Draft: a first email to the same Prospect, a reply answering the same questions.
+    When the model gives no usable answer for a redraft, the Fact change is deferred and its
+    Draft stays queued, unapprovable, for a later run of the date.
     """
     require_client_folder(client_folder)
     try:
@@ -198,7 +212,13 @@ def run_day(client_folder: Path, run_date: date, model: Model) -> RunResult:
         # Fact name -> the change this run applies to it, when the detail really changed.
         changed = {change.fact: change for change in fact_changes if change.detail != change.was}
         waiting = _waiting(memory, changed, businesses)
-    replies = [reply for reply in inbox.replies if reply.id not in processed_replies]
+        replies = [reply for reply in inbox.replies if reply.id not in processed_replies]
+        threads = _threads(memory, businesses, {reply.thread for reply in replies})
+        open_questions = tuple(
+            handoff.question
+            for handoff in memory.handoffs(HandOffStatus.OPEN)
+            if handoff.question is not None
+        )
     prospects = [prospect for prospect in inbox.prospects if prospect.id not in processed]
     if not replies and not prospects and not fact_changes:
         return RunResult(
@@ -209,11 +229,13 @@ def run_day(client_folder: Path, run_date: date, model: Model) -> RunResult:
             decisions=(),
         )
     meter = _Meter(model)
+    facts = fact_sheet.details()
     # Replies come first, so that a Stop received overnight is in force before anything
     # is drafted.
-    read_replies = []
+    read_replies: list[_ReadReply] = []
     for reply in replies:
-        read = _read_reply(meter, client, reply, businesses)
+        so_far = _so_far(threads, read_replies, reply.thread)
+        read = _read_reply(meter, client, facts, reply, businesses, so_far)
         read_replies.append(read)
         if read.suppresses is not None:
             businesses[read.suppresses.domain] = replace(
@@ -222,9 +244,15 @@ def run_day(client_folder: Path, run_date: date, model: Model) -> RunResult:
     # As the Businesses stand now, so that the last step withdraws every Draft waiting for a
     # Business a Stop above Suppressed.
     waiting = [replace(item, business=businesses[item.business.domain]) for item in waiting]
+    answered = _answer_replies(
+        meter, client, facts, read_replies, businesses, threads, waiting, open_questions
+    )
+    read_replies = answered.reads
+    replaced = {withdrawal.draft.id for withdrawal in answered.withdrawals}
+    waiting = [item for item in waiting if item.draft.id not in replaced]
     first_email_facts = {
         name: detail
-        for name, detail in fact_sheet.details().items()
+        for name, detail in facts.items()
         if name not in client.rules.first_email_leaves_out
     }
     decisions = check_prospects(
@@ -255,8 +283,9 @@ def run_day(client_folder: Path, run_date: date, model: Model) -> RunResult:
             handoffs.append(_NewHandOff(prospect, HandOffCause.DECIDER_UNSURE, decision.reason))
         decisions[index] = decision
     withdrawals, not_redrafted = _withdrawals(
-        meter, client, first_email_facts, waiting, prospects, run_date
+        meter, client, facts, first_email_facts, waiting, prospects, run_date
     )
+    withdrawals = [*answered.withdrawals, *withdrawals]
     change_decisions = [
         _fact_change_decision(
             change,
@@ -288,6 +317,8 @@ def run_day(client_folder: Path, run_date: date, model: Model) -> RunResult:
         memory.mark_processed(
             run_date, ItemKind.REPLY, [read.reply.id for read in read_replies if not read.deferred]
         )
+        for written in answered.drafts:
+            _add_reply_email(memory, run_id, written)
         memory.add_prospects(run_date, prospects)
         memory.add_decisions(run_id, decisions)
         for email in queued:
@@ -325,6 +356,16 @@ def run_day(client_folder: Path, run_date: date, model: Model) -> RunResult:
 
 
 @dataclass(frozen=True)
+class _ReplyHandOff:
+    """A Hand-off a reply opens: what caused it, its one-line summary, and the question it
+    carries, for a question the Fact sheet does not cover."""
+
+    cause: HandOffCause
+    summary: str
+    question: Question | None = None
+
+
+@dataclass(frozen=True)
 class _ReadReply:
     """What a run decided about one reply, and what it changes."""
 
@@ -333,8 +374,17 @@ class _ReadReply:
     #: the reply names a Thread that does not exist.
     business: Business | None
     decision: Decision
-    #: What sends the reply to a person, and the one-line summary; None when nothing does.
-    handoff: tuple[HandOffCause, str] | None = None
+    #: The Hand-offs it opens, in order: one for each question the Fact sheet does not cover,
+    #: or one for the whole reply when a person must read it.
+    handoffs: tuple[_ReplyHandOff, ...] = ()
+    #: Every question it asks, in order, when it is answered from its Thread: those the Fact
+    #: sheet covers are answered in a Draft, the others are its Hand-offs.
+    questions: tuple[Question, ...] = ()
+
+    @property
+    def covered(self) -> tuple[Question, ...]:
+        """The questions a Draft answers from the Fact sheet."""
+        return tuple(question for question in self.questions if question.covered)
 
     @property
     def suppresses(self) -> Business | None:
@@ -350,14 +400,18 @@ class _ReadReply:
 def _read_reply(
     model: Model,
     client: Client,
+    facts: Mapping[str, str],
     reply: Reply,
     businesses: Mapping[str, Business],
+    so_far: Sequence[Message],
 ) -> _ReadReply:
-    """Match a reply to its Thread and decide whether it is a Stop: the keyword check in
-    code first, then the Decider.
+    """Match a reply to its Thread and read it: the Stop keyword check in code first, then the
+    Decider, against ``so_far`` (the Thread's messages before it) and the Fact sheet in force.
 
-    A reply naming no Thread, or from a Business already Suppressed, goes to a person. A
-    reply the Decider gives no usable answer about is deferred.
+    A reply naming no Thread, from a Suppressed Business, or that the Decider is unsure about,
+    goes to a person. Otherwise each question it asks is answered from the Fact sheet, when the
+    Fact sheet covers it, or goes to a person as a Hand-off of its own. A reply the Decider
+    gives no usable answer about is deferred.
     """
     business = next((b for b in businesses.values() if b.thread == reply.thread), None)
     if business is None:
@@ -373,73 +427,414 @@ def _read_reply(
                 rule=SystemRule.UNKNOWN_THREAD,
                 reason=f"No Thread {reply.thread} to match it to, so passed to a person",
             ),
-            handoff=(
-                HandOffCause.UNKNOWN_THREAD,
-                f"Reply on Thread {reply.thread}, which does not exist: "
-                f'"{" ".join(reply.message.split())}"',
+            handoffs=(
+                _ReplyHandOff(
+                    HandOffCause.UNKNOWN_THREAD,
+                    f"Reply on Thread {reply.thread}, which does not exist: "
+                    f'"{" ".join(reply.message.split())}"',
+                ),
             ),
         )
+
+    def decided(outcome: Outcome, rule: str, reason: str) -> Decision:
+        return Decision(ItemKind.REPLY, reply.id, business.name, outcome, rule, reason)
+
     if business.state is BusinessState.SUPPRESSED:
         # A Stop is never lifted, whatever a later reply says: a person reads it.
         return _ReadReply(
             reply=reply,
             business=business,
-            decision=Decision(
-                item_kind=ItemKind.REPLY,
-                item_id=reply.id,
-                subject=business.name,
+            decision=decided(
                 outcome=Outcome.HAND_OFF,
                 rule=SystemRule.SUPPRESSED,
                 reason="From a Suppressed Business, so passed to a person; it stays Suppressed",
             ),
-            handoff=(
-                HandOffCause.SUPPRESSED_SENDER,
-                "Reply from a Suppressed Business: it stays Suppressed and is never answered",
+            handoffs=(
+                _ReplyHandOff(
+                    HandOffCause.SUPPRESSED_SENDER,
+                    "Reply from a Suppressed Business: it stays Suppressed and is never answered",
+                ),
             ),
         )
     keyword = stop_keyword(reply.message, client.rules.stop_keywords)
     if keyword is not None:
-        decision = Decision(
-            item_kind=ItemKind.REPLY,
-            item_id=reply.id,
-            subject=business.name,
-            outcome=Outcome.STOP,
-            rule=SystemRule.STOP_KEYWORD,
-            reason=f'Matched the Stop keyword "{keyword}"',
+        return _stopped(
+            reply,
+            business,
+            decided(Outcome.STOP, SystemRule.STOP_KEYWORD, f'Matched the Stop keyword "{keyword}"'),
         )
+    try:
+        reading = decide_reply(
+            model, client.identity, reply, so_far, facts, client.rules.handoff_topics
+        )
+    except ModelError as error:
+        return _ReadReply(
+            reply, business, _deferred(ItemKind.REPLY, reply.id, business.name, error)
+        )
+    if reading.outcome == "stop":
+        return _stopped(
+            reply,
+            business,
+            decided(
+                Outcome.STOP, SystemRule.STOP_DECIDER, f"Caught by the Decider: {reading.reason}"
+            ),
+        )
+    if (refusal := contact_refusal(business, client.do_not_contact)) is not None:
+        return _ReadReply(
+            reply=reply,
+            business=business,
+            decision=decided(
+                outcome=Outcome.HAND_OFF,
+                rule=SystemRule.SUPPRESSED,
+                reason=f"{refusal}, so passed to a person and never answered",
+            ),
+            handoffs=(
+                _ReplyHandOff(
+                    HandOffCause.SUPPRESSED_SENDER,
+                    f"Reply from a Suppressed Business ({refusal}): it is never answered",
+                ),
+            ),
+        )
+    if reading.outcome == "unsure":
+        return _ReadReply(
+            reply=reply,
+            business=business,
+            decision=decided(
+                outcome=Outcome.HAND_OFF, rule=SystemRule.DECIDER_UNSURE, reason=reading.reason
+            ),
+            handoffs=(_ReplyHandOff(HandOffCause.DECIDER_UNSURE, reading.reason),),
+        )
+    if not reading.questions:
+        return _ReadReply(
+            reply=reply,
+            business=business,
+            decision=decided(
+                outcome=Outcome.NOTHING_TO_ANSWER,
+                rule=SystemRule.NOTHING_ASKED,
+                reason=reading.reason,
+            ),
+        )
+    covered = [question for question in reading.questions if question.covered]
+    uncovered = [question for question in reading.questions if not question.covered]
+    if not uncovered:
+        outcome, rule = Outcome.DRAFT, SystemRule.FACT_SHEET
     else:
-        try:
-            decision = decide_reply(model, reply, business.name)
-        except ModelError as error:
-            decision = _deferred(ItemKind.REPLY, reply.id, business.name, error)
-    if decision.outcome is Outcome.STOP:
-        decision = replace(
-            decision, reason=f"{decision.reason}; Business Suppressed for good, no Draft"
+        outcome = Outcome.DRAFT_AND_HAND_OFF if covered else Outcome.HAND_OFF
+        on_topic = any(question.topic is not None for question in uncovered)
+        rule = SystemRule.HANDOFF_TOPIC if on_topic else SystemRule.NOT_ON_FACT_SHEET
+    return _ReadReply(
+        reply=reply,
+        business=business,
+        decision=decided(outcome=outcome, rule=rule, reason=_reply_reason(covered, uncovered)),
+        handoffs=tuple(
+            _ReplyHandOff(
+                HandOffCause.HANDOFF_TOPIC
+                if question.topic is not None
+                else HandOffCause.UNCOVERED_QUESTION,
+                question.summary,
+                question,
+            )
+            for question in uncovered
+        ),
+        questions=reading.questions,
+    )
+
+
+def _stopped(reply: Reply, business: Business, stop: Decision) -> _ReadReply:
+    """A reply that is a Stop: its Business is Suppressed for good, and nothing answers it."""
+    return _ReadReply(
+        reply=reply,
+        business=business,
+        decision=replace(stop, reason=f"{stop.reason}; Business Suppressed for good, no Draft"),
+    )
+
+
+def _reply_reason(covered: Sequence[Question], uncovered: Sequence[Question]) -> str:
+    """One line: what a Draft answers from the Fact sheet, and what goes to a person."""
+    parts = []
+    if covered:
+        parts.append(f"Draft answers: {' | '.join(question.summary for question in covered)}")
+    parts += [
+        f"Hand-off ({question.topic or 'not on the Fact sheet'}): {question.summary}"
+        for question in uncovered
+    ]
+    return "; ".join(parts)
+
+
+def _threads(
+    memory: Memory, businesses: Mapping[str, Business], names: Set[str]
+) -> dict[str, Thread]:
+    """The Threads of these names that exist, by name."""
+    found = {}
+    for business in businesses.values():
+        if business.thread in names and (thread := memory.thread(business.thread)) is not None:
+            found[business.thread] = thread
+    return found
+
+
+def _so_far(
+    threads: Mapping[str, Thread], reads: Sequence[_ReadReply], name: str
+) -> tuple[Message, ...]:
+    """A Thread's messages so far: those in memory, then the replies this run has read on it."""
+    if name not in threads:
+        return ()
+    return (
+        *threads[name].messages,
+        *(
+            _as_message(read.reply)
+            for read in reads
+            if read.business is not None and read.business.thread == name and not read.deferred
+        ),
+    )
+
+
+def _as_message(reply: Reply) -> Message:
+    return Message(kind=MessageKind.REPLY, at=reply.received_at, subject=None, text=reply.message)
+
+
+@dataclass(frozen=True)
+class _ReplyEmail:
+    """A reply Draft a run wrote, with every check's result."""
+
+    business: Business
+    recipient: str
+    subject: str
+    text: str
+    facts_used: tuple[str, ...]
+    checks: tuple[CheckResult, ...]
+    #: Every question it answers from the Fact sheet, in the order asked.
+    answers: tuple[Question, ...]
+    #: The identifier of the latest reply it answers: the item a Hand-off for it names.
+    reply: str
+
+    @property
+    def failed(self) -> tuple[CheckResult, ...]:
+        return tuple(check for check in self.checks if not check.passed)
+
+
+@dataclass(frozen=True)
+class _Answers:
+    """What answering a run's replies did."""
+
+    #: Every reply read, in order, each decision as it stands after its Draft was written.
+    reads: list[_ReadReply]
+    #: Reply Drafts written where no Draft was waiting, queued, or failed and with a person.
+    drafts: list[_ReplyEmail]
+    #: Drafts waiting before the run, each replaced by a reply Draft that answers it as well.
+    withdrawals: list[_Withdrawal]
+
+
+def _answer_replies(
+    model: Model,
+    client: Client,
+    facts: Mapping[str, str],
+    reads: Sequence[_ReadReply],
+    businesses: Mapping[str, Business],
+    threads: Mapping[str, Thread],
+    waiting: Sequence[_Waiting],
+    open_questions: Sequence[Question],
+) -> _Answers:
+    """Answer, in one Draft for each Thread, every question the run's replies asked that the
+    Fact sheet covers.
+
+    A Thread never has two Drafts waiting. When one is waiting already, the new Draft answers
+    everything it answered as well, and replaces it once it has passed its checks. The Draft
+    says a member of the team will follow up on what went to a person from the replies it
+    answers. A reply on a Thread whose Business a later reply in the run Suppressed is not
+    answered at all. When a model gives no usable answer, the replies the Draft was to answer
+    are deferred.
+    """
+    reads = list(reads)
+    drafts: list[_ReplyEmail] = []
+    withdrawals: list[_Withdrawal] = []
+    waiting_on = {item.business.thread: item for item in waiting}
+    for business in businesses.values():
+        on_thread = [
+            index
+            for index, read in enumerate(reads)
+            if read.business is not None
+            and read.business.thread == business.thread
+            and read.questions
+        ]
+        if business.state is BusinessState.SUPPRESSED:
+            for index in on_thread:
+                reads[index] = _unanswered(reads[index], business)
+            continue
+        answering = [index for index in on_thread if reads[index].covered]
+        if not answering:
+            continue
+        item = waiting_on.get(business.thread)
+        answer = (
+            *(item.draft.answers if item is not None else ()),
+            *(question for index in answering for question in reads[index].covered),
         )
-    return _ReadReply(reply=reply, business=business, decision=decision)
+        responded = {question.reply for question in answer} | {
+            reads[index].reply.id for index in on_thread
+        }
+        follow_up = (
+            *(question for question in open_questions if question.reply in responded),
+            *(
+                handoff.question
+                for index in on_thread
+                for handoff in reads[index].handoffs
+                if handoff.question is not None
+            ),
+        )
+        try:
+            email = _reply_email(
+                model,
+                client,
+                facts,
+                threads[business.thread],
+                _so_far(threads, reads, business.thread),
+                answer,
+                follow_up,
+                reads[answering[-1]].reply.id,
+            )
+        except ModelError as error:
+            for index in answering:
+                reads[index] = _deferred_read(reads[index], error)
+            continue
+        if email.failed:
+            for index in answering:
+                reads[index] = _failed_reply(reads[index], email)
+            drafts.append(email)
+        elif item is not None:
+            later = ", ".join(reads[index].reply.id for index in answering)
+            reason = (
+                f"A later reply on its Thread ({later}) is answered in one new Draft, which "
+                "answers everything this one did as well"
+            )
+            withdrawals.append(
+                _Withdrawal(
+                    item.draft,
+                    item.business,
+                    _replacement_reason(item.draft, reason),
+                    changes_used=item.changes_used,
+                    redraft=email,
+                )
+            )
+        else:
+            drafts.append(email)
+    return _Answers(reads=reads, drafts=drafts, withdrawals=withdrawals)
+
+
+def _unanswered(read: _ReadReply, business: Business) -> _ReadReply:
+    """A reply on a Thread whose Business a later reply in the same run Suppressed: a Stop is
+    never answered, so neither is it, and nothing goes to a person."""
+    return replace(
+        read,
+        decision=replace(
+            read.decision,
+            outcome=Outcome.SKIP,
+            rule=SystemRule.SUPPRESSED,
+            reason=f"Not answered: {business.name} asked to stop in a later reply",
+        ),
+        handoffs=(),
+        questions=(),
+    )
+
+
+def _deferred_read(read: _ReadReply, error: ModelError) -> _ReadReply:
+    """A reply whose Draft a model gave no usable answer for: it changes nothing."""
+    decision = _deferred(ItemKind.REPLY, read.reply.id, read.decision.subject, error)
+    return replace(read, decision=decision, handoffs=(), questions=())
+
+
+def _failed_reply(read: _ReadReply, email: _ReplyEmail) -> _ReadReply:
+    """A reply whose Draft failed its checks, so went to a person instead of the queue."""
+    cause, summary = _failure(email.checks)
+    uncovered = [question for question in read.questions if not question.covered]
+    reason = "; ".join(filter(None, [summary, _reply_reason((), uncovered)]))
+    decision = replace(
+        read.decision,
+        outcome=Outcome.HAND_OFF,
+        rule=str(_FAILED_DRAFT_RULE[cause]),
+        reason=reason,
+    )
+    return replace(read, decision=decision)
+
+
+def _reply_email(
+    model: Model,
+    client: Client,
+    facts: Mapping[str, str],
+    thread: Thread,
+    so_far: Sequence[Message],
+    answer: Sequence[Question],
+    follow_up: Sequence[Question],
+    reply: str,
+) -> _ReplyEmail:
+    """The Writer writes the reply with the whole Thread so far as context; code sets the
+    subject ("Re: " and the Thread's subject), appends the unsubscribe line and runs the code
+    checks; the Reviewer then checks it against the Facts. It goes to whoever the Thread's
+    first email went to."""
+    first = thread.drafts[0].draft
+    written = write_reply(
+        model, client.skill.body, client.identity, facts, so_far, answer, follow_up
+    )
+    text, checks = _checked(model, client, facts, written.body)
+    return _ReplyEmail(
+        business=thread.business,
+        recipient=first.recipient,
+        subject=f"Re: {first.subject}",
+        text=text,
+        facts_used=tuple(written.facts_used),
+        checks=checks,
+        answers=tuple(answer),
+        reply=reply,
+    )
+
+
+def _add_reply_email(memory: Memory, run_id: int, email: _ReplyEmail) -> None:
+    """Add a reply Draft to its Thread: queued when it passed its checks, and otherwise failed,
+    with a Hand-off carrying it, for the reply it answers."""
+    draft_id = memory.add_draft(
+        run_id,
+        email.business.domain,
+        email.recipient,
+        email.subject,
+        email.text,
+        email.facts_used,
+        email.checks,
+        DraftStatus.FAILED if email.failed else DraftStatus.QUEUED,
+        email.answers,
+    )
+    if email.failed:
+        cause, summary = _failure(email.checks)
+        memory.add_handoff(
+            run_id,
+            ItemKind.REPLY,
+            email.reply,
+            thread=email.business.thread,
+            business=email.business.name,
+            cause=cause,
+            summary=summary,
+            draft_id=draft_id,
+        )
 
 
 def _remember_reply(memory: Memory, run_id: int, run_date: date, read: _ReadReply) -> None:
-    """Append a reply to its Thread and make what it decided so: a Suppression for a Stop, a
-    Hand-off for a reply that goes to a person. A deferred reply changes nothing, so the
-    next run of its date reads it afresh. The run's last step withdraws any Draft waiting
-    for a Business a Stop Suppressed."""
+    """Append a reply to its Thread and make what it decided so: a Suppression for a Stop, and
+    each Hand-off it opens. A deferred reply changes nothing, so the next run of its date
+    reads it afresh. The run's last step withdraws any Draft waiting for a Business a Stop
+    Suppressed."""
     if read.deferred:
         return
     if read.business is not None:
         memory.add_reply(read.business.domain, read.reply)
     if read.suppresses is not None:
         memory.suppress(read.suppresses.domain, run_date, read.reply.id, read.decision.rule)
-    if read.handoff is not None:
-        cause, summary = read.handoff
+    for handoff in read.handoffs:
         memory.add_handoff(
             run_id,
             ItemKind.REPLY,
             read.reply.id,
             thread=read.reply.thread,
             business=read.decision.subject,
-            cause=cause,
-            summary=summary,
+            cause=handoff.cause,
+            summary=handoff.summary,
+            question=handoff.question,
         )
 
 
@@ -450,15 +845,7 @@ def _first_email(
     runs the code checks; the Reviewer then checks it against the Facts it was written from.
     The Reviewer is not asked about an email a code check failed."""
     written = write_first_email(model, client.skill.body, client.identity, facts, prospect)
-    text = f"{written.body.rstrip()}\n\n{client.identity.unsubscribe_line}"
-    checks = check_draft(
-        text,
-        client_name=client.identity.name,
-        unsubscribe_line=client.identity.unsubscribe_line,
-        promise_wording=client.rules.promise_wording,
-    )
-    if all(check.passed for check in checks):
-        checks = (*checks, review_draft(model, client.identity, facts, text))
+    text, checks = _checked(model, client, facts, written.body)
     return _FirstEmail(
         prospect=prospect,
         subject=client.identity.first_email_subject,
@@ -468,18 +855,41 @@ def _first_email(
     )
 
 
-def _failed_draft(email: _FirstEmail) -> _NewHandOff:
-    """The Hand-off for a first email that failed its checks, with the one-line reason.
+def _checked(
+    model: Model, client: Client, facts: Mapping[str, str], body: str
+) -> tuple[str, tuple[CheckResult, ...]]:
+    """A Draft's full text, the Writer's body with the unsubscribe line appended by code, and
+    every check's result: the code checks, then the Reviewer's verdict against the Facts it
+    was written from. The Reviewer is not asked about a Draft a code check failed."""
+    text = f"{body.rstrip()}\n\n{client.identity.unsubscribe_line}"
+    checks = check_draft(
+        text,
+        client_name=client.identity.name,
+        unsubscribe_line=client.identity.unsubscribe_line,
+        promise_wording=client.rules.promise_wording,
+    )
+    if all(check.passed for check in checks):
+        checks = (*checks, review_draft(model, client.identity, facts, text))
+    return text, checks
+
+
+def _failure(checks: Sequence[CheckResult]) -> tuple[HandOffCause, str]:
+    """What sends a Draft that failed its checks to a person, and the one-line reason.
 
     The Reviewer is asked only once every code check has passed, so a failed Reviewer is the
     one failure there is."""
-    reviewer_failed = email.failed[0].name == SystemRule.REVIEWER
-    return _NewHandOff(
-        prospect=email.prospect,
-        cause=HandOffCause.REVIEWER if reviewer_failed else HandOffCause.DRAFT_CHECK,
-        summary="; ".join(check.reason for check in email.failed),
-        email=email,
+    failed = [check for check in checks if not check.passed]
+    reviewer_failed = failed[0].name == SystemRule.REVIEWER
+    return (
+        HandOffCause.REVIEWER if reviewer_failed else HandOffCause.DRAFT_CHECK,
+        "; ".join(check.reason for check in failed),
     )
+
+
+def _failed_draft(email: _FirstEmail) -> _NewHandOff:
+    """The Hand-off for a first email that failed its checks, with the one-line reason."""
+    cause, summary = _failure(email.checks)
+    return _NewHandOff(prospect=email.prospect, cause=cause, summary=summary, email=email)
 
 
 #: The rule a decision names when an item's Draft failed, for each cause.
@@ -533,6 +943,10 @@ class _Waiting:
     changes_used: list[FactChange]
     #: The Prospect its first email was written to, to redraft it for, when it must be.
     prospect: Prospect | None
+    #: For a reply, its Thread, to redraft it in, when it must be.
+    thread: Thread | None = None
+    #: For a reply, the questions from the replies it answers that are still with a person.
+    follow_up: tuple[Question, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -545,35 +959,40 @@ class _Withdrawal:
     reason: str
     #: The changes this run applies to Facts it used.
     changes_used: Sequence[FactChange] = ()
-    redraft: _FirstEmail | None = None
+    redraft: _FirstEmail | _ReplyEmail | None = None
 
 
 def _waiting(
     memory: Memory, changed: Mapping[str, FactChange], businesses: Mapping[str, Business]
 ) -> list[_Waiting]:
-    """Every queued Draft, oldest first, with the changes this run applies to Facts it used."""
+    """Every queued Draft, oldest first, with the changes this run applies to Facts it used, and
+    what redrafting it takes when there are any: for a first email, its Prospect; for a reply,
+    its Thread and the questions still with a person from the replies it answers."""
     by_thread = {business.thread: business for business in businesses.values()}
     waiting = []
     for draft in memory.queue():
         business = by_thread[draft.thread]
         used = [changed[name] for name in draft.facts_used if name in changed]
-        prospect = None
-        if used:
+        if not used:
+            waiting.append(_Waiting(draft, business, used, None))
+        elif draft.answers:
+            answers = {question.reply for question in draft.answers}
+            follow_up = tuple(
+                handoff.question
+                for handoff in memory.handoffs(HandOffStatus.OPEN)
+                if handoff.question is not None and handoff.question.reply in answers
+            )
             thread = memory.thread(business.thread)
-            if thread is not None and any(
-                message.kind is MessageKind.EMAIL for message in thread.messages
-            ):
-                # Only first emails are drafted so far: a Draft in a Thread that has an
-                # approved email is a reply, which the reply Writer must redraft.
-                raise NotImplementedError(f"redrafting the reply waiting in Thread {draft.thread}")
-            prospect = memory.first_prospect(business)
-        waiting.append(_Waiting(draft, business, used, prospect))
+            waiting.append(_Waiting(draft, business, used, None, thread, follow_up))
+        else:
+            waiting.append(_Waiting(draft, business, used, memory.first_prospect(business)))
     return waiting
 
 
 def _withdrawals(
     model: Model,
     client: Client,
+    facts: Mapping[str, str],
     first_email_facts: Mapping[str, str],
     waiting: Sequence[_Waiting],
     prospects: Sequence[Prospect],
@@ -584,7 +1003,8 @@ def _withdrawals(
 
     One whose Business is on the do-not-contact list, or that a row of this run's list says
     no longer holds, is withdrawn. One that used a changed Fact is withdrawn and redrafted
-    from the current Facts, through the same checks as any first email. When the model gives
+    from the current Facts (a reply by the reply Writer, answering the same questions), through
+    the same checks as any Draft. When the model gives
     no usable answer for its redraft it is left queued for a later run of the date to
     redraft; approval refuses it meanwhile, since a Fact it used has changed.
     """
@@ -601,9 +1021,8 @@ def _withdrawals(
             continue
         if not item.changes_used:
             continue
-        assert item.prospect is not None
         try:
-            redraft = _first_email(model, client, first_email_facts, item.prospect)
+            redraft = _redraft(model, client, facts, first_email_facts, item)
         except ModelError as error:
             not_redrafted[item.draft.id] = error
             continue
@@ -612,7 +1031,7 @@ def _withdrawals(
             for change in item.changes_used
         )
         outcome = (
-            f"the redraft failed its checks and went to a person: {_failed_draft(redraft).summary}"
+            f"the redraft failed its checks and went to a person: {_failure(redraft.checks)[1]}"
             if redraft.failed
             else "redrafted from the current Facts"
         )
@@ -626,6 +1045,31 @@ def _withdrawals(
             )
         )
     return withdrawals, not_redrafted
+
+
+def _redraft(
+    model: Model,
+    client: Client,
+    facts: Mapping[str, str],
+    first_email_facts: Mapping[str, str],
+    item: _Waiting,
+) -> _FirstEmail | _ReplyEmail:
+    """A waiting Draft written again from the current Facts: a first email to the same
+    Prospect, or a reply answering the same questions in the same Thread."""
+    if item.thread is None:
+        assert item.prospect is not None
+        return _first_email(model, client, first_email_facts, item.prospect)
+    answers = item.draft.answers
+    return _reply_email(
+        model,
+        client,
+        facts,
+        item.thread,
+        item.thread.messages,
+        answers,
+        item.follow_up,
+        answers[-1].reply,
+    )
 
 
 def _replacement_reason(draft: Draft, reason: str) -> str:
@@ -656,17 +1100,18 @@ def _add_withdrawal(memory: Memory, run_id: int, withdrawal: _Withdrawal) -> Non
         redraft.facts_used,
         redraft.checks,
         DraftStatus.FAILED if redraft.failed else DraftStatus.QUEUED,
+        redraft.answers if isinstance(redraft, _ReplyEmail) else (),
     )
     if redraft.failed:
-        handoff = _failed_draft(redraft)
+        cause, summary = _failure(redraft.checks)
         memory.add_handoff(
             run_id,
             ItemKind.DRAFT,
             str(withdrawal.draft.id),
             thread=withdrawal.business.thread,
             business=withdrawal.business.name,
-            cause=handoff.cause,
-            summary=handoff.summary,
+            cause=cause,
+            summary=summary,
             draft_id=draft_id,
         )
 

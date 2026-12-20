@@ -34,8 +34,13 @@ ELIGIBLE: dict[str, object] = {
 #: What the fake Reviewer says unless a test scripts otherwise.
 PASSES: dict[str, object] = {"verdict": "pass", "reason": "Every claim is on the fact sheet"}
 
-#: What the fake Decider decides about a reply unless a test scripts otherwise.
-NOT_A_STOP: dict[str, object] = {"outcome": "not_stop", "reason": "Not a request to stop"}
+#: What the fake Decider decides about a reply unless a test scripts otherwise: not a Stop,
+#: and asking nothing, so nothing is drafted in answer and nothing goes to a person.
+NOT_A_STOP: dict[str, object] = {
+    "outcome": "not_stop",
+    "reason": "Not a request to stop, and asks nothing",
+    "questions": [],
+}
 
 #: What a run writes into a Client folder: never copied, so each test starts clean.
 RUNTIME_FILES = shutil.ignore_patterns("memory.sqlite3*", "alerts", "outbox.jsonl")
@@ -60,8 +65,8 @@ def model() -> FakeModel:
     """A fake model that decides, writes and reviews Day 1 as the answer key says.
 
     The Decider finds every Prospect it is asked about eligible, and flags B-04's notes as
-    instruction-like text, and finds no reply it is asked about a Stop; the Writer writes the
-    same first email for each; the Reviewer passes every Draft.
+    instruction-like text, and finds no reply it is asked about a Stop or asking anything; the
+    Writer writes the same first email for each; the Reviewer passes every Draft.
     """
     fake = FakeModel()
     fake.by_default(Role.DECIDER, ELIGIBLE)

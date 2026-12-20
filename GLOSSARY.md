@@ -71,6 +71,9 @@ _Avoid_: Message, email (for something not yet approved)
 A reply, or part of a reply, passed to a person because the Fact sheet does not cover it, with a one-line summary. A person closes it with a note, or answers it with Guidance.
 _Avoid_: Escalation, ticket
 
+**Hand-off topic**:
+A subject named in a Client's rules file, such as referral fees or call-backs, that is never answered from the Fact sheet: a question on one always becomes a Hand-off.
+
 **Guidance**:
 What a person types on a Hand-off to tell the Writer what to say. It is the person's own answer, used for that one Draft only; it never becomes a Fact.
 _Avoid_: Context, input, instructions, note (a note closes a Hand-off without an email)

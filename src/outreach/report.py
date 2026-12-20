@@ -70,7 +70,8 @@ def render_runs(runs: Sequence[Run]) -> str:
 
 
 def render_queue(drafts: Sequence[Draft]) -> str:
-    """The Approval queue: each Draft with its Thread, recipient, subject, Facts used and text."""
+    """The Approval queue: each Draft with its Thread, recipient, subject, Facts used, the
+    questions a reply answers, and its text."""
     if not drafts:
         return "The Approval queue is empty.\n"
     lines = [f"Approval queue: {len(drafts)} Draft{'' if len(drafts) == 1 else 's'}"]
@@ -82,6 +83,11 @@ def render_queue(drafts: Sequence[Draft]) -> str:
             f"To: {draft.recipient}",
             f"Subject: {draft.subject}",
             f"Facts used: {', '.join(draft.facts_used) or '(none)'}",
+            *(
+                [f"Answers: {'; '.join(answer.summary for answer in draft.answers)}"]
+                if draft.answers
+                else []
+            ),
             *_edited(draft),
             "",
             draft.text,
@@ -166,8 +172,9 @@ _MESSAGE_KINDS = {
 
 
 def render_handoffs(handoffs: Sequence[HandOff]) -> str:
-    """The open Hand-offs: each with its Thread, cause and one-line summary, and the failed
-    Draft it carries in full, with every check's result."""
+    """The open Hand-offs: each with its Thread, cause (with its Hand-off topic, if any) and
+    one-line summary, the words an uncovered question was asked in, and the failed Draft it
+    carries in full, with every check's result."""
     if not handoffs:
         return "There are no open Hand-offs.\n"
     lines = [f"{len(handoffs)} open Hand-off{'' if len(handoffs) == 1 else 's'}"]
@@ -176,9 +183,12 @@ def render_handoffs(handoffs: Sequence[HandOff]) -> str:
             "",
             "-" * 72,
             f"Hand-off {handoff.id}  Thread {handoff.thread}  {handoff.business}",
-            f"Cause: {handoff.cause}",
+            f"Cause: {handoff.cause}"
+            + (f" ({topic})" if (topic := handoff.question and handoff.question.topic) else ""),
             f"Summary: {handoff.summary}",
         ]
+        if handoff.question is not None:
+            lines.append(f'Asked as: "{handoff.question.quote}"')
         if (draft := handoff.draft) is not None:
             lines += [
                 "",
