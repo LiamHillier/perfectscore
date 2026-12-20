@@ -16,49 +16,36 @@ as a tool error carrying its one-line reason. No tool approves a Draft or writes
 The time of a logged contact is read from the clock here and passed to the core.
 
 The pipeline opens its own Hand-offs through this server when the environment file sets
-``HANDOFFS_THROUGH_MCP_SERVER=true`` (see :class:`McpHandOffs`); otherwise a run opens them
+``HANDOFFS_THROUGH_MCP_SERVER=true`` (see ``outreach.McpHandOffs``); otherwise a run opens them
 itself, directly through the core.
 """
 
 import argparse
-import logging
 import sys
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated
 
-import anyio
-from dotenv import dotenv_values
-from mcp import Client, StdioServerParameters
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import TextContent
-from pydantic import Field, TypeAdapter
+from pydantic import Field
 
 import outreach
 from outreach import (
+    CLIENTS_DIR,
     ClientFolderError,
     HandOff,
     HandOffCause,
-    HandOffOpener,
     HandOffRequest,
     ItemKind,
     LoggedContact,
-    ModelSettingsError,
     NotFoundError,
     Question,
     RefusedError,
+    now,
 )
-
-_log = logging.getLogger(__name__)
-
-#: The project's clients folder, wherever the server is started from.
-DEFAULT_CLIENTS_DIR = Path(__file__).resolve().parents[2] / "clients"
-
-#: How the pipeline starts this server: the Python running the pipeline, with this module.
-SERVER_COMMAND = (sys.executable, "-m", "outreach.mcp_server")
 
 #: Reads the time now, with its offset from UTC.
 type Clock = Callable[[], datetime]
@@ -76,11 +63,7 @@ type _ClientName = Annotated[
 ]
 
 
-def _now() -> datetime:
-    return datetime.now().astimezone()
-
-
-def create_server(clients_dir: Path = DEFAULT_CLIENTS_DIR, clock: Clock = _now) -> MCPServer:
+def create_server(clients_dir: Path = CLIENTS_DIR, clock: Clock = now) -> MCPServer:
     """The server for the Clients under ``clients_dir``. ``clock`` reads the time of a logged
     contact; tests stop it."""
     server = MCPServer("partner-outreach", instructions=INSTRUCTIONS, log_level=None)
@@ -192,102 +175,6 @@ def _refusals() -> Iterator[None]:
         raise ToolError(str(error)) from None
 
 
-#: The environment file's setting that sends the pipeline's own Hand-offs through this server.
-HANDOFFS_SETTING = "HANDOFFS_THROUGH_MCP_SERVER"
-
-
-def handoff_opener(env_file: Path) -> HandOffOpener | None:
-    """How a run opens its Hand-offs, as the environment file says: through this server when
-    HANDOFFS_THROUGH_MCP_SERVER is true; otherwise None, so the run opens them itself, directly
-    through the core. No file, or no value, means directly.
-
-    Raises ModelSettingsError naming the setting when its value is neither true nor false.
-    """
-    if not env_file.is_file():
-        return None
-    settings = dotenv_values(env_file, interpolate=False, encoding="utf-8")
-    value = (settings.get(HANDOFFS_SETTING) or "").strip()
-    match value.lower():
-        case "" | "false":
-            return None
-        case "true":
-            return McpHandOffs()
-    raise ModelSettingsError(env_file, f"{HANDOFFS_SETTING} must be true or false, not {value!r}")
-
-
-class McpHandOffs:
-    """Opens a run's Hand-offs through this server: it starts the server over stdio, as Claude
-    does, for the clients folder that holds the Client's folder, and calls ``create_hand_off``
-    once for each Hand-off, in order. One server serves the whole run.
-
-    When the server cannot be started, or a call fails, the Hand-offs not yet opened are opened
-    directly through the core and a warning says why, so none a run asks for is lost.
-    """
-
-    def __init__(self, command: Sequence[str] = SERVER_COMMAND) -> None:
-        """``command`` starts the server; ``--clients`` and the folder are added to it."""
-        self._command = tuple(command)
-
-    def open(self, client_folder: Path, requests: Sequence[HandOffRequest]) -> None:
-        opened: list[HandOffRequest] = []
-        try:
-            anyio.run(self._open_through_server, client_folder, requests, opened)
-        except Exception as error:  # whatever stops the server: the rest are opened directly
-            rest = requests[len(opened) :]
-            for request in rest:
-                outreach.open_handoff(client_folder, request)
-            _log.warning(
-                "Could not open %s through the MCP server, so opened them directly: %s",
-                _handoffs(len(rest)),
-                _why(error),
-            )
-            return
-        _log.info("Opened %s through the MCP server", _handoffs(len(opened)))
-
-    async def _open_through_server(
-        self, client_folder: Path, requests: Sequence[HandOffRequest], opened: list[HandOffRequest]
-    ) -> None:
-        program, *args = self._command
-        server = StdioServerParameters(
-            command=program, args=[*args, "--clients", str(client_folder.parent)]
-        )
-        async with Client(server) as client:
-            for request in requests:
-                result = await client.call_tool(
-                    "create_hand_off", _arguments(client_folder.name, request)
-                )
-                if result.is_error:
-                    raise HandOffNotOpenedError(_text(result.content))
-                opened.append(request)
-
-
-class HandOffNotOpenedError(Exception):
-    """The server answered a call to create_hand_off with an error."""
-
-
-_REQUEST = TypeAdapter(HandOffRequest)
-
-
-def _arguments(client: str, request: HandOffRequest) -> dict[str, Any]:
-    """The create_hand_off tool's arguments for a Hand-off the pipeline opens."""
-    return {"client": client, **_REQUEST.dump_python(request, mode="json")}
-
-
-def _handoffs(count: int) -> str:
-    return f"{count} Hand-off{'' if count == 1 else 's'}"
-
-
-def _text(content: Sequence[object]) -> str:
-    return " ".join(block.text for block in content if isinstance(block, TextContent))
-
-
-def _why(error: BaseException) -> str:
-    """The first error inside any group of them, in one line."""
-    while isinstance(error, BaseExceptionGroup) and error.exceptions:
-        error = error.exceptions[0]
-    return " ".join(f"{type(error).__name__}: {error}".split())
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     """Serve over stdio until the client that started the server closes it."""
     parser = argparse.ArgumentParser(
@@ -296,7 +183,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--clients",
         type=Path,
-        default=DEFAULT_CLIENTS_DIR,
+        default=CLIENTS_DIR,
         help="the folder holding Client folders (default: the project's clients folder)",
     )
     args = parser.parse_args(argv)

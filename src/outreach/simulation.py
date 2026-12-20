@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+from pydantic import BaseModel
+
 from outreach.client import (
     ALERTS_DIR,
     FACT_SHEET_FILE,
@@ -24,7 +26,7 @@ from outreach.client import (
 from outreach.core import HandOffOpener, RunResult, run_day
 from outreach.domain import RefusedError, RunStatus
 from outreach.memory import DATABASE_FILE, open_memory
-from outreach.model import Model
+from outreach.model import Model, ModelError, ModelReply, ModelRequest
 from outreach.report import write_run_report
 
 #: Where the Fact sheet file waits, beside itself in the Client folder, while the last date is
@@ -72,13 +74,12 @@ def run_next_date(
         return _run_and_report(client_folder, simulation.next_date, model, handoff_opener)
 
 
-def run_again_without_fact_sheet(
-    client_folder: Path, model: Model, handoff_opener: HandOffOpener | None = None
-) -> RunResult:
+def run_again_without_fact_sheet(client_folder: Path) -> RunResult:
     """Run the Client's last inbox date again with its Fact sheet file moved aside, for that
     run only: the brief's Run 3. The run stops with its alert and the error status before any
-    model call, and memory, the queue and the Outbox are unchanged apart from the stopped run,
-    exactly as from the command line. The file is put back afterwards, whatever happens.
+    model call, so none is needed, and memory, the queue and the Outbox are unchanged apart from
+    the stopped run, exactly as from the command line. The file is put back afterwards, whatever
+    happens.
 
     Refused, with the reason, until every inbox date has been run, or while a run or starting
     over is going.
@@ -101,7 +102,7 @@ def run_again_without_fact_sheet(
         if moved:
             fact_sheet.rename(aside)
         try:
-            return _run_and_report(client_folder, last, model, handoff_opener)
+            return _run_and_report(client_folder, last, _NO_MODEL, None)
         finally:
             if moved:
                 aside.replace(fact_sheet)
@@ -130,6 +131,16 @@ def start_over(client_folder: Path) -> None:
         (client_folder / OUTBOX_FILE).unlink(missing_ok=True)
         shutil.rmtree(client_folder / ALERTS_DIR, ignore_errors=True)
         shutil.rmtree(client_folder / REPORTS_DIR, ignore_errors=True)
+
+
+class _NoModel:
+    """The model of a run without its Fact sheet: it stops before asking one."""
+
+    def ask[T: BaseModel](self, request: ModelRequest[T]) -> ModelReply[T]:
+        raise ModelError("a run without its Fact sheet asks no model", role=request.role)
+
+
+_NO_MODEL = _NoModel()
 
 
 def _run_and_report(

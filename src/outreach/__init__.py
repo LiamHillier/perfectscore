@@ -1,6 +1,7 @@
 """Partner outreach: the core's public interface.
 
-The command line, the API and the MCP server import from here and nowhere else.
+The command line, the API and the MCP server import from here and nowhere else, except that
+``outreach serve`` builds the API's app to serve it.
 """
 
 from outreach.client import ClientFolderError, Identity
@@ -19,6 +20,7 @@ from outreach.core import (
     ApproveAllResult,
     GuidanceDraft,
     HandOffOpener,
+    HandOffsNotOpenedError,
     RunResult,
     approve,
     approve_all,
@@ -84,13 +86,8 @@ from outreach.domain import (
     ThreadProspect,
     ThreadSummary,
 )
-from outreach.model import (
-    AnthropicModel,
-    Model,
-    ModelError,
-    ModelSettingsError,
-    read_model_settings,
-)
+from outreach.mcp_handoffs import McpHandOffs
+from outreach.model import AnthropicModel, Model, ModelError
 from outreach.report import (
     RunReport,
     render_decisions,
@@ -99,6 +96,15 @@ from outreach.report import (
     render_run_report,
     render_runs,
     write_run_report,
+)
+from outreach.settings import (
+    CLIENTS_DIR,
+    ENV_FILE,
+    PROJECT_ROOT,
+    Settings,
+    SettingsError,
+    now,
+    read_settings,
 )
 from outreach.simulation import (
     Simulation,
@@ -109,6 +115,9 @@ from outreach.simulation import (
 )
 
 __all__ = [
+    "CLIENTS_DIR",
+    "ENV_FILE",
+    "PROJECT_ROOT",
     "Alert",
     "AnthropicModel",
     "ApproveAllResult",
@@ -129,14 +138,15 @@ __all__ = [
     "HandOffOpener",
     "HandOffRequest",
     "HandOffStatus",
+    "HandOffsNotOpenedError",
     "Identity",
     "ItemKind",
     "LoggedContact",
+    "McpHandOffs",
     "Message",
     "MessageKind",
     "Model",
     "ModelError",
-    "ModelSettingsError",
     "NeverContact",
     "NeverContactSource",
     "NotFoundError",
@@ -154,6 +164,8 @@ __all__ = [
     "RunReport",
     "RunResult",
     "RunStatus",
+    "Settings",
+    "SettingsError",
     "Setup",
     "SetupFactSheet",
     "SetupFieldRule",
@@ -181,11 +193,12 @@ __all__ = [
     "list_suppressions",
     "list_threads",
     "log_contact",
+    "now",
     "open_handoff",
     "read_draft",
     "read_handoff",
     "read_identity",
-    "read_model_settings",
+    "read_settings",
     "read_setup",
     "read_simulation",
     "read_thread",

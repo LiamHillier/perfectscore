@@ -15,16 +15,16 @@
     outreach serve <client> [--clients DIR] [--host HOST] [--port PORT]
 
 A Client is named by its folder under the clients folder. Approval, editing and drafting from a
-Hand-off read the clock here, or in the API `serve` starts, and pass the time to the core;
-nothing else does. A run, and drafting from a Hand-off, ask the real model, set up from the
-project's environment file (.env; see .env.example). The same file says whether a run opens its
-Hand-offs through the MCP server (outreach-mcp) or directly.
+Hand-off read the clock and pass the time to the core, which never reads it. A run, and drafting
+from a Hand-off, ask the real model, set up from the project's environment file (.env; see
+.env.example). The same file says whether a run opens its Hand-offs through the MCP server
+(outreach-mcp) or directly.
 """
 
 import argparse
 import sys
 from collections.abc import Sequence
-from datetime import date, datetime
+from datetime import date
 from enum import IntEnum
 from pathlib import Path
 from typing import assert_never
@@ -32,15 +32,17 @@ from typing import assert_never
 import uvicorn
 
 from outreach import (
+    CLIENTS_DIR,
+    ENV_FILE,
     AnthropicModel,
     ClientFolderError,
     DraftStatus,
     Model,
     ModelError,
-    ModelSettingsError,
     NotFoundError,
     RefusedError,
     RunStatus,
+    SettingsError,
     approve,
     approve_all,
     draft_from_handoff,
@@ -50,8 +52,9 @@ from outreach import (
     list_outbox,
     list_queue,
     list_runs,
+    now,
     read_identity,
-    read_model_settings,
+    read_settings,
     read_thread,
     reject,
     render_handoffs,
@@ -62,7 +65,7 @@ from outreach import (
     usage_outside_runs,
     write_run_report,
 )
-from outreach.api import ENV_FILE, create_app
+from outreach.api import create_app
 from outreach.cli_text import (
     render_approved,
     render_edited,
@@ -71,15 +74,6 @@ from outreach.cli_text import (
     render_run_decisions,
     render_thread,
 )
-from outreach.mcp_server import handoff_opener
-
-_PROJECT = Path(__file__).resolve().parents[2]
-
-#: The project's clients folder, wherever the command is run from.
-DEFAULT_CLIENTS_DIR = _PROJECT / "clients"
-
-#: The project's environment file: the API key, and each role's model and prices.
-DEFAULT_ENV_FILE = ENV_FILE
 
 
 class ExitCode(IntEnum):
@@ -101,7 +95,7 @@ def main(
     argv: Sequence[str] | None = None,
     *,
     model: Model | None = None,
-    env_file: Path = DEFAULT_ENV_FILE,
+    env_file: Path = ENV_FILE,
 ) -> int:
     """Run one command. ``model`` is the model a run asks; tests pass a fake.
 
@@ -146,10 +140,11 @@ def main(
             case "decisions":
                 return _decisions(folder, args.run)
             case "serve":
-                return _serve(folder, args.host, args.port, env_file)
-        opener = handoff_opener(env_file)
-        result = run_day(folder, args.run_date, model or _real_model(env_file), opener)
-    except (ClientFolderError, ModelSettingsError, NotFoundError) as error:
+                return _serve(folder, _server_config(args, env_file))
+        settings = read_settings(env_file)
+        opener = settings.handoff_opener()
+        result = run_day(folder, args.run_date, model or AnthropicModel(settings.model()), opener)
+    except (ClientFolderError, SettingsError, NotFoundError) as error:
         sys.stderr.write(f"error: {error}\n")
         return ExitCode.ERROR
     except RefusedError as refusal:
@@ -190,19 +185,19 @@ def _decisions(folder: Path, run_id: int | None) -> ExitCode:
 
 
 def _real_model(env_file: Path) -> Model:
-    return AnthropicModel(read_model_settings(env_file))
+    return AnthropicModel(read_settings(env_file).model())
 
 
 def _approve(folder: Path, draft_id: int) -> ExitCode:
     """Approve one Draft at the time on the clock now: approval is a person's action."""
-    entry = approve(folder, draft_id, _now())
+    entry = approve(folder, draft_id, now())
     sys.stdout.write(render_approved([entry]))
     return ExitCode.COMPLETED
 
 
 def _approve_all(folder: Path) -> ExitCode:
     """Approve every queued Draft at the time on the clock now. Any refusal is an error."""
-    result = approve_all(folder, _now())
+    result = approve_all(folder, now())
     if not result.approved and not result.refused:
         sys.stdout.write("The Approval queue is empty; nothing was approved.\n")
     sys.stdout.write(render_approved(result.approved))
@@ -219,36 +214,47 @@ def _edit(folder: Path, draft_id: int, body_file: Path | None) -> ExitCode:
     except (OSError, UnicodeDecodeError) as error:
         sys.stderr.write(f"error: cannot read the new body: {error}\n")
         return ExitCode.ERROR
-    sys.stdout.write(render_edited(edit_draft(folder, draft_id, body, _now())))
+    sys.stdout.write(render_edited(edit_draft(folder, draft_id, body, now())))
     return ExitCode.COMPLETED
 
 
 def _draft(folder: Path, handoff_id: int, guidance: str, model: Model) -> ExitCode:
     """Draft from a Hand-off's Guidance at the time on the clock now: a person's action. A Draft
     that fails its checks is not queued, and ends with the warning code."""
-    result = draft_from_handoff(folder, handoff_id, guidance, _now(), model)
+    result = draft_from_handoff(folder, handoff_id, guidance, now(), model)
     sys.stdout.write(render_guidance_draft(handoff_id, result))
     return ExitCode.WARNING if result.draft.status is DraftStatus.FAILED else ExitCode.COMPLETED
 
 
-def _serve(folder: Path, host: str, port: int, env_file: Path) -> ExitCode:
+def server_config(argv: Sequence[str], *, env_file: Path = ENV_FILE) -> uvicorn.Config:
+    """The server ``outreach serve`` starts for the command line ``argv``: the API and the built
+    dashboard for one Client, on the host and port it names. Built, not started. Raises
+    ClientFolderError when the Client has no folder."""
+    args = _parser().parse_args(argv)
+    if args.command != "serve":
+        raise ValueError(f"not a serve command line: {' '.join(argv)}")
+    return _server_config(args, env_file)
+
+
+def _server_config(args: argparse.Namespace, env_file: Path) -> uvicorn.Config:
+    folder: Path = args.clients / args.client
+    read_identity(folder)
+    app = create_app(folder, env_file=env_file)
+    return uvicorn.Config(app, host=args.host, port=args.port, log_level="warning")
+
+
+def _serve(folder: Path, config: uvicorn.Config) -> ExitCode:
     """Serve the API and the built dashboard for one Client until stopped. No Node is needed.
-    Drafting from a Hand-off through it asks the real model, set up from ``env_file`` when first
-    asked."""
-    identity = read_identity(folder)
+    Drafting from a Hand-off through it asks the real model, set up from the environment file
+    when asked."""
     sys.stdout.write(
-        f"Serving the dashboard for {identity.name} at http://{host}:{port}/\n"
+        f"Serving the dashboard for {read_identity(folder).name} at "
+        f"http://{config.host}:{config.port}/\n"
         "Nothing is sent from here. Press Ctrl+C to stop.\n"
     )
     sys.stdout.flush()
-    app = create_app(folder, env_file=env_file)
-    uvicorn.run(app, host=host, port=port, log_level="warning")
+    uvicorn.Server(config).run()
     return ExitCode.COMPLETED
-
-
-def _now() -> datetime:
-    """The time now, with this machine's offset from UTC. Only the command line reads it."""
-    return datetime.now().astimezone()
 
 
 def _exit_code(status: RunStatus) -> ExitCode:
@@ -268,7 +274,7 @@ def _parser() -> argparse.ArgumentParser:
     client.add_argument(
         "--clients",
         type=Path,
-        default=DEFAULT_CLIENTS_DIR,
+        default=CLIENTS_DIR,
         help="the folder holding Client folders (default: the project's clients folder)",
     )
 

@@ -153,7 +153,7 @@ def test_the_last_date_again_without_the_fact_sheet_stops_with_its_alert_and_cha
     remembered = everything_remembered(both_days, [run.run_id for run in runs])
     outbox_file = (both_days / "outbox.jsonl").read_bytes()
 
-    result = run_again_without_fact_sheet(both_days, model)
+    result = run_again_without_fact_sheet(both_days)
 
     assert (result.run_date, result.status) == (DAY_2, RunStatus.STOPPED)
     assert result.alert is not None
@@ -177,7 +177,7 @@ def test_the_last_date_cannot_be_run_again_before_it_has_been_run(
     run_day(perfect_score, DAY_1, model)
 
     with pytest.raises(RefusedError) as refused:
-        run_again_without_fact_sheet(perfect_score, model)
+        run_again_without_fact_sheet(perfect_score)
 
     assert refused.value.reason == "Run every inbox date first; 2026-12-22 is next"
     assert [run.run_date for run in list_runs(perfect_score)] == [DAY_1]
@@ -194,7 +194,7 @@ def test_the_fact_sheet_is_put_back_even_when_the_run_raises(
 
     # A file where a folder should be: whatever the platform says about it is an OSError.
     with pytest.raises(OSError):
-        run_again_without_fact_sheet(both_days, model)
+        run_again_without_fact_sheet(both_days)
 
     assert fact_sheet.read_bytes() == as_supplied
     assert not (both_days / MOVED_ASIDE).exists()
@@ -225,7 +225,7 @@ def test_a_fact_sheet_moved_aside_beside_another_one_refuses_every_action_with_t
 
     for action in (
         lambda: run_next_date(both_days, model),
-        lambda: run_again_without_fact_sheet(both_days, model),
+        lambda: run_again_without_fact_sheet(both_days),
         lambda: start_over(both_days),
     ):
         with pytest.raises(RefusedError) as refused:
@@ -247,7 +247,7 @@ def test_each_run_saves_its_report_as_a_run_from_the_command_line_does(
     approve_all(perfect_score, APPROVED_AT)
     answer_day_2(model)
     run_next_date(perfect_score, model)
-    run_again_without_fact_sheet(perfect_score, model)
+    run_again_without_fact_sheet(perfect_score)
 
     reports = perfect_score / "reports"
     assert sorted(file.name for file in reports.iterdir()) == [
@@ -271,7 +271,7 @@ def test_start_over_clears_memory_the_outbox_alerts_and_reports_and_leaves_every
     approve_all(perfect_score, APPROVED_AT)
     answer_day_2(model)
     run_next_date(perfect_score, model)
-    run_again_without_fact_sheet(perfect_score, model)
+    run_again_without_fact_sheet(perfect_score)
     assert {"outbox.jsonl", "memory.sqlite3"} <= set(every_file(perfect_score))
     assert any(name.startswith("alerts/") for name in every_file(perfect_score))
     assert any(name.startswith("reports/") for name in every_file(perfect_score))
@@ -316,7 +316,7 @@ def test_the_second_clients_two_days_run_the_same_way(tmp_path: Path) -> None:
     day_1 = run_next_date(tidewater, model)
     approve_all(tidewater, APPROVED_AT)
     day_2 = run_next_date(tidewater, model)
-    without = run_again_without_fact_sheet(tidewater, model)
+    without = run_again_without_fact_sheet(tidewater)
 
     assert [(r.run_date, r.status) for r in (day_1, day_2, without)] == [
         (TIDEWATER_DAY_1, RunStatus.COMPLETED),
@@ -347,7 +347,7 @@ def test_while_a_run_is_going_it_is_named_and_a_second_run_or_start_over_is_refu
         assert read_simulation(perfect_score).running == DAY_1
         for action in (
             lambda: run_next_date(perfect_score, model),
-            lambda: run_again_without_fact_sheet(perfect_score, model),
+            lambda: run_again_without_fact_sheet(perfect_score),
             lambda: start_over(perfect_score),
         ):
             with pytest.raises(RefusedError) as refused:
@@ -369,10 +369,10 @@ def test_while_a_run_is_going_it_is_named_and_a_second_run_or_start_over_is_refu
 def test_a_run_that_raises_lets_the_next_one_start(both_days: Path, model: FakeModel) -> None:
     (both_days / "alerts").write_text("not a folder", encoding="utf-8")
     with pytest.raises(OSError):
-        run_again_without_fact_sheet(both_days, model)
+        run_again_without_fact_sheet(both_days)
     (both_days / "alerts").unlink()
 
-    result = run_again_without_fact_sheet(both_days, model)
+    result = run_again_without_fact_sheet(both_days)
 
     assert result.status is RunStatus.STOPPED
     assert read_simulation(both_days).running is None

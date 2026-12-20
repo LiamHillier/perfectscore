@@ -163,6 +163,22 @@ def test_with_no_model_settings_a_run_is_refused_with_the_reason_and_nothing_cha
     assert list_runs(perfect_score) == []
 
 
+def test_running_again_without_the_fact_sheet_needs_no_model_settings(
+    perfect_score: Path, model: FakeModel, tmp_path: Path
+) -> None:
+    run_day(perfect_score, DAY_1, model)
+    approve_all(perfect_score, APPROVED_AT)
+    answer_day_2(model)
+    run_day(perfect_score, DAY_2, model)
+    missing = tmp_path / "no-such-folder" / ".env"
+
+    with TestClient(create_app(perfect_score, env_file=missing)) as api:
+        response = api.post(f"{SIMULATION}/run-again-without-fact-sheet")
+
+    assert response.status_code == 200
+    assert (response.json()["run_id"], response.json()["status"]) == (3, "stopped")
+
+
 def every_file(client_folder: Path) -> dict[str, bytes]:
     return {
         path.relative_to(client_folder).as_posix(): path.read_bytes()

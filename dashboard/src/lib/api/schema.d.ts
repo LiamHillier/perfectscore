@@ -349,8 +349,8 @@ export interface paths {
         /**
          * Simulate Without Fact Sheet
          * @description Run the Client's last inbox date again with its Fact sheet file moved aside for that run
-         *     only: it stops with its alert, and the file is put back. Refused (409) until every date has
-         *     been run or while a run or starting over is going; no model settings is 503.
+         *     only: it stops with its alert before asking any model, and the file is put back. Refused
+         *     (409) until every date has been run or while a run or starting over is going.
          */
         post: operations["simulate_without_fact_sheet"];
         delete?: never;
@@ -1887,15 +1887,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };

@@ -6,24 +6,21 @@ Trusted text (written by code, or read from the Client's own rules, Skill and id
 rendered inside delimited data blocks under a standing instruction that it is data.
 
 The real implementation, :class:`AnthropicModel`, is the only place the Anthropic SDK is
-imported. It picks the model for the request's role from the environment file, sends
+imported. It picks the model for the request's role from the model settings, sends
 ``request.system`` and ``request.user``, asks for ``request.output`` as structured output that
 pydantic validates, and reports the model, tokens and cost of the call. Any API error, refusal,
 cut-off or output that fails validation is raised as :class:`ModelError`. Tests use a fake that
 is scripted per item and records every request.
 """
 
-import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from html import escape
-from pathlib import Path
 from typing import Protocol
 
 import anthropic
 import httpx2
-from dotenv import dotenv_values
 from pydantic import BaseModel, SecretStr, ValidationError
 
 
@@ -115,16 +112,7 @@ class Model(Protocol):
         ...
 
 
-# --- Settings: the environment file ---------------------------------------------------------
-
-#: The environment file's name for the Anthropic API key.
-API_KEY_SETTING = "ANTHROPIC_API_KEY"
-
-
-def _role_setting_names(role: Role) -> tuple[str, str, str]:
-    """The environment file's names for a role's model and its prices in and out."""
-    prefix = role.upper()
-    return f"{prefix}_MODEL", f"{prefix}_INPUT_USD_PER_MTOK", f"{prefix}_OUTPUT_USD_PER_MTOK"
+# --- Settings -------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -143,63 +131,11 @@ class RoleSettings:
 
 @dataclass(frozen=True)
 class ModelSettings:
-    """Everything the real model needs. Read only from the environment file: no defaults."""
+    """Everything the real model needs, read from the environment file by
+    ``outreach.settings``: there are no defaults."""
 
     api_key: SecretStr
     roles: Mapping[Role, RoleSettings]
-
-
-class ModelSettingsError(Exception):
-    """The environment file is missing or a setting in it is: ``path`` is the file, ``cause`` why.
-
-    The API key's value is never part of the cause.
-    """
-
-    def __init__(self, path: Path, cause: str) -> None:
-        super().__init__(f"{path}: {cause}")
-        self.path = path
-        self.cause = cause
-
-
-def read_model_settings(env_file: Path) -> ModelSettings:
-    """The real model's settings, from the environment file and nowhere else.
-
-    The file needs the API key and, for each role, its model and its prices. Raises
-    ModelSettingsError naming every setting with no value, or the first that is invalid.
-    """
-    if not env_file.is_file():
-        raise ModelSettingsError(
-            env_file, "file is missing; copy .env.example to .env and fill it in"
-        )
-    values = {
-        name: (value or "").strip()
-        for name, value in dotenv_values(env_file, interpolate=False, encoding="utf-8").items()
-    }
-    names = [API_KEY_SETTING, *(name for role in Role for name in _role_setting_names(role))]
-    missing = [name for name in names if not values.get(name)]
-    if missing:
-        raise ModelSettingsError(env_file, f"no value for {', '.join(missing)}")
-    roles = {}
-    for role in Role:
-        model, input_price, output_price = _role_setting_names(role)
-        roles[role] = RoleSettings(
-            model=values[model],
-            input_usd_per_mtok=_price(values, input_price, env_file),
-            output_usd_per_mtok=_price(values, output_price, env_file),
-        )
-    return ModelSettings(api_key=SecretStr(values[API_KEY_SETTING]), roles=roles)
-
-
-def _price(values: Mapping[str, str], name: str, env_file: Path) -> float:
-    try:
-        price = float(values[name])
-    except ValueError:
-        price = math.nan
-    if not math.isfinite(price) or price < 0:
-        raise ModelSettingsError(
-            env_file, f"{name} is not a price in US dollars per million tokens"
-        )
-    return price
 
 
 # --- The real model -------------------------------------------------------------------------

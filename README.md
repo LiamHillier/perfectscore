@@ -245,10 +245,12 @@ A small stdio MCP server over the same core lets another Claude agent log a cont
 | [src/outreach/checks.py](src/outreach/checks.py) | The code checks on every Draft |
 | [src/outreach/roles.py](src/outreach/roles.py) | The Decider, Writer and Reviewer: every word a model is sent |
 | [src/outreach/model.py](src/outreach/model.py) | The model interface and the real model |
+| [src/outreach/settings.py](src/outreach/settings.py) | Where the project's files are, the clock, and the environment file's settings, read once: what the adapters share |
+| [src/outreach/mcp_handoffs.py](src/outreach/mcp_handoffs.py) | Opening a run's Hand-offs through the MCP server, when the environment file says so |
 | [src/outreach/memory.py](src/outreach/memory.py) | Every database read and write |
 | [src/outreach/simulation.py](src/outreach/simulation.py) | The dashboard's simulation control: the next inbox date, the run without the Fact sheet, starting over |
-| [src/outreach/report.py](src/outreach/report.py) | What the command line prints, and the saved run report |
-| [src/outreach/cli.py](src/outreach/cli.py), [api.py](src/outreach/api.py), [mcp_server.py](src/outreach/mcp_server.py) | Thin adapters over the core |
+| [src/outreach/report.py](src/outreach/report.py) | The saved run report and the views it is built from (decisions, queue, Hand-offs), and the run log |
+| [src/outreach/cli.py](src/outreach/cli.py) (with [cli_text.py](src/outreach/cli_text.py)), [api.py](src/outreach/api.py), [mcp_server.py](src/outreach/mcp_server.py) | Thin adapters over the core |
 | [dashboard/](dashboard/) | The dashboard's source and its committed build (`dist/`) |
 | [clients/perfect-score/](clients/perfect-score/) | The Client: rules, Skill, Fact sheet, identity, do-not-contact list and dated inboxes, with the brief's data unchanged |
 

@@ -2,51 +2,44 @@
 
 import re
 from pathlib import Path
-from typing import Any
 
 import pytest
-import uvicorn
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from outreach import ClientFolderError
 from outreach.api import DASHBOARD_DIST, create_app
-from outreach.cli import ExitCode, main
+from outreach.cli import ExitCode, main, server_config
 
 
-@pytest.fixture
-def started(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    """Each server `serve` would start, recorded instead of started."""
-    servers: list[dict[str, Any]] = []
+def test_serve_serves_the_named_client_on_this_machine(clients_dir: Path) -> None:
+    config = server_config(["serve", "perfect-score", "--clients", str(clients_dir)])
 
-    def run(app: FastAPI, **options: Any) -> None:
-        servers.append({"app": app, **options})
-
-    monkeypatch.setattr(uvicorn, "run", run)
-    return servers
-
-
-def test_serve_starts_one_server_for_the_named_client_on_this_machine(
-    clients_dir: Path, started: list[dict[str, Any]]
-) -> None:
-    status = main(["serve", "perfect-score", "--clients", str(clients_dir)])
-
-    [server] = started
-    assert status == ExitCode.COMPLETED
-    assert (server["host"], server["port"]) == ("127.0.0.1", 8000)
-    app: FastAPI = server["app"]
-    with TestClient(app) as client:
+    assert (config.host, config.port) == ("127.0.0.1", 8000)
+    assert isinstance(config.app, FastAPI)
+    with TestClient(config.app) as client:
         assert client.get("/api/served-client").json() == {"client": "perfect-score"}
         assert client.get("/api/clients/perfect-score").json()["name"] == "Perfect Score"
 
 
+def test_serve_takes_the_host_and_port_it_is_given(clients_dir: Path) -> None:
+    config = server_config(
+        ["serve", "perfect-score", "--clients", str(clients_dir), "--port", "8010"]
+    )
+
+    assert (config.host, config.port) == ("127.0.0.1", 8010)
+
+
 def test_serve_names_a_client_that_has_no_folder_and_starts_nothing(
-    clients_dir: Path, started: list[dict[str, Any]], capsys: pytest.CaptureFixture[str]
+    clients_dir: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    with pytest.raises(ClientFolderError):
+        server_config(["serve", "nobody", "--clients", str(clients_dir)])
+
     status = main(["serve", "nobody", "--clients", str(clients_dir)])
 
     assert status == ExitCode.ERROR
     assert "nobody" in capsys.readouterr().err
-    assert started == []
 
 
 # --- The built dashboard ---------------------------------------------------------------------

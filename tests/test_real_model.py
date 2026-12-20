@@ -9,15 +9,14 @@ import httpx2
 import pytest
 from pydantic import BaseModel, ConfigDict
 
+from outreach import SettingsError, read_settings
 from outreach.model import (
     AnthropicModel,
     DataBlock,
     ModelError,
     ModelRequest,
-    ModelSettingsError,
     Role,
     Usage,
-    read_model_settings,
 )
 
 API_KEY = "sk-test-not-a-real-key"
@@ -97,7 +96,9 @@ def env_file(tmp_path: Path) -> Path:
 
 
 def real_model(env_file: Path, api: StandInAPI) -> AnthropicModel:
-    return AnthropicModel(read_model_settings(env_file), transport=httpx2.MockTransport(api.handle))
+    return AnthropicModel(
+        read_settings(env_file).model(), transport=httpx2.MockTransport(api.handle)
+    )
 
 
 def question(role: Role = Role.DECIDER) -> ModelRequest[Verdict]:
@@ -205,8 +206,8 @@ def test_settings_come_only_from_the_environment_file(
     )
     monkeypatch.setenv("WRITER_MODEL", "from-the-process-environment")
 
-    with pytest.raises(ModelSettingsError) as error:
-        read_model_settings(env_file)
+    with pytest.raises(SettingsError) as error:
+        read_settings(env_file).model()
 
     assert error.value.path == env_file
     assert error.value.cause == (
@@ -215,8 +216,8 @@ def test_settings_come_only_from_the_environment_file(
 
 
 def test_a_missing_environment_file_is_named(tmp_path: Path) -> None:
-    with pytest.raises(ModelSettingsError) as error:
-        read_model_settings(tmp_path / ".env")
+    with pytest.raises(SettingsError) as error:
+        read_settings(tmp_path / ".env").model()
 
     assert error.value.path == tmp_path / ".env"
     assert "file is missing" in error.value.cause
@@ -228,8 +229,8 @@ def test_a_price_that_is_not_a_number_is_named_and_the_key_never_shown(env_file:
         encoding="utf-8",
     )
 
-    with pytest.raises(ModelSettingsError) as error:
-        read_model_settings(env_file)
+    with pytest.raises(SettingsError) as error:
+        read_settings(env_file).model()
 
     assert error.value.cause == (
         "DECIDER_INPUT_USD_PER_MTOK is not a price in US dollars per million tokens"
@@ -238,7 +239,7 @@ def test_a_price_that_is_not_a_number_is_named_and_the_key_never_shown(env_file:
 
 
 def test_the_settings_never_show_the_key(env_file: Path) -> None:
-    settings = read_model_settings(env_file)
+    settings = read_settings(env_file).model()
 
     assert API_KEY not in repr(settings)
     assert API_KEY not in str(settings)

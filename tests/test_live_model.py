@@ -14,15 +14,15 @@ import pytest
 
 from outreach import (
     AnthropicModel,
-    ModelSettingsError,
     Outcome,
     RunResult,
     RunStatus,
+    SettingsError,
     approve_all,
     list_handoffs,
     list_queue,
     list_runs,
-    read_model_settings,
+    read_settings,
     run_day,
 )
 from outreach.model import Role
@@ -50,8 +50,8 @@ FACTS = {
 def day_1(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, RunResult]:
     """Day 1 run once against the real model, in a copy of the Perfect Score folder."""
     try:
-        settings = read_model_settings(REPO / ".env")
-    except ModelSettingsError as error:
+        settings = read_settings(REPO / ".env").model()
+    except SettingsError as error:
         pytest.skip(f"the live-model checks need the model settings in .env: {error.cause}")
     folder = tmp_path_factory.mktemp("live") / "perfect-score"
     shutil.copytree(CLIENTS / "perfect-score", folder, ignore=RUNTIME_FILES)
@@ -154,7 +154,7 @@ def day_2(
     folder = tmp_path_factory.mktemp("live-day-2") / "perfect-score"
     shutil.copytree(day_1_folder, folder)
     approve_all(folder, datetime(2026, 12, 21, 8, 30).astimezone())
-    return folder, run_day(folder, DAY_2, AnthropicModel(read_model_settings(REPO / ".env")))
+    return folder, run_day(folder, DAY_2, AnthropicModel(read_settings(REPO / ".env").model()))
 
 
 def test_day_2_outcomes_and_rules_match_the_answer_key(day_2: tuple[Path, RunResult]) -> None:

@@ -966,7 +966,7 @@
     "/api/clients/{client}/simulation/run-again-without-fact-sheet": {
       "post": {
         "summary": "Simulate Without Fact Sheet",
-        "description": "Run the Client's last inbox date again with its Fact sheet file moved aside for that run\nonly: it stops with its alert, and the file is put back. Refused (409) until every date has\nbeen run or while a run or starting over is going; no model settings is 503.",
+        "description": "Run the Client's last inbox date again with its Fact sheet file moved aside for that run\nonly: it stops with its alert before asking any model, and the file is put back. Refused\n(409) until every date has been run or while a run or starting over is going.",
         "operationId": "simulate_without_fact_sheet",
         "parameters": [
           {
@@ -1009,16 +1009,6 @@
               }
             },
             "description": "Conflict"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Service Unavailable"
           },
           "422": {
             "description": "Validation Error",

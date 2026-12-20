@@ -5,6 +5,7 @@ an approval, is always passed in. Nothing here builds a model either: the caller
 passes one in, the real one or a fake.
 """
 
+import logging
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from datetime import date, datetime
@@ -167,11 +168,28 @@ class _NewHandOff:
     email: _FirstEmail | None = None
 
 
+_log = logging.getLogger(__name__)
+
+
 class HandOffOpener(Protocol):
     """Opens the Hand-offs a run asks for, in order, once the run's other changes are saved, such
-    as through the MCP server. Each it opens is as the core's ``open_handoff`` opens it."""
+    as through the MCP server. Each it opens is as the core's ``open_handoff`` opens it.
+
+    One that cannot open them all raises HandOffsNotOpenedError saying how many it did open; the
+    run then opens the rest directly and logs a warning saying why, so none is lost."""
 
     def open(self, client_folder: Path, requests: Sequence[HandOffRequest]) -> None: ...
+
+
+class HandOffsNotOpenedError(Exception):
+    """A Hand-off opener opened only the first ``opened`` of the Hand-offs it was given, through
+    ``through`` (such as "the MCP server"); ``cause`` says why, in one line."""
+
+    def __init__(self, opened: int, through: str, cause: str) -> None:
+        super().__init__(f"opened {opened} through {through}: {cause}")
+        self.opened = opened
+        self.through = through
+        self.cause = cause
 
 
 def run_day(
@@ -226,7 +244,7 @@ def run_day(
 
     Without ``handoff_opener``, the run opens its Hand-offs itself, in the same transaction as
     everything else it saves. With one, such as the MCP server's, it hands them to it once the
-    rest is saved, and the opener opens them.
+    rest is saved, and the opener opens them; any it cannot open, the run opens directly.
     """
     require_client_folder(client_folder)
     try:
@@ -414,7 +432,7 @@ def run_day(
             for request in requests:
                 _open(memory, request)
     if handoff_opener is not None and requests:
-        handoff_opener.open(client_folder, requests)
+        _open_through(handoff_opener, client_folder, requests)
     return RunResult(
         run_id=run_id,
         client_name=client.identity.name,
@@ -2097,6 +2115,26 @@ def _still_planned(memory: Memory, client: Client, plan: _Plan) -> None:
         raise RefusedError(
             f"Thread {handoff.thread} changed while the Writer was drafting; nothing was saved, "
             "so draft from Hand-off again"
+        )
+
+
+def _open_through(
+    opener: HandOffOpener, client_folder: Path, requests: Sequence[HandOffRequest]
+) -> None:
+    """Open a run's Hand-offs through the opener. Those it cannot open are opened directly, with
+    a warning saying why, so none the run asks for is lost."""
+    try:
+        opener.open(client_folder, requests)
+    except HandOffsNotOpenedError as error:
+        rest = requests[error.opened :]
+        for request in rest:
+            open_handoff(client_folder, request)
+        count = f"{len(rest)} Hand-off{'' if len(rest) == 1 else 's'}"
+        _log.warning(
+            "Could not open %s through %s, so opened them directly: %s",
+            count,
+            error.through,
+            error.cause,
         )
 
 
