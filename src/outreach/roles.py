@@ -1,8 +1,8 @@
 """Roles: the Decider and the Writer (the Reviewer follows). Each is a function from typed input
 to typed output over the model interface, and these are the only words a model is sent.
 
-Every Prospect field reaches a model as data, in a data block. A Prospect's notes go to the
-Decider only: the Writer never receives them.
+Every Prospect field and every reply reaches a model as data, in a data block. A Prospect's
+notes go to the Decider only: the Writer never receives them.
 """
 
 import json
@@ -12,7 +12,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from outreach.client import Identity
-from outreach.domain import Decision, ItemKind, Outcome, Prospect
+from outreach.domain import Decision, ItemKind, Outcome, Prospect, Reply
 from outreach.model import DataBlock, Model, ModelError, ModelRequest, Role
 from outreach.rules import SystemRule
 
@@ -90,6 +90,58 @@ def decide_prospect(model: Model, prospect: Prospect, judgement_rules: Sequence[
         subject=prospect.business_name,
         outcome=outcome,
         rule=rule,
+        reason=reason,
+    )
+
+
+class ReplyVerdict(BaseModel):
+    """The Decider's answer about one reply."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    outcome: Literal["stop", "not_stop"] = Field(
+        description=(
+            '"stop" when the reply asks, in any wording, not to be contacted again; '
+            'otherwise "not_stop".'
+        )
+    )
+    reason: str = Field(description="Why, in one short line.")
+
+
+_DECIDER_ON_A_REPLY = """\
+You are the Decider in a pipeline that introduces a business by email to other local
+businesses that could refer people to it, and carries on the conversation with each. One of
+them has replied: its reply is in the "reply" data block.
+
+Decide whether the reply is a Stop: a request, in any wording, not to be contacted again,
+such as asking to be removed from a list, to unsubscribe, or for the emails to stop. Answer
+"stop" if it is and "not_stop" if it is not. Give your reason in one short line."""
+
+
+def decide_reply(model: Model, reply: Reply, business: str) -> Decision:
+    """The Decider's decision on whether a reply that held no Stop keyword is a Stop.
+
+    ``business`` is the name of the Business whose Thread the reply is on.
+    """
+    request = ModelRequest(
+        role=Role.DECIDER,
+        instructions=_DECIDER_ON_A_REPLY,
+        data=(DataBlock("reply", reply.message),),
+        output=ReplyVerdict,
+    )
+    verdict = model.ask(request).output
+    reason = _one_line(verdict.reason)
+    match verdict.outcome:
+        case "stop":
+            outcome, reason = Outcome.STOP, f"Caught by the Decider: {reason}"
+        case "not_stop":
+            outcome = Outcome.NOT_A_STOP
+    return Decision(
+        item_kind=ItemKind.REPLY,
+        item_id=reply.id,
+        subject=business,
+        outcome=outcome,
+        rule=SystemRule.STOP_DECIDER,
         reason=reason,
     )
 

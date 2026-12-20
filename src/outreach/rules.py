@@ -1,10 +1,20 @@
-"""Rules: Field rules decided exactly in code, and the Guarantees (see ADR 0001)."""
+"""Rules: Field rules decided exactly in code, the Guarantees (see ADR 0001), and the keyword
+check that catches a Stop."""
 
+import re
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 from enum import StrEnum
 
-from outreach.domain import Business, Decision, ItemKind, Outcome, Prospect, RuleFailure
+from outreach.domain import (
+    Business,
+    BusinessState,
+    Decision,
+    ItemKind,
+    Outcome,
+    Prospect,
+    RuleFailure,
+)
 
 # --- Field rule operators -----------------------------------------------------------------
 
@@ -122,6 +132,14 @@ class SystemRule(StrEnum):
     ONE_CONTACT_PER_BUSINESS = "One contact per Business"
     ALL_PASSED = "Passed all rules"
     DECIDER_UNSURE = "Decider unsure"
+    #: The Business is Suppressed by a Stop, so is never contacted again.
+    SUPPRESSED = "Suppressed"
+    #: A reply held one of the rules file's Stop keywords.
+    STOP_KEYWORD = "Stop keyword"
+    #: The Decider read a reply that held no Stop keyword, and decided whether it is a Stop.
+    STOP_DECIDER = "Stop (Decider)"
+    #: A reply named a Thread that does not exist.
+    UNKNOWN_THREAD = "Unknown Thread"
 
 
 @dataclass(frozen=True)
@@ -171,7 +189,12 @@ def check_prospects(
                     RuleFailure(SystemRule.DO_NOT_CONTACT, "On the do-not-contact list")
                 )
             first = first_of_business.setdefault(domain, prospect)
-            if (known := businesses.get(domain)) is not None:
+            if (known := businesses.get(domain)) is not None and (
+                known.state is BusinessState.SUPPRESSED
+            ):
+                reason = f"Same Business as {known.thread}, Suppressed by a Stop"
+                failures.append(RuleFailure(SystemRule.SUPPRESSED, reason))
+            elif known is not None:
                 failures.append(
                     RuleFailure(
                         SystemRule.ONE_CONTACT_PER_BUSINESS,
@@ -192,9 +215,29 @@ def contact_refusal(business: Business, do_not_contact: Set[str]) -> str | None:
     Approval asks this again at the moment of approval, so a Business Suppressed since its
     Draft was queued is never contacted. ``do_not_contact`` holds lower-cased email domains.
     """
+    if business.state is BusinessState.SUPPRESSED:
+        return f"{business.name} is Suppressed: it asked not to be contacted"
     if business.domain in do_not_contact:
         return f"{business.name} is on the do-not-contact list"
     return None
+
+
+def stop_keyword(message: str, keywords: Sequence[str]) -> str | None:
+    """The first of the Client's Stop keywords a reply holds, as the rules file spells it;
+    None if it holds none.
+
+    A keyword matches as whole words, ignoring case, however the spaces between its words
+    fall, with a curly apostrophe matching a straight one.
+    """
+    text = _plain(message)
+    for keyword in keywords:
+        if re.search(rf"(?<!\w){re.escape(_plain(keyword))}(?!\w)", text):
+            return keyword
+    return None
+
+
+def _plain(text: str) -> str:
+    return " ".join(text.replace("\u2019", "'").replace("\u2018", "'").casefold().split())
 
 
 def _decision(prospect: Prospect, failures: tuple[RuleFailure, ...]) -> Decision:

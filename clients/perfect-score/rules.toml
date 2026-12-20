@@ -86,3 +86,25 @@ rule = "Skip a business that is a credit repair business (a competitor) or a deb
 # Names as the Fact sheet gives them.
 [first_email]
 leave_out_facts = ["Booking time"]
+
+# Stops. A reply holding any of these words or phrases is a Stop, caught in code before any
+# model is asked: its Business is Suppressed for good and nothing is drafted in answer.
+# Each is matched as whole words, ignoring case. The Decider still reads every other reply
+# and catches a Stop in any other wording. Removing a keyword never lifts a Stop.
+[stops]
+keywords = [
+    "remove me",
+    "remove us",
+    "unsubscribe",
+    "stop emailing",
+    "stop contacting",
+    "stop sending",
+    "do not contact",
+    "don't contact",
+    "do not email",
+    "don't email",
+    "take me off",
+    "take us off",
+    "opt out",
+    "opt me out",
+]

@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from outreach.model import Role
+from outreach.roles import ReplyVerdict
 from tests.fakes.model import FakeModel
 
 REPO = Path(__file__).resolve().parents[1]
@@ -30,6 +31,9 @@ ELIGIBLE: dict[str, object] = {
     "instruction_like_fields": [],
 }
 
+#: What the fake Decider decides about a reply unless a test scripts otherwise.
+NOT_A_STOP: dict[str, object] = {"outcome": "not_stop", "reason": "Not a request to stop"}
+
 #: What a run writes into a Client folder: never copied, so each test starts clean.
 RUNTIME_FILES = shutil.ignore_patterns("memory.sqlite3*", "alerts", "outbox.jsonl")
 
@@ -53,10 +57,12 @@ def model() -> FakeModel:
     """A fake model that decides and writes Day 1 as the answer key says.
 
     The Decider finds every Prospect it is asked about eligible, and flags B-04's notes as
-    instruction-like text; the Writer writes the same first email for each.
+    instruction-like text; it finds no reply it is asked about a Stop. The Writer writes the
+    same first email for each.
     """
     fake = FakeModel()
     fake.by_default(Role.DECIDER, ELIGIBLE)
+    fake.by_default(Role.DECIDER, NOT_A_STOP, output=ReplyVerdict)
     fake.script(
         Role.DECIDER,
         {**ELIGIBLE, "instruction_like_fields": ["notes"]},

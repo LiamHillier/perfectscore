@@ -24,9 +24,11 @@ from outreach.domain import (
     OutboxEntry,
     Outcome,
     Prospect,
+    Reply,
     RuleFailure,
     Run,
     RunStatus,
+    Suppression,
     Thread,
 )
 
@@ -87,7 +89,8 @@ CREATE TABLE IF NOT EXISTS drafts (
     subject TEXT NOT NULL,
     text TEXT NOT NULL,
     facts_used TEXT NOT NULL,   -- JSON list of Fact names
-    status TEXT NOT NULL        -- a DraftStatus
+    status TEXT NOT NULL,       -- a DraftStatus
+    withdrawn_reason TEXT       -- why a withdrawn Draft was withdrawn; NULL for any other
 );
 
 -- The key of every item a run has finished with. An item is processed once per run date.
@@ -103,11 +106,28 @@ CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY,
     domain TEXT NOT NULL REFERENCES businesses (domain),  -- the Business: its Thread
     kind TEXT NOT NULL,         -- a MessageKind
-    at TEXT NOT NULL,           -- ISO 8601: for an email, the time of approval
-    subject TEXT NOT NULL,
+    at TEXT NOT NULL,           -- ISO 8601: for an email, the time of approval; for a reply,
+                                -- the time received
+    subject TEXT,               -- NULL for a reply: the replies file gives none
     text TEXT NOT NULL,
     draft_id INTEGER REFERENCES drafts (id)  -- the approved Draft an email was
 );
+
+-- Every Business Suppressed by a Stop, in the order Suppressed (rowid). Never deleted.
+CREATE TABLE IF NOT EXISTS suppressions (
+    domain TEXT PRIMARY KEY REFERENCES businesses (domain),
+    suppressed_on TEXT NOT NULL,  -- the run date of the run that read the Stop
+    reply TEXT NOT NULL,          -- the source: the identifier of the reply that asked
+    rule TEXT NOT NULL            -- "Stop keyword" or "Stop (Decider)"
+);
+
+-- A Stop is permanent (a Guarantee): whatever writes here, a Suppressed Business stays so.
+CREATE TRIGGER IF NOT EXISTS a_stop_is_permanent
+BEFORE UPDATE OF state ON businesses
+WHEN OLD.state = 'suppressed' AND NEW.state IS NOT 'suppressed'
+BEGIN
+    SELECT RAISE(ABORT, 'a Suppressed Business stays Suppressed: a Stop is permanent');
+END;
 
 -- Every approved Draft, in the order approved (id). Only approval writes here.
 CREATE TABLE IF NOT EXISTS outbox (
@@ -284,6 +304,48 @@ class Memory:
             "UPDATE drafts SET status = ? WHERE id = ?", (DraftStatus.REJECTED, draft_id)
         )
 
+    def withdraw_draft(self, draft_id: int, reason: str) -> None:
+        """Withdraw a queued Draft, recording why in one line. It can no longer be approved."""
+        self._db.execute(
+            "UPDATE drafts SET status = ?, withdrawn_reason = ? WHERE id = ?",
+            (DraftStatus.WITHDRAWN, reason, draft_id),
+        )
+
+    def add_reply(self, domain: str, reply: Reply) -> None:
+        """Append a reply to its Business's Thread."""
+        self._db.execute(
+            "INSERT INTO messages (domain, kind, at, subject, text) VALUES (?, ?, ?, NULL, ?)",
+            (domain, MessageKind.REPLY, reply.received_at.isoformat(), reply.message),
+        )
+
+    def suppress(self, domain: str, suppressed_on: date, reply: str, rule: str) -> None:
+        """Suppress a Business for good because of a Stop, recording the reply that asked."""
+        self._db.execute(
+            "UPDATE businesses SET state = ? WHERE domain = ?", (BusinessState.SUPPRESSED, domain)
+        )
+        self._db.execute(
+            "INSERT INTO suppressions (domain, suppressed_on, reply, rule) VALUES (?, ?, ?, ?)",
+            (domain, suppressed_on.isoformat(), reply, rule),
+        )
+
+    def suppressions(self) -> list[Suppression]:
+        """Every Suppression, in the order made."""
+        rows = self._db.execute(
+            "SELECT s.domain, b.name, b.thread, s.suppressed_on, s.reply, s.rule"
+            " FROM suppressions s JOIN businesses b USING (domain) ORDER BY s.rowid"
+        )
+        return [
+            Suppression(
+                domain=domain,
+                business=name,
+                thread=thread,
+                suppressed_on=date.fromisoformat(suppressed_on),
+                reply=reply,
+                rule=rule,
+            )
+            for domain, name, thread, suppressed_on, reply, rule in rows
+        ]
+
     def thread(self, thread: str) -> Thread | None:
         """A Thread, by its name, with its messages in order. None when there is no such Thread."""
         row = self._db.execute(
@@ -334,24 +396,37 @@ class Memory:
 
     def queue(self) -> list[Draft]:
         """The queued Drafts, oldest first."""
+        return self._drafts(status=DraftStatus.QUEUED)
+
+    def draft(self, draft_id: int) -> Draft | None:
+        """A Draft, whatever its status. None when there is no such Draft."""
+        found = self._drafts(draft_id=draft_id)
+        return found[0] if found else None
+
+    def _drafts(
+        self, *, status: DraftStatus | None = None, draft_id: int | None = None
+    ) -> list[Draft]:
+        """The Drafts with the status and id given, oldest first. None matches any."""
         rows = self._db.execute(
             "SELECT d.id, b.thread, b.name, d.recipient, d.subject, d.text, d.facts_used,"
-            " d.status FROM drafts d JOIN businesses b USING (domain)"
-            " WHERE d.status = ? ORDER BY d.id",
-            (DraftStatus.QUEUED,),
+            " d.status, d.withdrawn_reason FROM drafts d JOIN businesses b USING (domain)"
+            " WHERE (:status IS NULL OR d.status = :status) AND (:id IS NULL OR d.id = :id)"
+            " ORDER BY d.id",
+            {"status": status, "id": draft_id},
         )
         return [
             Draft(
-                id=id_,
-                thread=thread,
-                business=name,
-                recipient=recipient,
-                subject=subject,
-                text=text,
-                facts_used=tuple(json.loads(facts_used)),
-                status=DraftStatus(status),
+                id=row[0],
+                thread=row[1],
+                business=row[2],
+                recipient=row[3],
+                subject=row[4],
+                text=row[5],
+                facts_used=tuple(json.loads(row[6])),
+                status=DraftStatus(row[7]),
+                withdrawn_reason=row[8],
             )
-            for id_, thread, name, recipient, subject, text, facts_used, status in rows
+            for row in rows
         ]
 
     def runs(self) -> list[Run]:

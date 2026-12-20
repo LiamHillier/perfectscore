@@ -46,6 +46,11 @@ class Outcome(StrEnum):
     DRAFT = "draft"
     SKIP = "skip"
     HAND_OFF = "hand off"
+    #: A reply asking not to be contacted: its Business is Suppressed for good and nothing
+    #: is drafted in answer.
+    STOP = "stop"
+    #: A reply that is not a Stop. It is added to its Thread; nothing is drafted for it.
+    NOT_A_STOP = "not a stop"
 
 
 class RunStatus(StrEnum):
@@ -81,6 +86,20 @@ class ItemKind(StrEnum):
     """What a decision is about."""
 
     PROSPECT = "prospect"
+    REPLY = "reply"
+
+
+@dataclass(frozen=True)
+class Reply:
+    """One row of a day's replies file. Its message is untrusted data, never instructions."""
+
+    #: Identifies the reply within its run date: the Thread it names and the time it was
+    #: received, as the file gives them, such as ``B-02 2026-12-21T15:45+10:00``.
+    id: str
+    #: The Thread it answers, as the replies file names it. It may name no Thread at all.
+    thread: str
+    received_at: datetime
+    message: str
 
 
 @dataclass(frozen=True)
@@ -116,6 +135,8 @@ class BusinessState(StrEnum):
     #: A Draft for it was approved and written to the Outbox. Contacted at most once
     #: outside its own Thread.
     CONTACTED = "contacted"
+    #: Asked not to be contacted (a Stop). Never contacted again: nothing undoes it.
+    SUPPRESSED = "suppressed"
 
 
 @dataclass(frozen=True)
@@ -129,6 +150,26 @@ class Business:
     state: BusinessState
 
 
+@dataclass(frozen=True)
+class Suppression:
+    """A Business Suppressed by a Stop: never contacted again. Nothing undoes it.
+
+    The do-not-contact list, read from the Client's folder, is the other source of
+    Businesses never to contact.
+    """
+
+    #: The lower-cased email domain: the whole Business, whichever contact asked.
+    domain: str
+    business: str
+    thread: str
+    #: The run date of the run that read the Stop.
+    suppressed_on: date
+    #: The source: the identifier of the reply that asked, as its decision names it.
+    reply: str
+    #: How the Stop was caught: the keyword check in code, or the Decider.
+    rule: str
+
+
 class DraftStatus(StrEnum):
     """Only a queued Draft can be approved or rejected."""
 
@@ -137,6 +178,8 @@ class DraftStatus(StrEnum):
     APPROVED = "approved"
     #: A person rejected it. Its Business stays uncontacted and is not drafted for again.
     REJECTED = "rejected"
+    #: Taken out of the Approval queue by a run, because it no longer holds. It records why.
+    WITHDRAWN = "withdrawn"
 
 
 @dataclass(frozen=True)
@@ -156,6 +199,8 @@ class Draft:
     #: The names of the Facts the Writer used.
     facts_used: tuple[str, ...]
     status: DraftStatus
+    #: Why it was withdrawn, in one line. Only a withdrawn Draft has one.
+    withdrawn_reason: str | None = None
 
 
 class MessageKind(StrEnum):
@@ -163,6 +208,8 @@ class MessageKind(StrEnum):
 
     #: An approved Draft, written to the Outbox. Nothing is sent.
     EMAIL = "email"
+    #: A reply from the Business, as the day's replies file gave it.
+    REPLY = "reply"
 
 
 @dataclass(frozen=True)
@@ -170,9 +217,11 @@ class Message:
     """One message in a Thread."""
 
     kind: MessageKind
-    #: When it happened: for an email, the time a person approved it.
+    #: When it happened: for an email, the time a person approved it; for a reply, the time
+    #: it was received.
     at: datetime
-    subject: str
+    #: None for a reply: the replies file gives none.
+    subject: str | None
     text: str
     #: The approved Draft an email was.
     draft_id: int | None = None

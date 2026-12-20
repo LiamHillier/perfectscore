@@ -5,31 +5,34 @@ from collections import Counter
 from collections.abc import Sequence
 
 from outreach.core import RunResult
-from outreach.domain import Draft, MessageKind, OutboxEntry, Outcome, Thread
+from outreach.domain import Draft, ItemKind, MessageKind, OutboxEntry, Outcome, Thread
 
 
 def render_run_report(result: RunResult) -> str:
-    """Every decision of a run, one line each, with its outcome, rule and reason."""
+    """Every decision of a run, one line each, with its outcome, rule and reason: the replies
+    first, as the run reads them first, then the Prospects."""
     if result.nothing_new:
         return (
             f"{result.client_name}: run of {result.run_date.isoformat()}: nothing new\n"
             "Every item for this date has already been processed. Nothing was changed.\n"
         )
-    counts = Counter(decision.outcome for decision in result.decisions)
-    tally = ", ".join(f"{outcome} {counts[outcome]}" for outcome in Outcome if counts[outcome])
-    lines = [
-        f"{result.client_name}: run of {result.run_date.isoformat()} ({result.status})",
-        "",
-        f"Prospects read: {len(result.decisions)}" + (f" ({tally})" if tally else ""),
-    ]
-    if result.decisions:
-        lines += [
-            "",
-            *_table(
-                ("Prospect", "Business", "Outcome", "Rule", "Reason"),
-                [(d.item_id, d.subject, d.outcome, d.rule, d.reason) for d in result.decisions],
-            ),
-        ]
+    lines = [f"{result.client_name}: run of {result.run_date.isoformat()} ({result.status})"]
+    for kind, heading, column in (
+        (ItemKind.REPLY, "Replies read", "Reply"),
+        (ItemKind.PROSPECT, "Prospects read", "Prospect"),
+    ):
+        decisions = [d for d in result.decisions if d.item_kind is kind]
+        counts = Counter(decision.outcome for decision in decisions)
+        tally = ", ".join(f"{outcome} {counts[outcome]}" for outcome in Outcome if counts[outcome])
+        lines += ["", f"{heading}: {len(decisions)}" + (f" ({tally})" if tally else "")]
+        if decisions:
+            lines += [
+                "",
+                *_table(
+                    (column, "Business", "Outcome", "Rule", "Reason"),
+                    [(d.item_id, d.subject, d.outcome, d.rule, d.reason) for d in decisions],
+                ),
+            ]
     return "\n".join(lines) + "\n"
 
 
@@ -90,18 +93,17 @@ def render_thread(thread: Thread) -> str:
     if not thread.messages:
         lines += ["", "No messages yet: nothing in this Thread has been approved."]
     for message in thread.messages:
-        lines += [
-            "",
-            "-" * 72,
-            f"{message.at.isoformat()}  {_MESSAGE_KINDS[message.kind]}",
-            f"Subject: {message.subject}",
-            "",
-            message.text,
-        ]
+        lines += ["", "-" * 72, f"{message.at.isoformat()}  {_MESSAGE_KINDS[message.kind]}"]
+        if message.subject is not None:
+            lines.append(f"Subject: {message.subject}")
+        lines += ["", message.text]
     return "\n".join(lines) + "\n"
 
 
-_MESSAGE_KINDS = {MessageKind.EMAIL: "Email approved and written to the Outbox"}
+_MESSAGE_KINDS = {
+    MessageKind.EMAIL: "Email approved and written to the Outbox",
+    MessageKind.REPLY: "Reply received",
+}
 
 
 def _table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:
