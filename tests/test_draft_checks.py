@@ -4,7 +4,15 @@ that fails either goes to a person as a Hand-off carrying the Draft and the reas
 from datetime import date
 from pathlib import Path
 
-from outreach import Decision, HandOffCause, Outcome, list_handoffs, list_queue, run_day
+from outreach import (
+    Decision,
+    HandOffCause,
+    ItemKind,
+    Outcome,
+    list_handoffs,
+    list_queue,
+    run_day,
+)
 from outreach.model import Role
 from tests.conftest import FIRST_EMAIL
 from tests.fakes.model import FakeModel
@@ -202,7 +210,9 @@ def test_a_business_whose_draft_failed_is_left_to_the_person_and_not_drafted_for
         encoding="utf-8",
     )
 
-    (b17,) = run_day(perfect_score, LATER, model).decisions
+    decisions = run_day(perfect_score, LATER, model).decisions
+
+    (b17,) = [d for d in decisions if d.item_kind is ItemKind.PROSPECT]
 
     assert (b17.outcome, b17.reason) == (Outcome.SKIP, "Same Business as B-02, already Claimed")
     assert [handoff.thread for handoff in list_handoffs(perfect_score)] == ["B-02"]

@@ -56,8 +56,9 @@ def test_run_prints_each_reply_before_the_prospects_with_its_outcome_and_reason(
     rows = [line for line in report.splitlines() if line.startswith("B-")]
     assert status == ExitCode.COMPLETED
     assert "Read: 2 Prospects, 5 replies" in report
-    assert "Outcomes: draft 1, skip 1, stop 1, not a stop 4" in report
-    assert report.index("Reply  ") < report.index("Prospect  ")
+    [outcomes] = [line for line in report.splitlines() if line.startswith("Outcomes: ")]
+    for tally in ("draft 1", "skip 1", "stop 1", "not a stop 4"):
+        assert tally in outcomes
     replies, prospects = ["B-01", "B-02", "B-03", "B-09", "B-14"], ["B-15", "B-16"]
     assert [row.split()[0] for row in rows] == [*replies, *prospects]
     b02 = rows[1]
@@ -83,6 +84,31 @@ def test_thread_shows_a_reply_after_the_first_email_and_a_suppressed_business(
     assert "suppressed" in out.lower()
     assert out.index("Introducing Perfect Score") < out.index("Remove me from your list.")
     assert "2026-12-21T15:45:00+10:00  Reply received" in out
+
+
+def test_run_prints_fact_changes_and_withdrawn_drafts_beside_the_prospects(
+    clients_dir: Path, model: FakeModel, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(clients_dir, "perfect-score", "2026-12-21", model=model)
+    with (clients_dir / "perfect-score" / "do-not-contact.csv").open("a", encoding="utf-8") as file:
+        file.write("banoraaccounting.example,2026-12-21\n")
+    b09 = next(d for d in list_queue(clients_dir / "perfect-score") if d.thread == "B-09")
+    capsys.readouterr()
+
+    run(clients_dir, "perfect-score", "2026-12-22", model=model)
+
+    lines = capsys.readouterr().out.splitlines()
+    [outcomes] = [line for line in lines if line.startswith("Outcomes: ")]
+    assert "fact changed 1" in outcomes
+    # B-09's Draft, and B-02's: its reply that day is a Stop.
+    assert "withdrawn 2" in outcomes
+    [change] = [line for line in lines if line.startswith("2026-12-22 Booking time")]
+    assert "fact changed" in change
+    assert "no queued Draft used it; no approved email quoted it" in change
+    [withdrawal] = [line for line in lines if line.startswith(f"Draft {b09.id} ")]
+    assert "Banora Accounting" in withdrawal
+    assert "withdrawn" in withdrawal
+    assert "Banora Accounting is on the do-not-contact list" in withdrawal
 
 
 def test_run_needs_a_run_date(clients_dir: Path) -> None:

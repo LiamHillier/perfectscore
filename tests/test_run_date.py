@@ -4,15 +4,16 @@ import shutil
 from datetime import date
 from pathlib import Path
 
-from outreach import list_prospects, run_day
+from outreach import ItemKind, list_prospects, run_day
 from tests.fakes.model import FakeModel
 
 
 def test_a_date_with_no_inbox_has_nothing_to_decide(perfect_score: Path, model: FakeModel) -> None:
-    result = run_day(perfect_score, date(2027, 3, 1), model)
+    # Before Day 1: no Fact change is dated on or before it either.
+    result = run_day(perfect_score, date(2026, 12, 1), model)
 
     assert result.decisions == ()
-    assert list_prospects(perfect_score, date(2027, 3, 1)) == []
+    assert list_prospects(perfect_score, date(2026, 12, 1)) == []
 
 
 def test_any_date_can_be_run_from_its_own_inbox(perfect_score: Path, model: FakeModel) -> None:
@@ -21,6 +22,6 @@ def test_any_date_can_be_run_from_its_own_inbox(perfect_score: Path, model: Fake
 
     result = run_day(perfect_score, date(2031, 7, 4), model)
 
-    assert len(result.decisions) == 14
+    assert len([d for d in result.decisions if d.item_kind is ItemKind.PROSPECT]) == 14
     assert list_prospects(perfect_score, date(2026, 12, 21)) == []
     assert len(list_prospects(perfect_score, date(2031, 7, 4))) == 14

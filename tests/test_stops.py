@@ -150,14 +150,21 @@ def test_a_stop_withdraws_the_businesss_queued_draft_with_a_reason(
 
     result = run_day(perfect_score, DAY_2, model)
 
+    reason = "Northside Finance Brokers is Suppressed: it asked not to be contacted"
     withdrawn = read_draft(perfect_score, b02.id)
-    assert withdrawn.status is DraftStatus.WITHDRAWN
-    assert withdrawn.withdrawn_reason == (
-        "Northside Finance Brokers is Suppressed: its reply on Thread B-02 asked not to be "
-        "contacted"
-    )
+    assert (withdrawn.status, withdrawn.withdrawn_reason) == (DraftStatus.WITHDRAWN, reason)
     assert "B-02" not in [draft.thread for draft in list_queue(perfect_score)]
-    assert reply_decision(result, "B-02").reason.endswith(f"; queued Draft {b02.id} withdrawn")
+    withdrawal = Decision(
+        item_kind=ItemKind.DRAFT,
+        item_id=str(b02.id),
+        subject="Northside Finance Brokers",
+        outcome=Outcome.WITHDRAWN,
+        rule="Withdrawn",
+        reason=reason,
+    )
+    assert result.decisions.index(withdrawal) > result.decisions.index(
+        reply_decision(result, "B-02")
+    )
 
 
 def test_approving_the_withdrawn_draft_of_a_suppressed_business_is_refused(
@@ -209,7 +216,11 @@ def test_replies_come_first_so_a_prospect_at_a_business_that_stopped_that_day_is
 
     result = run_day_1_approve_all_then_day_2(perfect_score, model)
 
-    kinds = [decision.item_kind for decision in result.decisions]
+    kinds = [
+        decision.item_kind
+        for decision in result.decisions
+        if decision.item_kind in (ItemKind.REPLY, ItemKind.PROSPECT)
+    ]
     assert kinds == [ItemKind.REPLY] * 5 + [ItemKind.PROSPECT] * 3
     b17 = next(d for d in result.decisions if d.item_id == "B-17")
     assert (b17.outcome, b17.rule, b17.reason) == (
