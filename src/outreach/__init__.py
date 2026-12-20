@@ -20,6 +20,7 @@ from outreach.core import (
     RunResult,
     approve,
     approve_all,
+    edit_draft,
     list_decisions,
     list_facts_in_force,
     list_handoffs,
@@ -78,6 +79,7 @@ from outreach.model import (
 )
 from outreach.report import (
     render_approved,
+    render_edited,
     render_handoffs,
     render_outbox,
     render_queue,
@@ -136,6 +138,7 @@ __all__ = [
     "ThreadSummary",
     "approve",
     "approve_all",
+    "edit_draft",
     "list_decisions",
     "list_facts_in_force",
     "list_handoffs",
@@ -152,6 +155,7 @@ __all__ = [
     "read_thread",
     "reject",
     "render_approved",
+    "render_edited",
     "render_handoffs",
     "render_outbox",
     "render_queue",

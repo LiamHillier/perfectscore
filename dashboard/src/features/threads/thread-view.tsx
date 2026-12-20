@@ -4,13 +4,15 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { Button, Kbd } from '@/components/ui/button'
 import { Pill } from '@/components/ui/pill'
 import { shortDate, time } from '@/lib/format'
-import { clientQueries, useApprove, useClient, useReject } from '@/lib/queries'
+import { clientQueries, useApprove, useClient, useEdit, useReject } from '@/lib/queries'
 
 import {
   businessDetails,
   type Decided,
+  type Draft,
   draftLines,
   draftStatus,
+  editableParts,
   type Message,
   paragraphs,
   preview,
@@ -195,6 +197,7 @@ function DraftCard({
   const client = useClient()
   const approve = useApprove(client)
   const reject = useReject(client)
+  const [editing, setEditing] = useState(false)
   const { draft } = written
   const status =
     decided?.action === 'approved' || decided?.action === 'rejected' ? decided.action : draft.status
@@ -203,7 +206,7 @@ function DraftCard({
   const pill = draftStatus(status)
 
   const act = (action: 'approved' | 'rejected') => {
-    if (!waiting || pending) return
+    if (!waiting || pending || editing) return
     const mutation = action === 'approved' ? approve : reject
     mutation.mutate(draft.id, {
       onSuccess: () => onDecided(draft.id, { action }),
@@ -211,9 +214,9 @@ function DraftCard({
     })
   }
 
-  // The design's key hints: A approves and R rejects the Draft shown.
+  // The design's key hints: A approves and R rejects the Draft shown, but not while it is edited.
   useEffect(() => {
-    if (!waiting) return
+    if (!waiting || editing) return
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey)
         return
@@ -244,37 +247,128 @@ function DraftCard({
         <dt className="text-fg-muted">Subject</dt>
         <dd className="m-0 font-medium">{draft.subject}</dd>
       </dl>
-      <EmailBody text={draft.text} className="border-t border-line pt-3.5" />
-      {decided?.action === 'refused' && (
-        <div role="alert" className="flex flex-col gap-1 rounded bg-danger-bg px-3.5 py-3">
-          <span className="text-12 font-medium text-danger-fg">
-            Not approved · nothing was written to the Outbox
-          </span>
-          <span className="text-14 text-danger-deep">{decided.reason}</span>
-        </div>
-      )}
-      {waiting ? (
-        <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 border-t border-line pt-3.5">
-          <p className="m-0 flex-[1_1_200px] text-13 text-fg-muted">
-            Approving writes this email to the Outbox file. It is not sent.
-          </p>
-          <div className="flex gap-2.5">
-            <Button variant="secondary" disabled={pending} onClick={() => act('rejected')}>
-              Reject <Kbd className="bg-neutral-bg text-neutral-fg">R</Kbd>
-            </Button>
-            <Button disabled={pending} onClick={() => act('approved')}>
-              Approve <Kbd className="bg-white/20 text-white">A</Kbd>
-            </Button>
-          </div>
-        </div>
+      {waiting && editing ? (
+        // The editor has its own Save and Cancel in place of the actions below.
+        <DraftEditor draft={draft} onDone={() => setEditing(false)} />
       ) : (
-        <p role="status" className="m-0 border-t border-line pt-3.5 text-13 text-fg-secondary">
-          {status === 'approved' && 'Approved just now and written to the Outbox file. It was not sent.'}
-          {status === 'rejected' && 'Rejected. Nothing was written to the Outbox.'}
-          {status !== 'approved' && status !== 'rejected' && `This Draft is ${status}. It can no longer be approved.`}
-        </p>
+        <>
+          <EmailBody text={draft.text} className="border-t border-line pt-3.5" />
+          {draft.writer_text && <WritersVersion text={draft.writer_text} />}
+          {decided?.action === 'refused' && (
+            <div role="alert" className="flex flex-col gap-1 rounded bg-danger-bg px-3.5 py-3">
+              <span className="text-12 font-medium text-danger-fg">
+                Not approved · nothing was written to the Outbox
+              </span>
+              <span className="text-14 text-danger-deep">{decided.reason}</span>
+            </div>
+          )}
+          {waiting ? (
+            <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 border-t border-line pt-3.5">
+              <p className="m-0 flex-[1_1_200px] text-13 text-fg-muted">
+                Approving writes this email to the Outbox file. It is not sent.
+              </p>
+              <div className="flex gap-2.5">
+                <Button variant="secondary" disabled={pending} onClick={() => setEditing(true)}>
+                  Edit
+                </Button>
+                <Button variant="secondary" disabled={pending} onClick={() => act('rejected')}>
+                  Reject <Kbd className="bg-neutral-bg text-neutral-fg">R</Kbd>
+                </Button>
+                <Button disabled={pending} onClick={() => act('approved')}>
+                  Approve <Kbd className="bg-white/20 text-white">A</Kbd>
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <p role="status" className="m-0 border-t border-line pt-3.5 text-13 text-fg-secondary">
+              {status === 'approved' && 'Approved just now and written to the Outbox file. It was not sent.'}
+              {status === 'rejected' && 'Rejected. Nothing was written to the Outbox.'}
+              {status !== 'approved' && status !== 'rejected' && `This Draft is ${status}. It can no longer be approved.`}
+            </p>
+          )}
+        </>
       )}
     </article>
+  )
+}
+
+/** The Writer's own text of a Draft a person edited, folded behind a link. */
+function WritersVersion({ text }: { text: string }) {
+  const [shown, setShown] = useState(false)
+  return (
+    <div className="flex flex-col items-start gap-2.5">
+      <Button variant="link" size="link" aria-expanded={shown} onClick={() => setShown(!shown)}>
+        {shown ? "Hide the Writer's version" : "Show the Writer's version"}
+      </Button>
+      {shown && (
+        <div className="flex w-full flex-col gap-2.5 rounded bg-page px-3.5 py-3">
+          <span className="text-12 font-medium text-fg-muted">
+            The Writer's version, before a person edited it
+          </span>
+          <EmailBody text={text} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * A waiting Draft's body in a text box, with Save and Cancel. The subject above and the
+ * unsubscribe line below are shown but cannot be edited: code keeps them. A refused edit shows
+ * why beside the buttons and leaves the box as typed, so it can be fixed and saved again.
+ */
+function DraftEditor({ draft, onDone }: { draft: Draft; onDone: () => void }) {
+  const client = useClient()
+  const edit = useEdit(client)
+  const parts = editableParts(draft.text)
+  const [body, setBody] = useState(parts.body)
+  const [refusal, setRefusal] = useState<string>()
+  const id = `draft-${draft.id}-body`
+
+  const save = () => {
+    if (edit.isPending) return
+    edit.mutate(
+      { draftId: draft.id, body },
+      { onSuccess: onDone, onError: (error) => setRefusal(error.message) },
+    )
+  }
+
+  return (
+    <>
+      <div className="flex flex-col gap-2 border-t border-line pt-3.5">
+        <label htmlFor={id} className="text-13 text-fg-secondary">
+          Body
+        </label>
+        <textarea
+          id={id}
+          value={body}
+          onChange={(event) => setBody(event.target.value)}
+          rows={Math.min(Math.max(body.split('\n').length + 1, 6), 20)}
+          className="w-full resize-y rounded-md border border-line-input bg-white px-3 py-2.5 text-14 text-fg-body"
+        />
+        {parts.unsubscribe && <p className="m-0 text-13 text-fg-muted">{parts.unsubscribe}</p>}
+      </div>
+      {refusal !== undefined && (
+        <div role="alert" className="flex flex-col gap-1 rounded bg-danger-bg px-3.5 py-3">
+          <span className="text-12 font-medium text-danger-fg">Not saved · the Draft is unchanged</span>
+          <span className="text-14 text-danger-deep">{refusal}</span>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 border-t border-line pt-3.5">
+        <p className="m-0 flex-[1_1_200px] text-13 text-fg-muted">
+          Code keeps the subject and the unsubscribe line. Saving runs the code checks on your
+          words; the Reviewer is not asked again.
+        </p>
+        <div className="flex gap-2.5">
+          <Button variant="secondary" disabled={edit.isPending} onClick={onDone}>
+            Cancel
+          </Button>
+          <Button disabled={edit.isPending} onClick={save}>
+            Save
+          </Button>
+        </div>
+      </div>
+    </>
   )
 }
 

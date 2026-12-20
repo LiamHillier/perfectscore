@@ -411,6 +411,85 @@
         }
       }
     },
+    "/api/clients/{client}/drafts/{draft_id}/edit": {
+      "post": {
+        "summary": "Edit Draft Text",
+        "description": "Replace a waiting Draft's body at the time on the clock, if the edit passes every code\ncheck. Code keeps the subject and appends the unsubscribe line; the Writer's text is kept.",
+        "operationId": "edit_draft_text",
+        "parameters": [
+          {
+            "name": "draft_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Draft Id"
+            }
+          },
+          {
+            "name": "client",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Client"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftEdit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/clients/{client}/drafts/{draft_id}/reject": {
       "post": {
         "summary": "Reject Draft",
@@ -687,6 +766,29 @@
               }
             ],
             "title": "Withdrawn Reason"
+          },
+          "writer_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Writer Text"
+          },
+          "edited_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edited At"
           }
         },
         "type": "object",
@@ -703,6 +805,20 @@
         ],
         "title": "Draft",
         "description": "A proposed email in a Thread, awaiting a person's approval."
+      },
+      "DraftEdit": {
+        "properties": {
+          "body": {
+            "type": "string",
+            "title": "Body"
+          }
+        },
+        "type": "object",
+        "required": [
+          "body"
+        ],
+        "title": "DraftEdit",
+        "description": "A person's new body for a waiting Draft: the email without its subject or unsubscribe\nline, which code keeps."
       },
       "DraftStatus": {
         "type": "string",

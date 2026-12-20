@@ -2,8 +2,8 @@
 
 One process serves one Client: ``create_app`` takes its folder. Every endpoint names the
 Client, calls the core's public interface and returns what it returns; nothing here decides
-anything. Approval reads the clock here and passes the time to the core. There is no endpoint
-that starts a run, and none that changes a rule or a setting.
+anything. Approval and editing read the clock here and pass the time to the core. There is no
+endpoint that starts a run, and none that changes a rule or a setting.
 
 Everything outside ``/api`` is the dashboard's built files (``dashboard/dist``), with any other
 path answered by its ``index.html``, so a deep link opens the right screen.
@@ -24,6 +24,7 @@ from pydantic import BaseModel
 from outreach import (
     ApproveAllResult,
     ClientFolderError,
+    Draft,
     NotFoundError,
     OutboxEntry,
     RefusedError,
@@ -32,6 +33,7 @@ from outreach import (
     ThreadSummary,
     approve,
     approve_all,
+    edit_draft,
     list_outbox,
     list_threads,
     read_identity,
@@ -79,6 +81,13 @@ class ClientName(BaseModel):
 
     name: str
     tagline: str | None
+
+
+class DraftEdit(BaseModel):
+    """A person's new body for a waiting Draft: the email without its subject or unsubscribe
+    line, which code keeps."""
+
+    body: str
 
 
 def create_app(client_folder: Path, dashboard: Path = DASHBOARD_DIST) -> FastAPI:
@@ -169,6 +178,13 @@ def approve_all_drafts(folder: ClientFolder, clock: ClockDep) -> ApproveAllResul
 def approve_draft(folder: ClientFolder, draft_id: int, clock: ClockDep) -> OutboxEntry:
     """Approve a waiting Draft at the time on the clock: it is written to the Outbox file."""
     return approve(folder, draft_id, clock())
+
+
+@_api.post("/clients/{client}/drafts/{draft_id}/edit", responses=_REFUSED)
+def edit_draft_text(folder: ClientFolder, draft_id: int, edit: DraftEdit, clock: ClockDep) -> Draft:
+    """Replace a waiting Draft's body at the time on the clock, if the edit passes every code
+    check. Code keeps the subject and appends the unsubscribe line; the Writer's text is kept."""
+    return edit_draft(folder, draft_id, edit.body, clock())
 
 
 @_api.post("/clients/{client}/drafts/{draft_id}/reject", status_code=204, responses=_REFUSED)

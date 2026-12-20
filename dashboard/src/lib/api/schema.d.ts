@@ -165,6 +165,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/clients/{client}/drafts/{draft_id}/edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Edit Draft Text
+         * @description Replace a waiting Draft's body at the time on the clock, if the edit passes every code
+         *     check. Code keeps the subject and appends the unsubscribe line; the Writer's text is kept.
+         */
+        post: operations["edit_draft_text"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/clients/{client}/drafts/{draft_id}/reject": {
         parameters: {
             query?: never;
@@ -290,6 +311,19 @@ export interface components {
             checks: components["schemas"]["CheckResult"][];
             /** Withdrawn Reason */
             withdrawn_reason?: string | null;
+            /** Writer Text */
+            writer_text?: string | null;
+            /** Edited At */
+            edited_at?: string | null;
+        };
+        /**
+         * DraftEdit
+         * @description A person's new body for a waiting Draft: the email without its subject or unsubscribe
+         *     line, which code keeps.
+         */
+        DraftEdit: {
+            /** Body */
+            body: string;
         };
         /**
          * DraftStatus
@@ -891,6 +925,60 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OutboxEntry"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_draft_text: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: number;
+                client: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Draft"];
                 };
             };
             /** @description Not Found */
