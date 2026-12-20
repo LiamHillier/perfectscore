@@ -11,6 +11,7 @@
     outreach resolve <client> <hand-off> --note TEXT [--clients DIR]
     outreach draft <client> <hand-off> --guidance TEXT [--clients DIR]
     outreach runs <client> [--clients DIR]
+    outreach decisions <client> [--run N] [--clients DIR]
     outreach serve <client> [--clients DIR] [--host HOST] [--port PORT]
 
 A Client is named by its folder under the clients folder. Approval, editing and drafting from a
@@ -44,6 +45,7 @@ from outreach import (
     approve_all,
     draft_from_handoff,
     edit_draft,
+    list_decisions,
     list_handoffs,
     list_outbox,
     list_queue,
@@ -52,20 +54,23 @@ from outreach import (
     read_model_settings,
     read_thread,
     reject,
-    render_approved,
-    render_edited,
-    render_guidance_draft,
     render_handoffs,
-    render_outbox,
     render_queue,
     render_runs,
-    render_thread,
     resolve_handoff,
     run_day,
     usage_outside_runs,
     write_run_report,
 )
 from outreach.api import ENV_FILE, create_app
+from outreach.cli_text import (
+    render_approved,
+    render_edited,
+    render_guidance_draft,
+    render_outbox,
+    render_run_decisions,
+    render_thread,
+)
 from outreach.mcp_server import handoff_opener
 
 _PROJECT = Path(__file__).resolve().parents[2]
@@ -138,6 +143,8 @@ def main(
             case "runs":
                 sys.stdout.write(render_runs(list_runs(folder), usage_outside_runs(folder)))
                 return ExitCode.COMPLETED
+            case "decisions":
+                return _decisions(folder, args.run)
             case "serve":
                 return _serve(folder, args.host, args.port, env_file)
         opener = handoff_opener(env_file)
@@ -166,6 +173,20 @@ def main(
         if report.file is not None:
             sys.stdout.write(f"\nReport saved to {report.file}\n")
     return _exit_code(result.status)
+
+
+def _decisions(folder: Path, run_id: int | None) -> ExitCode:
+    """One run's decisions, the latest run's unless ``run_id`` names another."""
+    runs = list_runs(folder)
+    if not runs:
+        sys.stdout.write("There are no runs yet.\n")
+        return ExitCode.COMPLETED
+    run = runs[-1] if run_id is None else next((r for r in runs if r.run_id == run_id), None)
+    if run is None:
+        sys.stderr.write(f"error: there is no run {run_id}\n")
+        return ExitCode.ERROR
+    sys.stdout.write(render_run_decisions(run, list_decisions(folder, run.run_id)))
+    return ExitCode.COMPLETED
 
 
 def _real_model(env_file: Path) -> Model:
@@ -311,6 +332,14 @@ def _parser() -> argparse.ArgumentParser:
         "runs",
         parents=[client],
         help="list past runs with their status, counts, tokens and cost",
+    )
+    decisions = commands.add_parser(
+        "decisions",
+        parents=[client],
+        help="list a run's decisions with each item's outcome, rule and reason",
+    )
+    decisions.add_argument(
+        "--run", type=int, help="the run's number, as `runs` shows it (default: the latest run)"
     )
     serve = commands.add_parser(
         "serve", parents=[client], help="serve the dashboard and its API for one Client"

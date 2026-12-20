@@ -93,15 +93,11 @@ from outreach.model import (
 )
 from outreach.report import (
     RunReport,
-    render_approved,
-    render_edited,
-    render_guidance_draft,
+    render_decisions,
     render_handoffs,
-    render_outbox,
     render_queue,
     render_run_report,
     render_runs,
-    render_thread,
     write_run_report,
 )
 from outreach.simulation import (
@@ -194,15 +190,11 @@ __all__ = [
     "read_simulation",
     "read_thread",
     "reject",
-    "render_approved",
-    "render_edited",
-    "render_guidance_draft",
+    "render_decisions",
     "render_handoffs",
-    "render_outbox",
     "render_queue",
     "render_run_report",
     "render_runs",
-    "render_thread",
     "resolve_handoff",
     "run_again_without_fact_sheet",
     "run_day",

@@ -1,5 +1,6 @@
-"""What the command line prints: the run report, the run log, the Approval queue, approvals,
-the Outbox, a Thread and the Hand-offs. A run's report is saved as a file as well."""
+"""A run's report, saved as a file in the Client's reports folder, and the views it is built
+from: a run's decisions, the Approval queue and the open Hand-offs. The run log gives every
+run's figures as the report ends with them. The command line prints each of these alone too."""
 
 import math
 from collections import Counter
@@ -8,20 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from outreach.client import write_report
-from outreach.core import GuidanceDraft, RunResult, list_handoffs, list_queue
-from outreach.domain import (
-    Decision,
-    Draft,
-    DraftStatus,
-    HandOff,
-    ItemKind,
-    MessageKind,
-    OutboxEntry,
-    Outcome,
-    RoleUsage,
-    Run,
-    Thread,
-)
+from outreach.core import RunResult, list_handoffs, list_queue
+from outreach.domain import Decision, Draft, HandOff, ItemKind, Outcome, RoleUsage, Run
 
 
 @dataclass(frozen=True)
@@ -70,18 +59,21 @@ def render_run_report(
         ]
         return "\n".join(lines) + "\n"
     if result.decisions:
-        lines += [
-            "",
-            *_table(
-                ("Item", "Subject", "Outcome", "Rule", "Reason"),
-                [(_item(d), d.subject, d.outcome, d.rule, d.reason) for d in result.decisions],
-            ),
-        ]
+        lines += ["", render_decisions(result.decisions).rstrip("\n")]
     lines += ["", render_queue(queue).rstrip("\n"), "", render_handoffs(handoffs).rstrip("\n")]
     read = Counter(decision.item_kind for decision in result.decisions)
     outcomes = Counter(decision.outcome for decision in result.decisions)
     lines += ["", *_figures(read[ItemKind.PROSPECT], read[ItemKind.REPLY], outcomes, result.usage)]
     return "\n".join(lines) + "\n"
+
+
+def render_decisions(decisions: Sequence[Decision]) -> str:
+    """A run's decisions in the order made, one line each: the item, its subject, outcome, rule
+    and one-line reason."""
+    if not decisions:
+        return "No decisions.\n"
+    rows = [(_item(d), d.subject, d.outcome, d.rule, d.reason) for d in decisions]
+    return "\n".join(_table(("Item", "Subject", "Outcome", "Rule", "Reason"), rows)) + "\n"
 
 
 def _item(decision: Decision) -> str:
@@ -158,94 +150,6 @@ def _edited(draft: Draft) -> list[str]:
         f"Edited by a person at {draft.edited_at.isoformat()}. The code checks passed on the "
         "edit; the Reviewer passed the Writer's version and was not asked again."
     ]
-
-
-def render_edited(draft: Draft) -> str:
-    """One line for a Draft a person has just edited: it still waits for approval."""
-    return (
-        f"Edited Draft {draft.id} (Thread {draft.thread}, {draft.business}): the code checks "
-        "passed on the edit, and the Writer's version is kept. It waits in the Approval queue.\n"
-    )
-
-
-def render_guidance_draft(handoff_id: int, result: GuidanceDraft) -> str:
-    """What drafting from a Hand-off's Guidance did: the Draft queued, and any it replaced; or
-    why it failed its checks, with the Hand-off left open."""
-    draft = result.draft
-    where = f"Thread {draft.thread}, {draft.business}"
-    if draft.status is DraftStatus.FAILED:
-        failed = "; ".join(
-            f"{check.name}: {check.reason}" for check in draft.checks if not check.passed
-        )
-        return (
-            f"Draft {draft.id} ({where}), written from the Guidance on Hand-off {handoff_id}, "
-            f"failed its checks: {failed}. Nothing was queued or replaced, and Hand-off "
-            f"{handoff_id} stays open: draft again with different Guidance, or resolve it.\n"
-        )
-    lines = [
-        f"Drafted Draft {draft.id} ({where}) from the Guidance on Hand-off {handoff_id}. It "
-        "waits in the Approval queue; approving it resolves the Hand-off."
-    ]
-    if result.replaced is not None:
-        lines.append(
-            f"Draft {result.replaced.id} is withdrawn: {result.replaced.withdrawn_reason}."
-        )
-    return "\n".join(lines) + "\n"
-
-
-def render_approved(entries: Sequence[OutboxEntry]) -> str:
-    """One line per approved Draft: written to the Outbox file, and sent nowhere."""
-    return "".join(
-        f"Approved Draft {entry.draft_id} (Thread {entry.thread}, {entry.business}) "
-        f"to {entry.recipient}: written to the Outbox at {entry.approved_at.isoformat()}.\n"
-        for entry in entries
-    )
-
-
-def render_outbox(entries: Sequence[OutboxEntry]) -> str:
-    """The Outbox: every approved email in the order approved. Nothing is sent from it."""
-    if not entries:
-        return "The Outbox is empty: no Draft has been approved.\n"
-    count = f"{len(entries)} approved email{'' if len(entries) == 1 else 's'}"
-    lines = [f"Outbox: {count}, in the order approved. Nothing is sent from here.", ""]
-    lines += _table(
-        ("Approved at", "Draft", "Thread", "To", "Subject"),
-        [
-            (
-                entry.approved_at.isoformat(),
-                str(entry.draft_id),
-                entry.thread,
-                entry.recipient,
-                entry.subject,
-            )
-            for entry in entries
-        ],
-    )
-    return "\n".join(lines) + "\n"
-
-
-def render_thread(thread: Thread) -> str:
-    """A Business's Thread: its state, then each message in order."""
-    business = thread.business
-    lines = [f"Thread {business.thread}: {business.name} ({business.domain}), {business.state}"]
-    if not thread.messages:
-        lines += ["", "No messages yet: nothing in this Thread has been approved."]
-    drafts = {written.draft.id: written.draft for written in thread.drafts}
-    for message in thread.messages:
-        draft = drafts.get(message.draft_id) if message.draft_id is not None else None
-        lines += ["", "-" * 72, f"{message.at.isoformat()}  {_MESSAGE_KINDS[message.kind]}"]
-        if message.subject is not None:
-            lines.append(f"Subject: {message.subject}")
-        if draft is not None:
-            lines += _edited(draft)
-        lines += ["", message.text]
-    return "\n".join(lines) + "\n"
-
-
-_MESSAGE_KINDS = {
-    MessageKind.EMAIL: "Email approved and written to the Outbox",
-    MessageKind.REPLY: "Reply received",
-}
 
 
 def render_handoffs(handoffs: Sequence[HandOff]) -> str:

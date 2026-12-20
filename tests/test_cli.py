@@ -295,6 +295,78 @@ def test_runs_says_so_when_there_are_none(
     assert "no runs" in capsys.readouterr().out.lower()
 
 
+def decisions(clients_dir: Path, *args: str) -> int:
+    return main(["decisions", "perfect-score", *args, "--clients", str(clients_dir)])
+
+
+def test_decisions_lists_the_latest_runs_decisions_with_outcome_rule_and_reason(
+    clients_dir: Path, model: FakeModel, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(clients_dir, "perfect-score", "2026-12-21", model=model)
+    approve_all(clients_dir / "perfect-score", datetime(2026, 12, 21, 16, 30).astimezone())
+    run(clients_dir, "perfect-score", "2026-12-22", model=model)
+    capsys.readouterr()
+
+    status = decisions(clients_dir)
+
+    lines = capsys.readouterr().out.splitlines()
+    assert status == ExitCode.COMPLETED
+    assert lines[0] == "Run 2 of 2026-12-22 (completed): 8 decisions"
+    rows = [line for line in lines if line.startswith(("B-", "2026-12-22", "Draft "))]
+    assert [row.split()[0] for row in rows] == [
+        "2026-12-22",
+        "B-01",
+        "B-02",
+        "B-03",
+        "B-09",
+        "B-14",
+        "B-15",
+        "B-16",
+    ]
+    [b02] = [row for row in rows if row.startswith("B-02")]
+    assert 'Matched the Stop keyword "remove me"' in b02
+
+
+def test_decisions_of_an_earlier_run_by_its_number(
+    clients_dir: Path, model: FakeModel, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(clients_dir, "perfect-score", "2026-12-21", model=model)
+    approve_all(clients_dir / "perfect-score", datetime(2026, 12, 21, 16, 30).astimezone())
+    run(clients_dir, "perfect-score", "2026-12-22", model=model)
+    capsys.readouterr()
+
+    status = decisions(clients_dir, "--run", "1")
+
+    out = capsys.readouterr().out
+    rows = [line for line in out.splitlines() if line.startswith("B-")]
+    assert status == ExitCode.COMPLETED
+    assert out.startswith("Run 1 of 2026-12-21 (completed): 14 decisions\n")
+    assert [row.split()[0] for row in rows] == [f"B-{n:02}" for n in range(1, 15)]
+    [b08] = [row for row in rows if row.startswith("B-08")]
+    assert "Postcode 2487 is outside the area" in b08
+
+
+def test_decisions_names_a_run_there_is_not(
+    clients_dir: Path, model: FakeModel, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(clients_dir, "perfect-score", "2026-12-21", model=model)
+    capsys.readouterr()
+
+    status = decisions(clients_dir, "--run", "7")
+
+    assert status == ExitCode.ERROR
+    assert "there is no run 7" in capsys.readouterr().err
+
+
+def test_decisions_says_so_when_there_are_no_runs(
+    clients_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    status = decisions(clients_dir)
+
+    assert status == ExitCode.COMPLETED
+    assert "no runs" in capsys.readouterr().out.lower()
+
+
 def handoffs(clients_dir: Path, client: str) -> int:
     return main(["handoffs", client, "--clients", str(clients_dir)])
 

@@ -122,6 +122,7 @@ Every command takes the Client's name (its folder under `clients/`) and `--clien
 | `outreach resolve <client> <hand-off> --note TEXT` | Closes a Hand-off with a note and no email |
 | `outreach draft <client> <hand-off> --guidance TEXT` | Answers a Hand-off: the Writer drafts an email from your Guidance, and it goes through the same checks into the queue |
 | `outreach runs <client>` | The run log: every run's status, what it read, counts, calls, tokens and cost per role, and the cost of drafting from Guidance outside runs |
+| `outreach decisions <client> [--run N]` | One run's decisions (the latest run's by default): each item's outcome, rule and one-line reason, in the order made |
 | `outreach serve <client> [--port 8000]` | The dashboard and its API for one Client, at http://127.0.0.1:8000/ |
 | `outreach-mcp [--clients DIR]` | The MCP server; see [docs/mcp-server.md](docs/mcp-server.md) |
 
