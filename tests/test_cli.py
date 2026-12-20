@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from outreach.cli import main
+from outreach import list_queue, list_runs
+from outreach.cli import ExitCode, main
 from tests.fakes.model import FakeModel
 
 
@@ -59,14 +60,15 @@ def test_run_names_a_client_that_has_no_folder(
     assert "nobody" in capsys.readouterr().err
 
 
-def test_run_without_a_model_stops_before_anything_is_decided(
+def test_run_without_a_model_stops_at_the_first_decision_and_remembers_nothing(
     clients_dir: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     status = run(clients_dir, "perfect-score", "2026-12-21")
 
-    assert status != 0
-    assert "model" in capsys.readouterr().err
-    assert not (clients_dir / "perfect-score" / "memory.sqlite3").exists()
+    assert status == ExitCode.ERROR
+    assert "no model is configured" in capsys.readouterr().err
+    assert list_runs(clients_dir / "perfect-score") == []
+    assert list_queue(clients_dir / "perfect-score") == []
 
 
 def test_queue_lists_each_draft_with_its_recipient_subject_text_and_facts_used(
@@ -109,3 +111,19 @@ def test_queue_says_so_when_nothing_is_waiting(
 
     assert status == 0
     assert "empty" in capsys.readouterr().out.lower()
+
+
+def test_a_stopped_run_exits_with_the_error_code_and_says_why(
+    clients_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fact_sheet = clients_dir / "perfect-score" / "fact-sheet.csv"
+    fact_sheet.unlink()
+
+    status = run(clients_dir, "perfect-score", "2026-12-22")
+
+    err = capsys.readouterr().err
+    assert status == ExitCode.ERROR
+    assert status not in (ExitCode.COMPLETED, ExitCode.WARNING)
+    assert f"{fact_sheet}: file is missing" in err
+    [alert] = (clients_dir / "perfect-score" / "alerts").iterdir()
+    assert str(alert) in err

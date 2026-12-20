@@ -10,11 +10,16 @@ import argparse
 import sys
 from collections.abc import Sequence
 from datetime import date
+from enum import IntEnum
 from pathlib import Path
+from typing import assert_never
 
 from outreach import (
     ClientFolderError,
     Model,
+    ModelError,
+    NoModel,
+    RunStatus,
     list_queue,
     render_queue,
     render_run_report,
@@ -25,23 +30,53 @@ from outreach import (
 DEFAULT_CLIENTS_DIR = Path(__file__).resolve().parents[2] / "clients"
 
 
+class ExitCode(IntEnum):
+    """How the command ends, so a schedule can tell the three kinds of run apart.
+
+    2 is left to argparse, which exits with it for a command line it cannot read.
+    """
+
+    COMPLETED = 0
+    #: The run stopped, or could not start. Nothing was drafted; an alert says why.
+    ERROR = 1
+    #: The run completed with deferred items.
+    WARNING = 3
+
+
 def main(argv: Sequence[str] | None = None, *, model: Model | None = None) -> int:
-    """Run one command. ``model`` is the model a run asks; tests pass a fake."""
+    """Run one command. ``model`` is the model a run asks; tests pass a fake.
+
+    Without one, a run still checks the Client's files, and stops with an error at the
+    first item that needs a model.
+    """
     args = _parser().parse_args(argv)
     folder: Path = args.clients / args.client
     try:
-        match args.command:
-            case "run":
-                if model is None:
-                    sys.stderr.write("error: no model is configured, so nothing can be decided\n")
-                    return 1
-                sys.stdout.write(render_run_report(run_day(folder, args.run_date, model)))
-            case "queue":
-                sys.stdout.write(render_queue(list_queue(folder)))
-    except ClientFolderError as error:
+        if args.command == "queue":
+            sys.stdout.write(render_queue(list_queue(folder)))
+            return ExitCode.COMPLETED
+        result = run_day(folder, args.run_date, model or NoModel())
+    except (ClientFolderError, ModelError) as error:
         sys.stderr.write(f"error: {error}\n")
-        return 1
-    return 0
+        return ExitCode.ERROR
+    if result.alert is not None:
+        sys.stderr.write(
+            f"error: run of {result.run_date.isoformat()} stopped: "
+            f"{result.alert.path}: {result.alert.cause}\n"
+            f"alert written to {result.alert.file}\n"
+        )
+    else:
+        sys.stdout.write(render_run_report(result))
+    return _exit_code(result.status)
+
+
+def _exit_code(status: RunStatus) -> ExitCode:
+    match status:
+        case RunStatus.COMPLETED:
+            return ExitCode.COMPLETED
+        case RunStatus.STOPPED:
+            return ExitCode.ERROR
+    assert_never(status)
 
 
 def _parser() -> argparse.ArgumentParser:

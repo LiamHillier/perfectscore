@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from outreach import ClientFolderError, Decision, ModelError, Outcome, list_queue, run_day
+from outreach import Decision, ModelError, Outcome, RunStatus, list_queue, run_day
 from outreach.model import Role
 from tests.conftest import ELIGIBLE
 from tests.fakes.model import FakeModel
@@ -35,9 +35,12 @@ def test_a_judgement_rule_with_no_sentence_stops_the_run(
 ) -> None:
     add_judgement_rule(perfect_score, "  ")
 
-    with pytest.raises(ClientFolderError, match=r"rules\.toml: judgement_rules"):
-        run_day(perfect_score, DAY_1, model)
+    result = run_day(perfect_score, DAY_1, model)
 
+    assert result.status is RunStatus.STOPPED
+    assert result.alert is not None
+    assert result.alert.path == perfect_score / "rules.toml"
+    assert result.alert.cause.startswith("judgement_rules.1.rule")
     assert model.requests == []
 
 

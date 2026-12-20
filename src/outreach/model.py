@@ -93,3 +93,14 @@ class Model(Protocol):
     def ask[T: BaseModel](self, request: ModelRequest[T]) -> ModelReply[T]:
         """Ask the model for the role. Raises ModelError when there is no usable answer."""
         ...
+
+
+class NoModel:
+    """Stands in where no model is configured: every question to it raises ModelError.
+
+    A run with it still checks the Fact sheet and the Client's files first, and stops at
+    the first item that needs a model.
+    """
+
+    def ask[T: BaseModel](self, request: ModelRequest[T]) -> ModelReply[T]:
+        raise ModelError(f"no model is configured, so the {request.role} cannot be asked")

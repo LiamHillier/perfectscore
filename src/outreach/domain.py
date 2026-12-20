@@ -2,7 +2,9 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date
 from enum import StrEnum
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -48,6 +50,31 @@ class Outcome(StrEnum):
 
 class RunStatus(StrEnum):
     COMPLETED = "completed"
+    #: Stopped before doing anything, because a Client file was missing or invalid.
+    STOPPED = "stopped"
+
+
+@dataclass(frozen=True)
+class Alert:
+    """Why a run stopped: the Client file at fault and what is wrong with it.
+
+    ``file`` is the alert file the run wrote to the Client's alerts folder.
+    """
+
+    path: Path
+    cause: str
+    file: Path
+
+
+@dataclass(frozen=True)
+class Run:
+    """One run of the pipeline as the run log keeps it."""
+
+    run_id: int
+    run_date: date
+    status: RunStatus
+    #: Why the run stopped. Only a stopped run has one.
+    alert: Alert | None = None
 
 
 class ItemKind(StrEnum):
@@ -79,14 +106,6 @@ class Decision:
     rule: str
     reason: str
     failures: tuple[RuleFailure, ...] = ()
-
-
-@dataclass(frozen=True)
-class Fact:
-    """One named entry in the Fact sheet."""
-
-    name: str
-    detail: str
 
 
 class BusinessState(StrEnum):

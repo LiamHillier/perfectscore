@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from outreach import ClientFolderError, run_day
+from outreach import RunStatus, list_queue, run_day
 from outreach.model import Role
 from tests.fakes.model import FakeModel
 
@@ -52,14 +52,22 @@ def test_a_skill_without_proper_frontmatter_and_a_body_stops_the_run(
 ) -> None:
     write_skill(perfect_score, skill)
 
-    with pytest.raises(ClientFolderError, match=r"SKILL\.md"):
-        run_day(perfect_score, DAY_1, model)
+    result = run_day(perfect_score, DAY_1, model)
 
+    assert result.status is RunStatus.STOPPED
+    assert result.alert is not None
+    assert result.alert.path == perfect_score / "SKILL.md"
     assert model.requests == []
+    assert list_queue(perfect_score) == []
 
 
 def test_a_missing_skill_stops_the_run(perfect_score: Path, model: FakeModel) -> None:
     (perfect_score / "SKILL.md").unlink()
 
-    with pytest.raises(ClientFolderError, match=r"SKILL\.md"):
-        run_day(perfect_score, DAY_1, model)
+    result = run_day(perfect_score, DAY_1, model)
+
+    assert result.alert is not None
+    assert (result.alert.path, result.alert.cause) == (
+        perfect_score / "SKILL.md",
+        "file is missing",
+    )

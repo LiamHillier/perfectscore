@@ -1,6 +1,10 @@
-"""Client loading: reads a Client folder into a validated object. All file reading is here."""
+"""Client loading: reads a Client folder into a validated object. All file reading is here.
+
+It also writes the one file a stopped run leaves in the Client folder: the alert.
+"""
 
 import csv
+import io
 import re
 import tomllib
 from collections.abc import Mapping
@@ -11,7 +15,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
 
-from outreach.domain import Fact, Prospect
+from outreach.domain import Alert, Prospect
 from outreach.rules import FieldRule, build_check
 
 # The files of a Client folder.
@@ -22,6 +26,7 @@ FACT_SHEET_FILE = "fact-sheet.csv"
 SKILL_FILE = "SKILL.md"
 INBOX_DIR = "inbox"  # one folder per run date, named YYYY-MM-DD
 PROSPECTS_FILE = "prospects.csv"
+ALERTS_DIR = "alerts"  # written by a stopped run, one file each
 
 #: Fields the column mapping must name: the pipeline itself needs them.
 REQUIRED_FIELDS = ("id", "business", "email")
@@ -30,7 +35,12 @@ type _Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=
 
 
 class ClientFolderError(Exception):
-    """A file in a Client folder is missing or invalid. The message names the file and why."""
+    """A file in a Client folder is missing or invalid: ``path`` is the file, ``cause`` why."""
+
+    def __init__(self, path: Path, cause: str) -> None:
+        super().__init__(f"{path}: {cause}")
+        self.path = path
+        self.cause = cause
 
 
 class Identity(BaseModel):
@@ -93,7 +103,7 @@ class Inbox:
 def require_client_folder(folder: Path) -> Path:
     """The folder, if it is there. Raises ClientFolderError naming it if not."""
     if not folder.is_dir():
-        raise ClientFolderError(f"{folder}: there is no Client folder here")
+        raise ClientFolderError(folder, "there is no Client folder here")
     return folder
 
 
@@ -109,18 +119,79 @@ def load_client(folder: Path) -> Client:
     )
 
 
+def read_fact_sheet(folder: Path) -> dict[str, str]:
+    """The Client's Fact sheet, read fresh from its file: Fact name -> detail, in file order.
+
+    Raises ClientFolderError when it is missing, empty or does not parse, naming the cause.
+    Nothing else stands in for it: there is no fallback to Facts remembered from a run.
+    """
+    path = folder / FACT_SHEET_FILE
+    if not path.is_file():
+        raise ClientFolderError(path, "file is missing")
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        raise ClientFolderError(path, "not UTF-8 text") from None
+    except OSError as error:
+        raise ClientFolderError(path, f"cannot be read: {error.strerror}") from None
+    if not text.strip():
+        raise ClientFolderError(path, "file is empty")
+    facts = _parse_fact_sheet(text, path)
+    if not facts:
+        raise ClientFolderError(path, "file has no Facts")
+    return facts
+
+
+def _parse_fact_sheet(text: str, path: Path) -> dict[str, str]:
+    """Every Fact, refusing anything that would lose or blur one: a detail cut short by an
+    unquoted comma, a blank name or detail, or a Fact given twice."""
+    reader = csv.DictReader(io.StringIO(text), strict=True)
+    facts: dict[str, str] = {}
+    try:
+        header = reader.fieldnames or []
+        missing = [column for column in ("fact", "detail") if column not in header]
+        if missing:
+            raise ClientFolderError(path, f"no column {', '.join(map(repr, missing))}")
+        for row in reader:
+            line = reader.line_num
+            if None in row:
+                raise ClientFolderError(
+                    path,
+                    f"line {line} has more fields than the header; "
+                    "a detail holding a comma must be in double quotes",
+                )
+            name, detail = (row["fact"] or "").strip(), (row["detail"] or "").strip()
+            if not name:
+                raise ClientFolderError(path, f"line {line} has no fact")
+            if not detail:
+                raise ClientFolderError(path, f"line {line} has no detail")
+            if name in facts:
+                raise ClientFolderError(path, f"line {line} repeats the Fact {name!r}")
+            facts[name] = detail
+    except csv.Error as error:
+        raise ClientFolderError(path, f"not valid CSV: line {reader.line_num}: {error}") from None
+    return facts
+
+
+def write_alert(folder: Path, run_id: int, run_date: date, error: ClientFolderError) -> Alert:
+    """Write the alert for a stopped run to the Client's alerts folder."""
+    alerts = folder / ALERTS_DIR
+    alerts.mkdir(exist_ok=True)
+    file = alerts / f"{run_date.isoformat()}-run-{run_id}.txt"
+    file.write_text(
+        f"Run of {run_date.isoformat()} stopped before drafting anything.\n"
+        f"Run date: {run_date.isoformat()}\n"
+        f"Path: {error.path}\n"
+        f"Cause: {error.cause}\n",
+        encoding="utf-8",
+    )
+    return Alert(path=error.path, cause=error.cause, file=file)
+
+
 def read_inbox(client: Client, run_date: date) -> Inbox:
     """The Prospects that arrived for a run date. A date with no inbox has none."""
     path = client.folder / INBOX_DIR / run_date.isoformat() / PROSPECTS_FILE
     return Inbox(prospects=_read_prospects(path, client.rules.columns))
-
-
-def read_fact_sheet(client: Client) -> tuple[Fact, ...]:
-    """The Client's Fact sheet, in file order. Read fresh from the file every time."""
-    path = client.folder / FACT_SHEET_FILE
-    if not path.exists():
-        raise ClientFolderError(f"{path}: file is missing")
-    return tuple(Fact(row["fact"], row["detail"]) for row in _read_csv(path, ["fact", "detail"]))
 
 
 class _FieldRuleEntry(BaseModel):
@@ -158,7 +229,7 @@ def _load_rules(path: Path) -> Rules:
     parsed = _validate(_RulesFile, _read_toml(path), path)
     missing = [name for name in REQUIRED_FIELDS if name not in parsed.columns]
     if missing:
-        raise ClientFolderError(f"{path}: [columns] must map {', '.join(missing)}")
+        raise ClientFolderError(path, f"[columns] must map {', '.join(missing)}")
     return Rules(
         columns=parsed.columns,
         field_rules=tuple(_field_rule(entry, parsed.columns, path) for entry in parsed.field_rules),
@@ -170,13 +241,13 @@ def _load_rules(path: Path) -> Rules:
 def _field_rule(entry: _FieldRuleEntry, columns: Mapping[str, str], path: Path) -> FieldRule:
     if entry.field not in columns:
         raise ClientFolderError(
-            f"{path}: field rule {entry.name!r} uses field {entry.field!r}, "
-            "which [columns] does not map"
+            path,
+            f"field rule {entry.name!r} uses field {entry.field!r}, which [columns] does not map",
         )
     try:
         check = build_check(entry.operator, entry.value)
     except ValueError as error:
-        raise ClientFolderError(f"{path}: field rule {entry.name!r}: {error}") from None
+        raise ClientFolderError(path, f"field rule {entry.name!r}: {error}") from None
     return FieldRule(name=entry.name, field=entry.field, check=check, reason=entry.reason)
 
 
@@ -185,9 +256,9 @@ def _read_toml(path: Path) -> dict[str, Any]:
         with path.open("rb") as file:
             return tomllib.load(file)
     except FileNotFoundError:
-        raise ClientFolderError(f"{path}: file is missing") from None
+        raise ClientFolderError(path, "file is missing") from None
     except tomllib.TOMLDecodeError as error:
-        raise ClientFolderError(f"{path}: not valid TOML: {error}") from None
+        raise ClientFolderError(path, f"not valid TOML: {error}") from None
 
 
 def _validate[M: BaseModel](model: type[M], data: dict[str, Any], path: Path) -> M:
@@ -198,7 +269,7 @@ def _validate[M: BaseModel](model: type[M], data: dict[str, Any], path: Path) ->
             f"{'.'.join(str(part) for part in problem['loc'])}: {problem['msg']}"
             for problem in error.errors()
         )
-        raise ClientFolderError(f"{path}: {problems}") from None
+        raise ClientFolderError(path, problems) from None
 
 
 #: A Skill file: frontmatter between ``---`` lines, then the body.
@@ -212,10 +283,10 @@ def _read_skill(path: Path) -> Skill:
     try:
         text = path.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
     except FileNotFoundError:
-        raise ClientFolderError(f"{path}: file is missing") from None
+        raise ClientFolderError(path, "file is missing") from None
     match = _SKILL_FILE.fullmatch(text)
     if match is None:
-        raise ClientFolderError(f"{path}: must start with frontmatter between '---' lines")
+        raise ClientFolderError(path, "must start with frontmatter between '---' lines")
     frontmatter = {
         key.strip(): value.strip()
         for key, colon, value in (line.partition(":") for line in match[1].splitlines())
@@ -225,18 +296,18 @@ def _read_skill(path: Path) -> Skill:
     body = (match[2] or "").strip()
     if not _SKILL_NAME.fullmatch(name) or len(name) > 64:
         raise ClientFolderError(
-            f"{path}: the frontmatter needs a name of lower-case letters, digits and hyphens"
+            path, "the frontmatter needs a name of lower-case letters, digits and hyphens"
         )
     if not description or len(description) > 1024:
-        raise ClientFolderError(f"{path}: the frontmatter needs a description")
+        raise ClientFolderError(path, "the frontmatter needs a description")
     if not body:
-        raise ClientFolderError(f"{path}: there is nothing after the frontmatter")
+        raise ClientFolderError(path, "there is nothing after the frontmatter")
     return Skill(name=name, description=description, body=body)
 
 
 def _read_do_not_contact(path: Path) -> frozenset[str]:
     if not path.exists():
-        raise ClientFolderError(f"{path}: file is missing")
+        raise ClientFolderError(path, "file is missing")
     rows = _read_csv(path, ["email_domain"])
     return frozenset(domain for row in rows if (domain := row["email_domain"].lower()))
 
@@ -254,5 +325,5 @@ def _read_csv(path: Path, columns: list[str]) -> list[dict[str, str]]:
         reader = csv.DictReader(file, restval="")
         missing = [column for column in columns if column not in (reader.fieldnames or [])]
         if missing:
-            raise ClientFolderError(f"{path}: no column {', '.join(map(repr, missing))}")
+            raise ClientFolderError(path, f"no column {', '.join(map(repr, missing))}")
         return [{column: (row[column] or "").strip() for column in columns} for row in reader]

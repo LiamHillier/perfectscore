@@ -12,7 +12,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from outreach.client import Identity
-from outreach.domain import Decision, Fact, ItemKind, Outcome, Prospect
+from outreach.domain import Decision, ItemKind, Outcome, Prospect
 from outreach.model import DataBlock, Model, ModelError, ModelRequest, Role
 from outreach.rules import SystemRule
 
@@ -146,7 +146,7 @@ def write_first_email(
     model: Model,
     skill: str,
     identity: Identity,
-    facts: Sequence[Fact],
+    facts: Mapping[str, str],
     prospect: Prospect,
 ) -> WrittenEmail:
     """The Writer's first email to a Prospect's Business, from the Skill, identity and Facts."""
@@ -161,13 +161,15 @@ def write_first_email(
             task=_FIRST_EMAIL.format(name=identity.name),
         ),
         data=(
-            DataBlock("fact sheet", "\n".join(f"{f.name}: {f.detail}" for f in facts)),
+            DataBlock(
+                "fact sheet", "\n".join(f"{name}: {detail}" for name, detail in facts.items())
+            ),
             DataBlock("business", _as_json(business)),
         ),
         output=WrittenEmail,
     )
     email = model.ask(request).output
-    unknown = [name for name in email.facts_used if name not in {fact.name for fact in facts}]
+    unknown = [name for name in email.facts_used if name not in facts]
     if unknown:
         raise ModelError(f"the Writer named Facts it was not given: {', '.join(unknown)}")
     return email
