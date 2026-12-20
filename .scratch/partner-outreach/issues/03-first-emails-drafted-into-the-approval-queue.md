@@ -17,6 +17,7 @@ Read first: the spec (`.scratch/partner-outreach/spec.md`), `GLOSSARY.md`, `docs
 - [ ] The Writer returns the email text and the names of the Facts it used; both are stored on the Draft
 - [ ] First emails do not quote the booking time
 - [ ] The exact unsubscribe line from the identity file is appended by code
+- [ ] The identity file holds the first email's subject (for Perfect Score, "Introducing Perfect Score"); code sets it on the Draft and the Writer never writes one; `queue` shows it
 - [ ] A Business with a queued Draft is Claimed and is not drafted for again
 - [ ] An unsure Decider outcome records a decision to hand off and drafts nothing (the Hand-off record itself arrives in ticket 04)
 - [ ] `queue` lists each Draft with its recipient, text and Facts used

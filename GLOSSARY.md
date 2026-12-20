@@ -19,7 +19,7 @@ An organisation that could refer people, identified by its email domain. Several
 _Avoid_: Company, partner, account
 
 **Thread**:
-The whole email conversation with one Business, from the first email onward.
+The whole email conversation with one Business, from the first email onward. A Thread has at most one Draft waiting at a time.
 _Avoid_: Conversation, chain
 
 **Claimed**:
@@ -58,18 +58,22 @@ The record of approved Drafts. Nothing is sent from it; being written to it is w
 ### What is said
 
 **Fact sheet**:
-The only source of answers about the credit repair business. Anything it does not cover cannot be said in an email.
+The only source of answers about the credit repair business. Anything it does not cover cannot be said in an email, unless a person supplies it as Guidance on a Hand-off.
 
 **Fact**:
 One named entry in the Fact sheet, such as the booking time.
 
 **Draft**:
-A proposed email in a Thread, awaiting a person's approval. It records which Facts it used.
+A proposed email in a Thread, awaiting a person's approval. It records which Facts it used, and any Guidance it was written from.
 _Avoid_: Message, email (for something not yet approved)
 
 **Hand-off**:
-A reply, or part of a reply, passed to a person because the Fact sheet does not cover it, with a one-line summary.
+A reply, or part of a reply, passed to a person because the Fact sheet does not cover it, with a one-line summary. A person closes it with a note, or answers it with Guidance.
 _Avoid_: Escalation, ticket
+
+**Guidance**:
+What a person types on a Hand-off to tell the Writer what to say. It is the person's own answer, used for that one Draft only; it never becomes a Fact.
+_Avoid_: Context, input, instructions, note (a note closes a Hand-off without an email)
 
 ### Who does the work
 
@@ -77,7 +81,7 @@ _Avoid_: Escalation, ticket
 The role that reads a Prospect or a reply and decides what happens to it, with a one-line reason.
 
 **Writer**:
-The role that writes a Draft from the Fact sheet, the Thread and the business rules.
+The role that writes a Draft from the Fact sheet, the Thread and the business rules, and from a person's Guidance when answering a Hand-off.
 
 **Reviewer**:
-The role that checks a Draft against the Fact sheet for claims it does not support. A Draft that fails goes to a person instead of the approval queue.
+The role that checks a Draft against the Fact sheet, and any Guidance it was written from, for claims neither supports. A Draft that fails goes to a person instead of the approval queue.

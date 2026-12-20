@@ -10,6 +10,8 @@ Read first: the spec (`.scratch/partner-outreach/spec.md`), `GLOSSARY.md`, `docs
 
 - [ ] `approve` takes one Draft or all queued Drafts; `reject` takes one
 - [ ] One core function performs approval: in one transaction it marks the Draft approved, appends the message to the Thread, marks the Business Contacted and records the Outbox entry, then appends the entry to the Client's Outbox file (JSON Lines)
+- [ ] Approval records the real time it happened; the core function takes the time as an argument and the command line reads the clock and passes it in, so tests supply their own
+- [ ] The Outbox entry carries the recipient, subject, text and time of approval
 - [ ] No other code writes to the Outbox; before any approval the Outbox is empty
 - [ ] Only a queued Draft can be approved or rejected; approving an approved, rejected or withdrawn Draft is refused with a reason
 - [ ] Approval re-checks the Guarantees and refuses a Draft whose Business is Suppressed

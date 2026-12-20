@@ -14,7 +14,7 @@ Read first: the spec (`.scratch/partner-outreach/spec.md`), `GLOSSARY.md`, `docs
 - [ ] An API error, or output that fails validation, gives that item no Draft and a decision "deferred: model error"; the rest of the run continues
 - [ ] A run with deferred items finishes with a warning status and its own exit code
 - [ ] A deferred item is not marked processed; running the same date again processes only deferred items
-- [ ] Each run records: counts by outcome, tokens in and out per role, cost, and status (completed, completed with deferred items, stopped)
+- [ ] Each run records: the Prospects and replies read, counts by outcome, calls and tokens in and out per role with the model used, cost per role and in total, and status (completed, completed with deferred items, stopped); the dashboard's Runs screen shows all of these (ticket 13)
 - [ ] `runs` lists past runs with those figures, and the run report ends with them
 - [ ] A small set of live-model checks, marked so the default test run skips them, replays Day 1 against the real model and asserts outcomes only, not wording
 - [ ] A real Day 1 run queues six Drafts that pass the checks from ticket 04 if it has landed
