@@ -3,7 +3,7 @@
 # The Client's name as it must appear in every email.
 name = "Perfect Score"
 
-# Who the email is from, and how it is signed. The brief names no person.
+# Who the email is from, and how it is signed.
 sender_name = "Perfect Score"
 sign_off = "The Perfect Score team"
 

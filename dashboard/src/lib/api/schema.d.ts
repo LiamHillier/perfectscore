@@ -156,11 +156,77 @@ export interface paths {
         };
         /**
          * Get Setup
-         * @description What the pipeline works from, read fresh from the Client's folder. Read-only: nothing
-         *     here changes a rule, the Skill, the Fact sheet or a setting, and no secret is returned.
+         * @description What the pipeline works from, read fresh from the Client's folder, with the rules in the
+         *     shape the Setup forms edit. Reading changes nothing, and no secret is returned.
          */
         get: operations["get_setup"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clients/{client}/setup/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Rules
+         * @description Write the Client's rules file from the rules given, and return them as a run will read
+         *     them. One the run's reader refuses is 422 with the message a run would stop with; a save
+         *     while a run is going is 409. Either way nothing is written.
+         */
+        put: operations["put_rules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clients/{client}/setup/identity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Identity
+         * @description Write the Client's identity file from the lines given, and return the identity as a run
+         *     will read it. A blank required line is 422 with the run's message; a save while a run is
+         *     going is 409. Either way nothing is written.
+         */
+        put: operations["put_identity"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clients/{client}/setup/skill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Skill
+         * @description Write the Client's Skill file from the name, description and body given, and return the
+         *     Skill as the Writer will load it. One the run's reader refuses is 422 with its message; a
+         *     save while a run is going is 409. Either way nothing is written.
+         */
+        put: operations["put_skill"];
         post?: never;
         delete?: never;
         options?: never;
@@ -950,8 +1016,32 @@ export interface components {
             /** Operator */
             operator: string;
             value: components["schemas"]["RuleValue"];
-            /** Withdraws Queued Draft */
+            /** Reason */
+            reason: string;
+            /**
+             * Withdraws Queued Draft
+             * @default true
+             */
             withdraws_queued_draft: boolean;
+        };
+        /**
+         * SetupIdentity
+         * @description The identity file's lines as a person edits them, checked only when saved. A blank
+         *     tagline is none.
+         */
+        SetupIdentity: {
+            /** Name */
+            name: string;
+            /** Sender Name */
+            sender_name: string;
+            /** Sign Off */
+            sign_off: string;
+            /** Unsubscribe Line */
+            unsubscribe_line: string;
+            /** First Email Subject */
+            first_email_subject: string;
+            /** Tagline */
+            tagline?: string | null;
         };
         /**
          * SetupPart
@@ -976,13 +1066,19 @@ export interface components {
         };
         /**
          * SetupRules
-         * @description The Client's rules file. Its column mapping is left out: it stays in the file.
+         * @description The Client's rules file, as a person edits it.
          */
         SetupRules: {
+            /** Columns */
+            columns: {
+                [key: string]: string;
+            };
             /** Field Rules */
             field_rules: components["schemas"]["SetupFieldRule"][];
             /** Judgement Rules */
             judgement_rules: string[];
+            /** First Email Leaves Out */
+            first_email_leaves_out: string[];
             /** Handoff Topics */
             handoff_topics: string[];
             /** Stop Keywords */
@@ -1429,6 +1525,165 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_rules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                client: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupRules"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupRules"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    put_identity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                client: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupIdentity"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Identity"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    put_skill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                client: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Skill"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Skill"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };

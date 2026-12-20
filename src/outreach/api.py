@@ -6,7 +6,8 @@ anything. Approval, editing and drafting from a Hand-off read the clock and pass
 core; drafting, and a run the simulation starts, ask the real model, set up from the environment
 file, read each time they ask. Running the last date again without the Fact sheet asks no model,
 so it needs no model settings. A run's date is always the Client's next inbox date, never the
-clock. No endpoint changes a rule or a setting.
+clock. The rules, the identity and the Skill are saved through the core, which checks each as a
+run reads it; no endpoint reads or changes a setting.
 
 Everything outside ``/api`` is the dashboard's built files (``dashboard/dist``), with any other
 path answered by its ``index.html``, so a deep link opens the right screen.
@@ -34,6 +35,7 @@ from outreach import (
     GuidanceDraft,
     HandOff,
     HandOffOpener,
+    Identity,
     Model,
     ModelError,
     NotFoundError,
@@ -46,7 +48,10 @@ from outreach import (
     Settings,
     SettingsError,
     Setup,
+    SetupIdentity,
+    SetupRules,
     Simulation,
+    Skill,
     Thread,
     ThreadSummary,
     approve,
@@ -67,6 +72,9 @@ from outreach import (
     resolve_handoff,
     run_again_without_fact_sheet,
     run_next_date,
+    save_identity,
+    save_rules,
+    save_skill,
     start_over,
     usage_outside_runs,
 )
@@ -209,6 +217,7 @@ _DRAFTING: dict[int | str, dict[str, Any]] = {
     503: {"model": Problem},
 }
 _RUNNING: dict[int | str, dict[str, Any]] = {**_REFUSED, 503: {"model": Problem}}
+_SAVING: dict[int | str, dict[str, Any]] = {**_REFUSED, 422: {"model": Problem}}
 
 _api = APIRouter(prefix="/api")
 
@@ -262,9 +271,33 @@ def get_run_decisions(folder: ClientFolder, run_id: int) -> list[RunDecision]:
 
 @_api.get("/clients/{client}/setup", responses=_NOT_FOUND)
 def get_setup(folder: ClientFolder) -> Setup:
-    """What the pipeline works from, read fresh from the Client's folder. Read-only: nothing
-    here changes a rule, the Skill, the Fact sheet or a setting, and no secret is returned."""
+    """What the pipeline works from, read fresh from the Client's folder, with the rules in the
+    shape the Setup forms edit. Reading changes nothing, and no secret is returned."""
     return read_setup(folder)
+
+
+@_api.put("/clients/{client}/setup/rules", responses=_SAVING)
+def put_rules(folder: ClientFolder, rules: SetupRules) -> SetupRules:
+    """Write the Client's rules file from the rules given, and return them as a run will read
+    them. One the run's reader refuses is 422 with the message a run would stop with; a save
+    while a run is going is 409. Either way nothing is written."""
+    return save_rules(folder, rules)
+
+
+@_api.put("/clients/{client}/setup/identity", responses=_SAVING)
+def put_identity(folder: ClientFolder, identity: SetupIdentity) -> Identity:
+    """Write the Client's identity file from the lines given, and return the identity as a run
+    will read it. A blank required line is 422 with the run's message; a save while a run is
+    going is 409. Either way nothing is written."""
+    return save_identity(folder, identity)
+
+
+@_api.put("/clients/{client}/setup/skill", responses=_SAVING)
+def put_skill(folder: ClientFolder, skill: Skill) -> Skill:
+    """Write the Client's Skill file from the name, description and body given, and return the
+    Skill as the Writer will load it. One the run's reader refuses is 422 with its message; a
+    save while a run is going is 409. Either way nothing is written."""
+    return save_skill(folder, skill)
 
 
 @_api.post("/clients/{client}/drafts/approve-all", responses=_NOT_FOUND)

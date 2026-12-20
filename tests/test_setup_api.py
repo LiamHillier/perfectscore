@@ -1,4 +1,5 @@
-"""The setup screen's API, through FastAPI's test client: read-only, read fresh, no secrets."""
+"""The setup screen's API, through FastAPI's test client: read fresh, no secrets, and the rules,
+identity and Skill saved through the core, which checks each as a run would."""
 
 from collections.abc import Iterator
 from datetime import date
@@ -8,7 +9,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from outreach import run_day
-from outreach.api import create_app
+from outreach.api import create_app, get_handoff_opener, get_model
+from tests.fakes.held import HeldModel, Running
 from tests.fakes.model import FakeModel
 from tests.made_up_client import make_tidewater
 
@@ -39,9 +41,16 @@ def test_the_setup_is_read_for_the_named_client(
         "field": "postcode",
         "operator": "in ranges",
         "value": ["4000-4299", "2485-2486"],
+        "reason": "Postcode {value} is outside the area",
         "withdraws_queued_draft": True,
     }
     assert setup["rules"]["field_rules"][4]["value"] is None
+    assert list(setup["rules"]["columns"].items())[:3] == [
+        ("id", "biz_id"),
+        ("business", "business"),
+        ("type", "type"),
+    ]
+    assert setup["rules"]["first_email_leaves_out"] == ["Booking time"]
     assert setup["rules"]["field_rules"][4]["withdraws_queued_draft"] is False
     assert setup["rules"]["handoff_topics"][0] == "referral fees"
     assert setup["guarantees"][0] == "A Business is never Claimed or Contacted twice."
@@ -103,12 +112,102 @@ def test_another_client_is_served_its_own_setup(tmp_path: Path) -> None:
     assert "Perfect Score" not in str(setup)
 
 
-# --- Read-only, and no secrets ---------------------------------------------------------------
+# --- Saving the rules, the identity and the Skill ---------------------------------------------
 
 
-def test_nothing_in_the_api_writes_a_rule_the_skill_the_fact_sheet_or_a_setting(
-    api: TestClient,
+def test_a_field_rule_saved_is_written_to_the_rules_file_and_read_back(
+    api: TestClient, perfect_score: Path
 ) -> None:
+    rules = api.get(SETUP).json()["rules"]
+    rules["field_rules"][3]["value"] = ["4000-4399", "2485-2486"]
+    rules["field_rules"].insert(0, rules["field_rules"].pop(6))
+
+    response = api.put(f"{SETUP}/rules", json=rules)
+
+    assert response.status_code == 200
+    assert response.json() == rules
+    assert api.get(SETUP).json()["rules"] == rules
+    text = (perfect_score / "rules.toml").read_text(encoding="utf-8")
+    assert 'value = ["4000-4399", "2485-2486"]' in text
+    assert text.index('name = "Still trading"') < text.index('name = "Not a competitor"')
+
+
+def test_a_rule_the_run_would_stop_on_is_refused_with_the_runs_message(
+    api: TestClient, perfect_score: Path
+) -> None:
+    rules = api.get(SETUP).json()["rules"]
+    rules["field_rules"][6]["value"] = ["active", "trading"]
+    before = _files(perfect_score)
+
+    response = api.put(f"{SETUP}/rules", json=rules)
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": (
+            f"{perfect_score / 'rules.toml'}: field rule 'Still trading': "
+            "'equals' needs a single value"
+        )
+    }
+    assert _files(perfect_score) == before
+
+
+def test_the_identity_and_skill_saved_are_written_and_read_back(
+    api: TestClient, perfect_score: Path
+) -> None:
+    identity = {**api.get(SETUP).json()["identity"], "sign_off": "Regards,\nThe team"}
+    skill = {**api.get(SETUP).json()["skill"], "body": "# Tone\n\nPlain and short."}
+
+    saved_identity = api.put(f"{SETUP}/identity", json=identity)
+    saved_skill = api.put(f"{SETUP}/skill", json=skill)
+
+    assert (saved_identity.status_code, saved_identity.json()) == (200, identity)
+    assert (saved_skill.status_code, saved_skill.json()) == (200, skill)
+    setup = api.get(SETUP).json()
+    assert (setup["identity"], setup["skill"]) == (identity, skill)
+    assert (
+        (perfect_score / "SKILL.md")
+        .read_text(encoding="utf-8")
+        .endswith("---\n\n# Tone\n\nPlain and short.\n")
+    )
+
+
+def test_an_identity_with_a_blank_line_is_refused_with_the_runs_message(
+    api: TestClient, perfect_score: Path
+) -> None:
+    identity = {**api.get(SETUP).json()["identity"], "first_email_subject": ""}
+
+    response = api.put(f"{SETUP}/identity", json=identity)
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        f"{perfect_score / 'identity.toml'}: first_email_subject: "
+        "String should have at least 1 character"
+    )
+
+
+def test_a_save_while_a_run_is_going_is_refused(perfect_score: Path, model: FakeModel) -> None:
+    held = HeldModel(model)
+    app = create_app(perfect_score)
+    app.dependency_overrides[get_model] = lambda: held
+    app.dependency_overrides[get_handoff_opener] = lambda: None
+    with TestClient(app) as api:
+        rules = api.get(SETUP).json()["rules"]
+        running = Running(lambda: api.post("/api/clients/perfect-score/simulation/run-next"))
+        held.wait_until_asked()
+        try:
+            refused = api.put(f"{SETUP}/rules", json=rules)
+        finally:
+            held.let_go()
+        assert running.result().status_code == 200
+
+    assert refused.status_code == 409
+    assert refused.json() == {"detail": "The run of 2026-12-21 is still going; wait until it ends"}
+
+
+# --- No secrets, and no other writes ----------------------------------------------------------
+
+
+def test_the_only_setup_writes_are_the_rules_the_identity_and_the_skill(api: TestClient) -> None:
     paths = api.get("/openapi.json").json()["paths"]
 
     writes = {
@@ -118,10 +217,16 @@ def test_nothing_in_the_api_writes_a_rule_the_skill_the_fact_sheet_or_a_setting(
         if method != "get"
     }
 
+    assert {(path, method) for path, method in writes if "/setup" in path} == {
+        ("/api/clients/{client}/setup/rules", "put"),
+        ("/api/clients/{client}/setup/identity", "put"),
+        ("/api/clients/{client}/setup/skill", "put"),
+    }
     assert all(
         path.startswith("/api/clients/{client}/drafts/")
         or path.startswith("/api/clients/{client}/handoffs/{handoff_id}/")
         or path.startswith("/api/clients/{client}/simulation/")
+        or path.startswith("/api/clients/{client}/setup/")
         for path, _ in writes
     )
     assert set(paths["/api/clients/{client}/setup"]) == {"get"}

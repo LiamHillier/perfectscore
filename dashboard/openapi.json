@@ -358,7 +358,7 @@
     "/api/clients/{client}/setup": {
       "get": {
         "summary": "Get Setup",
-        "description": "What the pipeline works from, read fresh from the Client's folder. Read-only: nothing\nhere changes a rule, the Skill, the Fact sheet or a setting, and no secret is returned.",
+        "description": "What the pipeline works from, read fresh from the Client's folder, with the rules in the\nshape the Setup forms edit. Reading changes nothing, and no secret is returned.",
         "operationId": "get_setup",
         "parameters": [
           {
@@ -401,6 +401,216 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/clients/{client}/setup/rules": {
+      "put": {
+        "summary": "Put Rules",
+        "description": "Write the Client's rules file from the rules given, and return them as a run will read\nthem. One the run's reader refuses is 422 with the message a run would stop with; a save\nwhile a run is going is 409. Either way nothing is written.",
+        "operationId": "put_rules",
+        "parameters": [
+          {
+            "name": "client",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Client"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupRules"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupRules"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        }
+      }
+    },
+    "/api/clients/{client}/setup/identity": {
+      "put": {
+        "summary": "Put Identity",
+        "description": "Write the Client's identity file from the lines given, and return the identity as a run\nwill read it. A blank required line is 422 with the run's message; a save while a run is\ngoing is 409. Either way nothing is written.",
+        "operationId": "put_identity",
+        "parameters": [
+          {
+            "name": "client",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Client"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupIdentity"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Identity"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        }
+      }
+    },
+    "/api/clients/{client}/setup/skill": {
+      "put": {
+        "summary": "Put Skill",
+        "description": "Write the Client's Skill file from the name, description and body given, and return the\nSkill as the Writer will load it. One the run's reader refuses is 422 with its message; a\nsave while a run is going is 409. Either way nothing is written.",
+        "operationId": "put_skill",
+        "parameters": [
+          {
+            "name": "client",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Client"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Skill"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Skill"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -2441,9 +2651,14 @@
           "value": {
             "$ref": "#/components/schemas/RuleValue"
           },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
           "withdraws_queued_draft": {
             "type": "boolean",
-            "title": "Withdraws Queued Draft"
+            "title": "Withdraws Queued Draft",
+            "default": true
           }
         },
         "type": "object",
@@ -2452,10 +2667,55 @@
           "field",
           "operator",
           "value",
-          "withdraws_queued_draft"
+          "reason"
         ],
         "title": "SetupFieldRule",
         "description": "A Field rule as the rules file writes it."
+      },
+      "SetupIdentity": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "sender_name": {
+            "type": "string",
+            "title": "Sender Name"
+          },
+          "sign_off": {
+            "type": "string",
+            "title": "Sign Off"
+          },
+          "unsubscribe_line": {
+            "type": "string",
+            "title": "Unsubscribe Line"
+          },
+          "first_email_subject": {
+            "type": "string",
+            "title": "First Email Subject"
+          },
+          "tagline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tagline"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "sender_name",
+          "sign_off",
+          "unsubscribe_line",
+          "first_email_subject"
+        ],
+        "title": "SetupIdentity",
+        "description": "The identity file's lines as a person edits them, checked only when saved. A blank\ntagline is none."
       },
       "SetupPart": {
         "type": "string",
@@ -2495,6 +2755,13 @@
       },
       "SetupRules": {
         "properties": {
+          "columns": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Columns"
+          },
           "field_rules": {
             "items": {
               "$ref": "#/components/schemas/SetupFieldRule"
@@ -2508,6 +2775,13 @@
             },
             "type": "array",
             "title": "Judgement Rules"
+          },
+          "first_email_leaves_out": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "First Email Leaves Out"
           },
           "handoff_topics": {
             "items": {
@@ -2533,14 +2807,16 @@
         },
         "type": "object",
         "required": [
+          "columns",
           "field_rules",
           "judgement_rules",
+          "first_email_leaves_out",
           "handoff_topics",
           "stop_keywords",
           "promise_wording"
         ],
         "title": "SetupRules",
-        "description": "The Client's rules file. Its column mapping is left out: it stays in the file."
+        "description": "The Client's rules file, as a person edits it."
       },
       "Simulation": {
         "properties": {

@@ -12,17 +12,21 @@ from outreach.approval import (
     log_contact,
     reject,
 )
-from outreach.client import ClientFolderError, Identity
+from outreach.client import ClientFolderError, Identity, Skill
 from outreach.client_setup import (
     NeverContact,
     NeverContactSource,
     Setup,
     SetupFactSheet,
     SetupFieldRule,
+    SetupIdentity,
     SetupPart,
     SetupProblem,
     SetupRules,
     read_setup,
+    save_identity,
+    save_rules,
+    save_skill,
 )
 from outreach.domain import (
     Alert,
@@ -172,10 +176,12 @@ __all__ = [
     "Setup",
     "SetupFactSheet",
     "SetupFieldRule",
+    "SetupIdentity",
     "SetupPart",
     "SetupProblem",
     "SetupRules",
     "Simulation",
+    "Skill",
     "Suppression",
     "Thread",
     "ThreadDraft",
@@ -215,6 +221,9 @@ __all__ = [
     "run_again_without_fact_sheet",
     "run_day",
     "run_next_date",
+    "save_identity",
+    "save_rules",
+    "save_skill",
     "shown_path",
     "start_over",
     "usage_outside_runs",

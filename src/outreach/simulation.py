@@ -133,11 +133,24 @@ def _run_and_report(
     return result
 
 
+@contextmanager
+def changing_setup(client_folder: Path) -> Iterator[None]:
+    """Hold the Client while its setup files are written, so no run reads them half-changed.
+
+    Refused, with the reason, while a run or starting over is going; and while it lasts, a run or
+    starting over is refused in turn.
+    """
+    with _one_at_a_time(client_folder, changing_setup=True):
+        yield
+
+
 @dataclass
 class _Going:
-    """What is going for a Client: a run, with its date once known, or starting over."""
+    """What is going for a Client: a run, with its date once known, starting over, or a change
+    to its setup."""
 
     starting_over: bool
+    changing_setup: bool = False
     run_date: date | None = None
 
     def run(self, run_date: date) -> None:
@@ -146,6 +159,8 @@ class _Going:
     def __str__(self) -> str:
         if self.starting_over:
             return "Starting over"
+        if self.changing_setup:
+            return "A change to the setup"
         if self.run_date is None:
             return "A run"
         return f"The run of {self.run_date.isoformat()}"
@@ -157,13 +172,16 @@ _guard = threading.Lock()
 
 
 @contextmanager
-def _one_at_a_time(client_folder: Path, *, starting_over: bool = False) -> Iterator[_Going]:
-    """Hold the Client for one run or one start-over, refusing any other while it lasts."""
+def _one_at_a_time(
+    client_folder: Path, *, starting_over: bool = False, changing_setup: bool = False
+) -> Iterator[_Going]:
+    """Hold the Client for one run, one start-over or one setup change, refusing any other
+    while it lasts."""
     key = client_folder.resolve()
     with _guard:
         if (going := _going.get(key)) is not None:
             raise RefusedError(f"{going} is still going; wait until it ends")
-        going = _going[key] = _Going(starting_over)
+        going = _going[key] = _Going(starting_over, changing_setup)
     try:
         yield going
     finally:
