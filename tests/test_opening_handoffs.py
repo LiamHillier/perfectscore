@@ -3,19 +3,23 @@ the pipeline does through it when the server is enabled. A Hand-off only asks a 
 opening one contacts no one, changes no Business or Draft, and writes nothing to the Outbox."""
 
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
 from outreach import (
     BusinessState,
+    DraftStatus,
+    Guidance,
     HandOffCause,
     HandOffRequest,
     HandOffStatus,
     ItemKind,
     NotFoundError,
     RefusedError,
+    approve_all,
+    draft_from_handoff,
     list_handoffs,
     list_outbox,
     list_queue,
@@ -26,6 +30,9 @@ from outreach import (
 from tests.fakes.model import FakeModel
 
 DAY_1 = date(2026, 12, 21)
+BRISBANE = timezone(timedelta(hours=10))
+APPROVED_AT = datetime(2026, 12, 21, 16, 30, tzinfo=BRISBANE)
+DRAFTED_AT = datetime(2026, 12, 22, 14, 0, tzinfo=BRISBANE)
 CALL_ABOUT_FEES = "Rang asking about referral fees; wants a call back this week"
 
 
@@ -143,3 +150,38 @@ def test_a_handoff_naming_a_draft_or_run_memory_does_not_hold_is_not_found(
         open_handoff(perfect_score, request)
 
     assert list_handoffs(perfect_score) == []
+
+
+def test_a_person_drafts_from_guidance_on_an_agents_handoff_as_on_any_other(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    run_day(perfect_score, DAY_1, model)
+    approve_all(perfect_score, APPROVED_AT)
+    opened = open_handoff(perfect_score, from_an_agent("B-14", CALL_ABOUT_FEES))
+    guidance = "Offer a call on Monday morning."
+
+    result = draft_from_handoff(perfect_score, opened.id, guidance, DRAFTED_AT, model)
+
+    assert (result.draft.thread, result.draft.status, result.draft.guidance) == (
+        "B-14",
+        DraftStatus.QUEUED,
+        (Guidance(handoff_id=opened.id, text=guidance),),
+    )
+    assert result.draft.subject.startswith("Re: ")
+    [still_open] = [h for h in list_handoffs(perfect_score) if h.id == opened.id]
+    assert still_open.guidance_draft == result.draft
+
+
+def test_guidance_on_an_agents_handoff_on_a_thread_no_business_has_is_refused(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    opened = open_handoff(
+        perfect_score, from_an_agent("tweed.example", CALL_ABOUT_FEES, "Tweed Motors")
+    )
+
+    with pytest.raises(RefusedError) as refused:
+        draft_from_handoff(perfect_score, opened.id, "Offer a call", DRAFTED_AT, model)
+
+    assert refused.value.reason == f"Hand-off {opened.id} has no Thread tweed.example to draft in"
+    assert model.requests == []
+    assert list_queue(perfect_score) == []

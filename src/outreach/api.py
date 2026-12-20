@@ -2,8 +2,9 @@
 
 One process serves one Client: ``create_app`` takes its folder. Every endpoint names the
 Client, calls the core's public interface and returns what it returns; nothing here decides
-anything. Approval and editing read the clock here and pass the time to the core. There is no
-endpoint that starts a run, and none that changes a rule or a setting.
+anything. Approval, editing and drafting from a Hand-off read the clock here and pass the time
+to the core; drafting asks the real model, set up from the environment file when first asked.
+There is no endpoint that starts a run, and none that changes a rule or a setting.
 
 Everything outside ``/api`` is the dashboard's built files (``dashboard/dist``), with any other
 path answered by its ``index.html``, so a deep link opens the right screen.
@@ -22,9 +23,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from outreach import (
+    AnthropicModel,
     ApproveAllResult,
     ClientFolderError,
     Draft,
+    GuidanceDraft,
+    Model,
+    ModelError,
+    ModelSettingsError,
     NotFoundError,
     OutboxEntry,
     RefusedError,
@@ -33,20 +39,27 @@ from outreach import (
     ThreadSummary,
     approve,
     approve_all,
+    draft_from_handoff,
     edit_draft,
     list_outbox,
     list_threads,
     read_identity,
+    read_model_settings,
     read_setup,
     read_thread,
     reject,
 )
 
+_PROJECT = Path(__file__).resolve().parents[2]
+
 #: The dashboard: its built files are committed with the code, and so is the OpenAPI document
 #: its TypeScript types are generated from.
-DASHBOARD = Path(__file__).resolve().parents[2] / "dashboard"
+DASHBOARD = _PROJECT / "dashboard"
 DASHBOARD_DIST = DASHBOARD / "dist"
 OPENAPI_FILE = DASHBOARD / "openapi.json"
+
+#: The project's environment file: the API key, and each role's model and prices.
+ENV_FILE = _PROJECT / ".env"
 
 #: Nothing the dashboard loads may come from another site.
 CONTENT_SECURITY_POLICY = (
@@ -62,6 +75,14 @@ type Clock = Callable[[], datetime]
 def get_clock() -> Clock:
     """The real clock. Tests override this dependency to stop it."""
     return lambda: datetime.now().astimezone()
+
+
+def get_model(request: Request) -> Model:
+    """The real model, set up from the environment file the app was created with. Tests override
+    this dependency with a fake. Raises ModelSettingsError when the file is missing or
+    incomplete."""
+    env_file: Path = request.app.state.env_file
+    return AnthropicModel(read_model_settings(env_file))
 
 
 class Problem(BaseModel):
@@ -90,8 +111,18 @@ class DraftEdit(BaseModel):
     body: str
 
 
-def create_app(client_folder: Path, dashboard: Path = DASHBOARD_DIST) -> FastAPI:
-    """The API for one Client's folder, and the dashboard built into ``dashboard``."""
+class HandOffGuidance(BaseModel):
+    """What a person types on an open Hand-off to tell the Writer what to say: their own answer,
+    used for one Draft only. It never becomes a Fact."""
+
+    guidance: str
+
+
+def create_app(
+    client_folder: Path, dashboard: Path = DASHBOARD_DIST, env_file: Path = ENV_FILE
+) -> FastAPI:
+    """The API for one Client's folder, and the dashboard built into ``dashboard``. Drafting from
+    a Hand-off asks the real model, set up from ``env_file`` each time it is asked."""
     app = FastAPI(
         title="Partner outreach",
         summary="The dashboard's API. Nothing is sent from here.",
@@ -99,6 +130,7 @@ def create_app(client_folder: Path, dashboard: Path = DASHBOARD_DIST) -> FastAPI
         generate_unique_id_function=_operation_id,
     )
     app.state.client_folder = client_folder
+    app.state.env_file = env_file
     app.include_router(_api)
     _handle_core_errors(app)
     _serve_dashboard(app, dashboard)
@@ -122,9 +154,15 @@ def client_folder(client: str, request: Request) -> Path:
 
 ClientFolder = Annotated[Path, Depends(client_folder)]
 ClockDep = Annotated[Clock, Depends(get_clock)]
+ModelDep = Annotated[Model, Depends(get_model)]
 
 _NOT_FOUND: dict[int | str, dict[str, Any]] = {404: {"model": Problem}}
 _REFUSED: dict[int | str, dict[str, Any]] = {404: {"model": Problem}, 409: {"model": Problem}}
+_DRAFTING: dict[int | str, dict[str, Any]] = {
+    **_REFUSED,
+    502: {"model": Problem},
+    503: {"model": Problem},
+}
 
 _api = APIRouter(prefix="/api")
 
@@ -193,6 +231,22 @@ def reject_draft(folder: ClientFolder, draft_id: int) -> None:
     reject(folder, draft_id)
 
 
+@_api.post("/clients/{client}/handoffs/{handoff_id}/draft", responses=_DRAFTING)
+def draft_from_guidance(
+    folder: ClientFolder,
+    handoff_id: int,
+    given: HandOffGuidance,
+    clock: ClockDep,
+    model: ModelDep,
+) -> GuidanceDraft:
+    """Answer an open Hand-off with Guidance at the time on the clock: the Writer drafts an email
+    from it, which goes through the same checks as any Draft. One that passes waits in the
+    Approval queue, replacing any Draft waiting on the Thread; one that fails is returned
+    failed, and the Hand-off stays open. A refusal is 409; a model with no usable answer is 502,
+    and no model settings 503, each changing nothing."""
+    return draft_from_handoff(folder, handoff_id, given.guidance, clock(), model)
+
+
 def _operation_id(route: APIRoute) -> str:
     """Name each operation after its function, so the generated types read well."""
     return route.name
@@ -211,6 +265,8 @@ def _handle_core_errors(app: FastAPI) -> None:
     app.add_exception_handler(NotFoundError, handler(404))
     app.add_exception_handler(RefusedError, handler(409))
     app.add_exception_handler(ClientFolderError, handler(422))
+    app.add_exception_handler(ModelError, handler(502))
+    app.add_exception_handler(ModelSettingsError, handler(503))
 
 
 def _serve_dashboard(app: FastAPI, dist: Path) -> None:

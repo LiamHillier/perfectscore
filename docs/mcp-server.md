@@ -61,3 +61,4 @@ in `.env`, `outreach run` starts this server over stdio once its other changes a
 
 - A logged contact is not shown on the dashboard: its Business has no messages or Drafts, so the Threads list leaves it out. `outreach thread <client> <domain>` shows the Business as Contacted; the summary is kept in memory but nothing shows it yet.
 - A reply naming a logged contact's Thread goes to a person as a Hand-off, since the pipeline has no email in that Thread to answer in. A Stop in such a reply still Suppresses the Business.
+- For the same reason, drafting from Guidance is refused on any Hand-off about a logged contact's Thread; the person resolves it with a note instead. On a Thread the pipeline has emailed in, Guidance on an agent's Hand-off drafts a reply as on any other Hand-off.

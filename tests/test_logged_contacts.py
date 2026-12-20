@@ -10,17 +10,20 @@ import pytest
 from outreach import (
     BusinessState,
     HandOffCause,
+    HandOffRequest,
     ItemKind,
     NotFoundError,
     Outcome,
     RefusedError,
     RunStatus,
     approve_all,
+    draft_from_handoff,
     list_handoffs,
     list_outbox,
     list_queue,
     list_threads,
     log_contact,
+    open_handoff,
     read_thread,
     run_day,
 )
@@ -33,6 +36,7 @@ DAY_2 = date(2026, 12, 22)
 DAY_3 = date(2026, 12, 23)
 CONTACTED_AT = datetime(2026, 12, 20, 9, 15, tzinfo=timezone(timedelta(hours=10)))
 APPROVED_AT = datetime(2026, 12, 21, 16, 30, tzinfo=timezone(timedelta(hours=10)))
+DRAFTED_AT = datetime(2026, 12, 23, 11, 0, tzinfo=timezone(timedelta(hours=10)))
 B02 = "hello@northsidefinance.example"
 NERANG = "dp@nerangmotors.example"
 HOW_SOON = "Thanks for the call. How quickly can my customers be seen?"
@@ -155,6 +159,43 @@ def test_a_reply_on_a_logged_contacts_thread_goes_to_a_person_as_there_is_no_ema
     )
     assert list_queue(perfect_score) == []
     assert result.status is RunStatus.COMPLETED
+
+
+@pytest.mark.parametrize("opened_by", ["a run", "an agent"])
+def test_guidance_on_a_logged_contacts_thread_is_refused_before_any_model_call(
+    perfect_score: Path, model: FakeModel, opened_by: str
+) -> None:
+    log_contact(perfect_score, NERANG, "Nerang Motors", "Called the dealer principal", CONTACTED_AT)
+    if opened_by == "a run":
+        add_reply(perfect_score, DAY_3, "nerangmotors.example", HOW_SOON)
+        model.script(Role.DECIDER, asked(HOW_QUICKLY), matching=HOW_SOON)
+        run_day(perfect_score, DAY_3, model)
+        [handoff] = list_handoffs(perfect_score)
+    else:
+        handoff = open_handoff(
+            perfect_score,
+            HandOffRequest(
+                thread="nerangmotors.example",
+                business=None,
+                cause=HandOffCause.AGENT,
+                summary="Wants a call back about bulk bookings",
+                run_id=None,
+                item_kind=ItemKind.THREAD,
+                item_id="nerangmotors.example",
+            ),
+        )
+    model.requests.clear()
+
+    with pytest.raises(RefusedError) as refused:
+        draft_from_handoff(perfect_score, handoff.id, "Offer a call on Monday", DRAFTED_AT, model)
+
+    assert refused.value.reason == (
+        "Nerang Motors was contacted outside the pipeline, so Thread nerangmotors.example has "
+        f"no email to draft in; resolve Hand-off {handoff.id} with a note instead"
+    )
+    assert model.requests == []
+    assert list_handoffs(perfect_score) == [handoff]
+    assert list_queue(perfect_score) == []
 
 
 def test_a_stop_on_a_logged_contacts_thread_suppresses_its_business(

@@ -9,13 +9,15 @@
     outreach thread <client> <thread> [--clients DIR]
     outreach handoffs <client> [--clients DIR]
     outreach resolve <client> <hand-off> --note TEXT [--clients DIR]
+    outreach draft <client> <hand-off> --guidance TEXT [--clients DIR]
     outreach runs <client> [--clients DIR]
     outreach serve <client> [--clients DIR] [--host HOST] [--port PORT]
 
-A Client is named by its folder under the clients folder. Approval and editing read the clock
-here, or in the API `serve` starts, and pass the time to the core; nothing else does. A run asks
-the real model, set up from the project's environment file (.env; see .env.example). The same
-file says whether a run opens its Hand-offs through the MCP server (outreach-mcp) or directly.
+A Client is named by its folder under the clients folder. Approval, editing and drafting from a
+Hand-off read the clock here, or in the API `serve` starts, and pass the time to the core;
+nothing else does. A run, and drafting from a Hand-off, ask the real model, set up from the
+project's environment file (.env; see .env.example). The same file says whether a run opens its
+Hand-offs through the MCP server (outreach-mcp) or directly.
 """
 
 import argparse
@@ -31,13 +33,16 @@ import uvicorn
 from outreach import (
     AnthropicModel,
     ClientFolderError,
+    DraftStatus,
     Model,
+    ModelError,
     ModelSettingsError,
     NotFoundError,
     RefusedError,
     RunStatus,
     approve,
     approve_all,
+    draft_from_handoff,
     edit_draft,
     list_handoffs,
     list_outbox,
@@ -49,6 +54,7 @@ from outreach import (
     reject,
     render_approved,
     render_edited,
+    render_guidance_draft,
     render_handoffs,
     render_outbox,
     render_queue,
@@ -57,8 +63,9 @@ from outreach import (
     render_thread,
     resolve_handoff,
     run_day,
+    usage_outside_runs,
 )
-from outreach.api import create_app
+from outreach.api import ENV_FILE, create_app
 from outreach.mcp_server import handoff_opener
 
 _PROJECT = Path(__file__).resolve().parents[2]
@@ -67,7 +74,7 @@ _PROJECT = Path(__file__).resolve().parents[2]
 DEFAULT_CLIENTS_DIR = _PROJECT / "clients"
 
 #: The project's environment file: the API key, and each role's model and prices.
-DEFAULT_ENV_FILE = _PROJECT / ".env"
+DEFAULT_ENV_FILE = ENV_FILE
 
 
 class ExitCode(IntEnum):
@@ -77,9 +84,11 @@ class ExitCode(IntEnum):
     """
 
     COMPLETED = 0
-    #: The run stopped, or could not start. Nothing was drafted; an alert says why.
+    #: The run stopped, or could not start, or a person's action was refused. Nothing was
+    #: drafted; an alert or the refusal says why.
     ERROR = 1
-    #: The run completed with deferred items.
+    #: The run completed with deferred items, or a Draft written from Guidance failed its
+    #: checks and was not queued.
     WARNING = 3
 
 
@@ -124,11 +133,13 @@ def main(
                 resolved = resolve_handoff(folder, args.handoff, args.note)
                 sys.stdout.write(f"Hand-off {resolved.id} resolved: {resolved.note}\n")
                 return ExitCode.COMPLETED
+            case "draft":
+                return _draft(folder, args.handoff, args.guidance, model or _real_model(env_file))
             case "runs":
-                sys.stdout.write(render_runs(list_runs(folder)))
+                sys.stdout.write(render_runs(list_runs(folder), usage_outside_runs(folder)))
                 return ExitCode.COMPLETED
             case "serve":
-                return _serve(folder, args.host, args.port)
+                return _serve(folder, args.host, args.port, env_file)
         opener = handoff_opener(env_file)
         result = run_day(folder, args.run_date, model or _real_model(env_file), opener)
     except (ClientFolderError, ModelSettingsError, NotFoundError) as error:
@@ -136,6 +147,11 @@ def main(
         return ExitCode.ERROR
     except RefusedError as refusal:
         sys.stderr.write(f"refused: {refusal.reason}\n")
+        return ExitCode.ERROR
+    except ModelError as error:
+        sys.stderr.write(
+            f"error: the model gave no usable answer, so nothing was changed: {error}\n"
+        )
         return ExitCode.ERROR
     if result.alert is not None:
         sys.stderr.write(
@@ -182,15 +198,26 @@ def _edit(folder: Path, draft_id: int, body_file: Path | None) -> ExitCode:
     return ExitCode.COMPLETED
 
 
-def _serve(folder: Path, host: str, port: int) -> ExitCode:
-    """Serve the API and the built dashboard for one Client until stopped. No Node is needed."""
+def _draft(folder: Path, handoff_id: int, guidance: str, model: Model) -> ExitCode:
+    """Draft from a Hand-off's Guidance at the time on the clock now: a person's action. A Draft
+    that fails its checks is not queued, and ends with the warning code."""
+    result = draft_from_handoff(folder, handoff_id, guidance, _now(), model)
+    sys.stdout.write(render_guidance_draft(handoff_id, result))
+    return ExitCode.WARNING if result.draft.status is DraftStatus.FAILED else ExitCode.COMPLETED
+
+
+def _serve(folder: Path, host: str, port: int, env_file: Path) -> ExitCode:
+    """Serve the API and the built dashboard for one Client until stopped. No Node is needed.
+    Drafting from a Hand-off through it asks the real model, set up from ``env_file`` when first
+    asked."""
     identity = read_identity(folder)
     sys.stdout.write(
         f"Serving the dashboard for {identity.name} at http://{host}:{port}/\n"
         "Nothing is sent from here. Press Ctrl+C to stop.\n"
     )
     sys.stdout.flush()
-    uvicorn.run(create_app(folder), host=host, port=port, log_level="warning")
+    app = create_app(folder, env_file=env_file)
+    uvicorn.run(app, host=host, port=port, log_level="warning")
     return ExitCode.COMPLETED
 
 
@@ -265,6 +292,17 @@ def _parser() -> argparse.ArgumentParser:
     )
     resolve.add_argument("handoff", type=int, help="the Hand-off's number, as handoffs lists it")
     resolve.add_argument("--note", required=True, help="what was done about it")
+    draft = commands.add_parser(
+        "draft",
+        parents=[client],
+        help="answer an open Hand-off: the Writer drafts an email from your Guidance",
+    )
+    draft.add_argument("handoff", type=int, help="the Hand-off's number, as handoffs lists it")
+    draft.add_argument(
+        "--guidance",
+        required=True,
+        help="what the email should say, in your words; used for this Draft only",
+    )
     commands.add_parser(
         "runs",
         parents=[client],
