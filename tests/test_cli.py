@@ -58,7 +58,7 @@ def test_run_prints_each_reply_before_the_prospects_with_its_outcome_and_reason(
     assert status == ExitCode.COMPLETED
     assert "Read: 2 Prospects, 5 replies" in report
     [outcomes] = [line for line in report.splitlines() if line.startswith("Outcomes: ")]
-    for tally in ("draft 1", "skip 1", "stop 1", "nothing to answer 4"):
+    for tally in ("draft 1", "skip 1", "hand off 4", "stop 1"):
         assert tally in outcomes
     replies, prospects = ["B-01", "B-02", "B-03", "B-09", "B-14"], ["B-15", "B-16"]
     assert [row.split()[0] for row in rows] == [*replies, *prospects]

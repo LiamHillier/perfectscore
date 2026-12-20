@@ -73,31 +73,26 @@ export function deferredCount(run: Run): number {
   return run.outcomes?.deferred ?? 0
 }
 
+/** How each run status is shown: what it says of a run, and its tone. One entry per status, so tsc
+ * names a status left out. */
+const RUN_STATUSES: Record<Schemas['RunStatus'], { said: (run: Run) => string; tone: Tone }> = {
+  completed: { said: () => 'completed', tone: 'green' },
+  'completed with deferred items': { said: (run) => `completed, ${deferredCount(run)} deferred`, tone: 'amber' },
+  stopped: { said: () => 'stopped', tone: 'red' },
+}
+
 /** The status pill of a run in the list. */
 export function runStatus(run: Run): { label: string; tone: Tone } {
-  switch (run.status) {
-    case 'completed':
-      return { label: 'Completed', tone: 'green' }
-    case 'completed with deferred items':
-      return { label: `Completed, ${deferredCount(run)} deferred`, tone: 'amber' }
-    case 'stopped':
-      return { label: 'Stopped', tone: 'red' }
-  }
+  const { said, tone } = RUN_STATUSES[run.status]
+  return { label: sentence(said(run)), tone }
 }
 
 /** The latest run's date and status, as the top bar shows it on every screen. */
 export function latestRunPill(runs: Run[]): { label: string; tone: Tone } {
   const run = latestRun(runs)
   if (run === undefined) return { label: 'No runs yet', tone: 'neutral' }
-  const of = `Run of ${longDate(run.run_date)}`
-  switch (run.status) {
-    case 'completed':
-      return { label: `${of} completed`, tone: 'green' }
-    case 'completed with deferred items':
-      return { label: `${of} completed, ${deferredCount(run)} deferred`, tone: 'amber' }
-    case 'stopped':
-      return { label: `${of} stopped`, tone: 'red' }
-  }
+  const { said, tone } = RUN_STATUSES[run.status]
+  return { label: `Run of ${longDate(run.run_date)} ${said(run)}`, tone }
 }
 
 /** Calls, tokens and cost summed over roles. */
@@ -250,8 +245,6 @@ export function outcomePill(outcome: Outcome): { label: string; tone: Tone; dot:
       return { label: 'Deferred', tone: 'amber', dot: true }
     case 'withdrawn':
       return { label: 'Withdrawn', tone: 'neutral', dot: true }
-    case 'nothing to answer':
-      return { label: 'Nothing to answer', tone: 'neutral', dot: true }
     case 'eligible':
       return { label: 'Eligible', tone: 'neutral', dot: true }
   }

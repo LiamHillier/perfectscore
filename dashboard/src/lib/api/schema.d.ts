@@ -618,7 +618,7 @@ export interface components {
          * @description What sent an item to a person.
          * @enum {string}
          */
-        HandOffCause: "draft check" | "reviewer" | "decider unsure" | "unknown thread" | "suppressed sender" | "hand-off topic" | "uncovered question" | "agent";
+        HandOffCause: "draft check" | "reviewer" | "decider unsure" | "unknown thread" | "suppressed sender" | "hand-off topic" | "uncovered question" | "nothing asked" | "agent";
         /**
          * HandOffGuidance
          * @description What a person types on an open Hand-off to tell the Writer what to say: their own answer,
@@ -734,7 +734,7 @@ export interface components {
          * @description What a run decided for an item.
          * @enum {string}
          */
-        Outcome: "eligible" | "draft" | "skip" | "hand off" | "stop" | "draft and hand off" | "nothing to answer" | "deferred" | "fact changed" | "withdrawn";
+        Outcome: "eligible" | "draft" | "skip" | "hand off" | "stop" | "draft and hand off" | "deferred" | "fact changed" | "withdrawn";
         /**
          * Problem
          * @description Why a request was refused or found nothing, in one line.

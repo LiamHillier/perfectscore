@@ -159,7 +159,7 @@ class SystemRule(StrEnum):
     HANDOFF_TOPIC = "Hand-off topic"
     #: A reply asked a question the Fact sheet does not cover, on no Hand-off topic.
     NOT_ON_FACT_SHEET = "Not on the Fact sheet"
-    #: A reply that is not a Stop asked nothing.
+    #: A reply that is not a Stop asked nothing, so it went to a person.
     NOTHING_ASKED = "Nothing asked"
     #: The item's Draft failed a code check, so it went to a person.
     DRAFT_CHECK = "Draft check"

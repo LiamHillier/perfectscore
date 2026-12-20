@@ -1667,6 +1667,7 @@
           "suppressed sender",
           "hand-off topic",
           "uncovered question",
+          "nothing asked",
           "agent"
         ],
         "title": "HandOffCause",
@@ -1943,7 +1944,6 @@
           "hand off",
           "stop",
           "draft and hand off",
-          "nothing to answer",
           "deferred",
           "fact changed",
           "withdrawn"

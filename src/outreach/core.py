@@ -198,7 +198,8 @@ def run_day(
     Replies come next, before any Prospect. Each is appended to its Thread and checked for a
     Stop: the Client's Stop keywords in code, then the Decider. A Stop Suppresses the
     Business for good; nothing is drafted in answer. A reply naming no Thread, from a
-    Suppressed Business, or that the Decider is unsure about, is passed to a person.
+    Suppressed Business, that the Decider is unsure about, or that asks nothing, is passed to a
+    person.
     Otherwise the Decider reads it against its Thread: each question the Fact sheet covers is
     answered in a reply Draft, written with the whole Thread as context and put through the
     same checks as any Draft; each it does not, and each on a Hand-off topic, goes to a person
@@ -585,10 +586,10 @@ def _read_reply(
     """Match a reply to its Thread and read it: the Stop keyword check in code first, then the
     Decider, against ``so_far`` (the Thread's messages before it) and the Fact sheet in force.
 
-    A reply naming no Thread, from a Suppressed Business, or that the Decider is unsure about,
-    goes to a person. Otherwise each question it asks is answered from the Fact sheet, when the
-    Fact sheet covers it, or goes to a person as a Hand-off of its own. A reply the Decider
-    gives no usable answer about is deferred.
+    A reply naming no Thread, from a Suppressed Business, that the Decider is unsure about, or
+    that asks nothing, goes to a person. Otherwise each question it asks is answered from the Fact
+    sheet, when the Fact sheet covers it, or goes to a person as a Hand-off of its own. A reply
+    the Decider gives no usable answer about is deferred.
     """
     business = next((b for b in businesses.values() if b.thread == reply.thread), None)
     if business is None:
@@ -682,13 +683,19 @@ def _read_reply(
             handoffs=(_ReplyHandOff(HandOffCause.DECIDER_UNSURE, reading.reason),),
         )
     if not reading.questions:
+        # Every reply that is not a Stop and is not answered reaches a person.
         return _ReadReply(
             reply=reply,
             business=business,
             decision=decided(
-                outcome=Outcome.NOTHING_TO_ANSWER,
+                outcome=Outcome.HAND_OFF,
                 rule=SystemRule.NOTHING_ASKED,
-                reason=reading.reason,
+                reason=f"{reading.reason}, so passed to a person",
+            ),
+            handoffs=(
+                _ReplyHandOff(
+                    HandOffCause.NOTHING_ASKED, f"Asks nothing to answer: {reading.reason}"
+                ),
             ),
         )
     covered = [question for question in reading.questions if question.covered]

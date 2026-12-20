@@ -3,6 +3,8 @@ import type { Schemas } from '@/lib/api/client'
 import { longDate, plural, sentence, shortDate, time } from '@/lib/format'
 import { describingFields, fieldLabel, fieldValue } from '@/lib/prospect'
 
+import { HAND_OFF_CAUSES, type HandOffSeen } from './lists'
+
 /**
  * A Thread as the screen lays it out, worked out from one read of the Thread. Every line here
  * is composed from stored fields: no model writes text only for display.
@@ -462,45 +464,12 @@ function topicOf(handOff: HandOff): string | undefined {
 }
 
 /** Why a Hand-off came to a person, in one sentence, from its cause and what is stored on it. */
-export function handOffExplanation(
-  thread: Thread,
-  handOff: HandOff,
-  { marked, failedAbove }: { marked: boolean; failedAbove: boolean },
-): string {
+export function handOffExplanation(thread: Thread, handOff: HandOff, seen: HandOffSeen): string {
   const topic = topicOf(handOff)
-  let why: string
-  if (topic) why = `${sentence(topic)} is a listed Hand-off topic, so it always comes to a person.`
-  else {
-    switch (handOff.cause) {
-      case 'uncovered question':
-        why = `${marked ? 'The highlighted question' : 'Their question'} is not answered by the Fact sheet, so it came to a person.`
-        break
-      case 'draft check':
-      case 'reviewer':
-        why = failedAbove
-          ? 'The Draft above was stopped before the Approval queue, so it came to a person.'
-          : 'A Draft written for this failed a check, so it came to a person.'
-        break
-      case 'decider unsure':
-        why =
-          handOff.item_kind === 'prospect'
-            ? 'The Decider could not tell whether this Prospect fits, so it came to a person.'
-            : 'The Decider could not tell how to answer this, so it came to a person.'
-        break
-      case 'unknown thread':
-        why = 'The reply names a Thread that does not exist, so it came to a person.'
-        break
-      case 'suppressed sender':
-        why = 'The sender is Suppressed, so nothing more is written to them.'
-        break
-      case 'agent':
-        why = 'Another agent passed this to a person.'
-        break
-      default:
-        why = 'It came to a person.'
-    }
-  }
-  if (failedAbove || handOff.cause === 'unknown thread' || handOff.cause === 'suppressed sender') {
+  const why = topic
+    ? `${sentence(topic)} is a listed Hand-off topic, so it always comes to a person.`
+    : HAND_OFF_CAUSES[handOff.cause].explanation(handOff, seen)
+  if (seen.failedAbove || handOff.cause === 'unknown thread' || handOff.cause === 'suppressed sender') {
     return why
   }
   // A Draft written for the same reply answered its other questions: say so, and say which.
@@ -524,23 +493,7 @@ export function handOffExplanation(
 export function handOffWhy(handOff: HandOff): string {
   const topic = topicOf(handOff)
   if (topic) return `${sentence(topic)} is a listed Hand-off topic`
-  switch (handOff.cause) {
-    case 'draft check':
-    case 'reviewer':
-      return 'A Draft that fails a check goes to a person'
-    case 'uncovered question':
-      return 'The Fact sheet does not answer the question'
-    case 'hand-off topic':
-      return 'It is on a listed Hand-off topic'
-    case 'decider unsure':
-      return 'The Decider was unsure'
-    case 'unknown thread':
-      return 'The reply names a Thread that does not exist'
-    case 'suppressed sender':
-      return 'The sender is Suppressed'
-    case 'agent':
-      return 'Another agent asked for a person'
-  }
+  return HAND_OFF_CAUSES[handOff.cause].why
 }
 
 /** Who opened a Hand-off: the run, by its date, or another agent. */

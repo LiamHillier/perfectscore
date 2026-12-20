@@ -124,9 +124,6 @@ class Outcome(StrEnum):
     #: A reply with questions the Fact sheet covers, answered in a Draft, and others it does
     #: not, each passed to a person as a Hand-off.
     DRAFT_AND_HAND_OFF = "draft and hand off"
-    #: A reply that is not a Stop and asks nothing. It is added to its Thread; nothing is
-    #: drafted in answer and nothing is passed to a person.
-    NOTHING_TO_ANSWER = "nothing to answer"
     #: A model gave no usable answer. Not processed: a later run of its date takes it up.
     DEFERRED = "deferred"
     #: A Fact change was applied: the Fact's new detail is in force from this run on.
@@ -570,6 +567,9 @@ class HandOffCause(StrEnum):
     HANDOFF_TOPIC = "hand-off topic"
     #: A reply asked a question the Fact sheet does not cover, on no Hand-off topic.
     UNCOVERED_QUESTION = "uncovered question"
+    #: A reply that is not a Stop asked nothing, so there is nothing to answer from the Fact sheet;
+    #: a person reads it.
+    NOTHING_ASKED = "nothing asked"
     #: Another agent passed it to a person, through the MCP server, with its own summary.
     AGENT = "agent"
 

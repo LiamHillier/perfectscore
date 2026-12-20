@@ -242,7 +242,11 @@ def test_a_redraft_that_fails_its_checks_goes_to_a_person_and_the_old_draft_stay
         "Used Booking time, which changed on 2026-12-22; "
         "the redraft failed its checks and went to a person: "
     )
-    [handoff] = [h for h in list_handoffs(perfect_score) if h.thread == "B-01"]
+    [handoff] = [
+        h
+        for h in list_handoffs(perfect_score)
+        if h.thread == "B-01" and h.cause is not HandOffCause.NOTHING_ASKED
+    ]
     assert (handoff.cause, handoff.item_kind, handoff.item_id) == (
         HandOffCause.DRAFT_CHECK,
         ItemKind.DRAFT,

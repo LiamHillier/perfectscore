@@ -35,7 +35,7 @@ ELIGIBLE: dict[str, object] = {
 PASSES: dict[str, object] = {"verdict": "pass", "reason": "Every claim is on the fact sheet"}
 
 #: What the fake Decider decides about a reply unless a test scripts otherwise: not a Stop,
-#: and asking nothing, so nothing is drafted in answer and nothing goes to a person.
+#: and asking nothing, so nothing is drafted in answer and a person reads it.
 NOT_A_STOP: dict[str, object] = {
     "outcome": "not_stop",
     "reason": "Not a request to stop, and asks nothing",
