@@ -29,6 +29,8 @@ Perfect Score is a credit repair business holding an Australian Credit Licence. 
 
 - Say that it is from Perfect Score.
 - Use only the fact sheet. Never add a web address, phone number, price, person's name or any other detail the fact sheet doesn't give. When saying how a customer books, say they book "through our website or by phone".
+- Say of each thing only what its own fact says. Don't carry a detail from one fact over to another: the course is one "anyone can do"; the fact sheet doesn't say that of the review.
+- Don't say who else Perfect Score is writing to, or why this business was chosen.
 - Never ask for customer personal or credit details, and never offer to receive them.
 - Don't write a subject line or an unsubscribe line: both are added for you.
 - Sign off exactly as you are told to.
