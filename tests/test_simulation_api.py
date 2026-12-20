@@ -25,7 +25,7 @@ SIMULATION = f"{CLIENT}/simulation"
 def serve(client_folder: Path, model: Model) -> TestClient:
     """The API for the folder with the clock stopped, the given model in place of the real one,
     and a run's Hand-offs opened directly."""
-    app = create_app(client_folder)
+    app = create_app(client_folder.parent)
 
     def stopped_clock() -> Clock:
         return lambda: APPROVED_AT
@@ -153,7 +153,7 @@ def test_with_no_model_settings_a_run_is_refused_with_the_reason_and_nothing_cha
     perfect_score: Path, tmp_path: Path
 ) -> None:
     missing = tmp_path / "no-such-folder" / ".env"
-    with TestClient(create_app(perfect_score, env_file=missing)) as api:
+    with TestClient(create_app(perfect_score.parent, env_file=missing)) as api:
         response = api.post(f"{SIMULATION}/run-next")
 
     assert response.status_code == 503
@@ -172,7 +172,7 @@ def test_running_again_without_the_fact_sheet_needs_no_model_settings(
     run_day(perfect_score, DAY_2, model)
     missing = tmp_path / "no-such-folder" / ".env"
 
-    with TestClient(create_app(perfect_score, env_file=missing)) as api:
+    with TestClient(create_app(perfect_score.parent, env_file=missing)) as api:
         response = api.post(f"{SIMULATION}/run-again-without-fact-sheet")
 
     assert response.status_code == 200

@@ -1,4 +1,5 @@
-"""`outreach serve <client>`: one process serving the API and the built dashboard."""
+"""`outreach serve [client]`: one process serving the API and the built dashboard for every
+Client in the clients folder."""
 
 import re
 from pathlib import Path
@@ -7,19 +8,38 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from outreach import ClientFolderError
+from outreach import ClientFolderError, NotFoundError
 from outreach.api import DASHBOARD_DIST, create_app
 from outreach.cli import ExitCode, main, server_config
+from tests.made_up_client import make_tidewater
 
 
-def test_serve_serves_the_named_client_on_this_machine(clients_dir: Path) -> None:
-    config = server_config(["serve", "perfect-score", "--clients", str(clients_dir)])
+def test_serve_serves_every_client_on_this_machine_and_opens_on_the_first_by_name(
+    clients_dir: Path,
+) -> None:
+    make_tidewater(clients_dir)
+
+    config = server_config(["serve", "--clients", str(clients_dir)])
 
     assert (config.host, config.port) == ("127.0.0.1", 8000)
     assert isinstance(config.app, FastAPI)
     with TestClient(config.app) as client:
-        assert client.get("/api/served-client").json() == {"client": "perfect-score"}
-        assert client.get("/api/clients/perfect-score").json()["name"] == "Perfect Score"
+        listed = client.get("/api/clients").json()
+        assert [entry["client"] for entry in listed["clients"]] == ["perfect-score", "tidewater"]
+        assert listed["opens_on"] == "perfect-score"
+        assert client.get("/api/clients/tidewater").json()["name"] == "Tidewater Home Loans"
+
+
+def test_the_client_serve_names_is_the_one_the_dashboard_opens_on(clients_dir: Path) -> None:
+    make_tidewater(clients_dir)
+
+    config = server_config(["serve", "tidewater", "--clients", str(clients_dir)])
+
+    assert isinstance(config.app, FastAPI)
+    with TestClient(config.app) as client:
+        listed = client.get("/api/clients").json()
+    assert [entry["client"] for entry in listed["clients"]] == ["perfect-score", "tidewater"]
+    assert listed["opens_on"] == "tidewater"
 
 
 def test_serve_takes_the_host_and_port_it_is_given(clients_dir: Path) -> None:
@@ -33,13 +53,26 @@ def test_serve_takes_the_host_and_port_it_is_given(clients_dir: Path) -> None:
 def test_serve_names_a_client_that_has_no_folder_and_starts_nothing(
     clients_dir: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    with pytest.raises(ClientFolderError):
+    with pytest.raises(NotFoundError):
         server_config(["serve", "nobody", "--clients", str(clients_dir)])
 
     status = main(["serve", "nobody", "--clients", str(clients_dir)])
 
     assert status == ExitCode.ERROR
-    assert "nobody" in capsys.readouterr().err
+    assert "there is no Client nobody in the clients folder" in capsys.readouterr().err
+
+
+def test_serve_with_no_clients_folder_says_so_and_starts_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    missing = tmp_path / "no-such-folder"
+    with pytest.raises(ClientFolderError):
+        server_config(["serve", "--clients", str(missing)])
+
+    status = main(["serve", "--clients", str(missing)])
+
+    assert status == ExitCode.ERROR
+    assert "there is no clients folder here" in capsys.readouterr().err
 
 
 # --- The built dashboard ---------------------------------------------------------------------
@@ -47,7 +80,7 @@ def test_serve_names_a_client_that_has_no_folder_and_starts_nothing(
 
 @pytest.fixture
 def served(perfect_score: Path) -> TestClient:
-    return TestClient(create_app(perfect_score))
+    return TestClient(create_app(perfect_score.parent))
 
 
 def test_the_dashboard_is_served_from_its_built_files(served: TestClient) -> None:

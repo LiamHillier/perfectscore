@@ -28,7 +28,7 @@ B14_EMAIL = "partners@gcbizacc.example"
 def api(perfect_score: Path, model: FakeModel) -> Iterator[TestClient]:
     """The API serving the temporary Perfect Score folder, with its clock stopped and the fake
     model in place of the real one."""
-    app = create_app(perfect_score)
+    app = create_app(perfect_score.parent)
 
     def stopped_clock() -> Clock:
         return lambda: APPROVED_AT

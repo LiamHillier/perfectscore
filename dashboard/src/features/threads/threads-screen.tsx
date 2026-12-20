@@ -34,8 +34,8 @@ import { ThreadView } from './thread-view'
  */
 export function ThreadsScreen() {
   const client = useClient()
-  const search = useSearch({ from: '/threads' })
-  const navigate = useNavigate({ from: '/threads' })
+  const search = useSearch({ from: '/clients/$client/threads' })
+  const navigate = useNavigate({ from: '/clients/$client/threads' })
   const rows = useSuspenseQuery(clientQueries.threads(client)).data
   const outbox = useSuspenseQuery(clientQueries.outbox(client)).data
   // What a person did to each Draft here, so the Thread shows the result after the lists move on.
@@ -149,7 +149,7 @@ function ThreadRows({
   filter: Filter
   picked: string | undefined
 }) {
-  const navigate = useNavigate({ from: '/threads' })
+  const navigate = useNavigate({ from: '/clients/$client/threads' })
   if (rows.length === 0) return <Empty />
   return (
     <ul aria-label="Threads" className="m-0 list-none p-0">
@@ -189,7 +189,7 @@ function RowPills({ row }: { row: ThreadRow }) {
 }
 
 function OutboxRows({ outbox, picked }: { outbox: OutboxEntry[]; picked: string | undefined }) {
-  const navigate = useNavigate({ from: '/threads' })
+  const navigate = useNavigate({ from: '/clients/$client/threads' })
   const kinds = outboxKinds(outbox)
   if (outbox.length === 0) return <Empty />
   return (

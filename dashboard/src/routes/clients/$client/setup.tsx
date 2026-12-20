@@ -1,0 +1,11 @@
+import { createFileRoute } from '@tanstack/react-router'
+
+import { SetupScreen } from '@/features/setup/setup-screen'
+import { clientQueries } from '@/lib/queries'
+
+export const Route = createFileRoute('/clients/$client/setup')({
+  loader: async ({ context: { queryClient }, params: { client } }) => {
+    await queryClient.ensureQueryData(clientQueries.setup(client))
+  },
+  component: SetupScreen,
+})

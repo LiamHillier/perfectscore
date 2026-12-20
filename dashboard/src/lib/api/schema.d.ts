@@ -4,7 +4,7 @@
  */
 
 export interface paths {
-    "/api/served-client": {
+    "/api/clients": {
         parameters: {
             query?: never;
             header?: never;
@@ -12,10 +12,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Served Client
-         * @description The Client this process was started for.
+         * Get Clients
+         * @description Every folder in the clients folder holding an identity file, by folder name, read fresh:
+         *     each with the name and short line its identity file gives, or its folder's name and why the
+         *     file fails validation. And the Client the dashboard opens on.
          */
-        get: operations["served_client"];
+        get: operations["get_clients"];
         put?: never;
         post?: never;
         delete?: never;
@@ -450,6 +452,16 @@ export interface components {
             reason: string;
         };
         /**
+         * ClientList
+         * @description Every Client in the clients folder, by folder name, and the one the dashboard opens on.
+         */
+        ClientList: {
+            /** Clients */
+            clients: components["schemas"]["ListedClient"][];
+            /** Opens On */
+            opens_on: string | null;
+        };
+        /**
          * ClientName
          * @description The Client's name as it must appear, and the short line shown under it, if any.
          */
@@ -659,6 +671,20 @@ export interface components {
          * @enum {string}
          */
         ItemKind: "prospect" | "reply" | "fact change" | "draft" | "thread";
+        /**
+         * ListedClient
+         * @description A Client in the clients folder, as the dashboard's switcher lists it.
+         */
+        ListedClient: {
+            /** Client */
+            client: string;
+            /** Name */
+            name: string;
+            /** Tagline */
+            tagline: string | null;
+            /** Problem */
+            problem: string | null;
+        };
         /**
          * Message
          * @description One message in a Thread.
@@ -903,14 +929,6 @@ export interface components {
          */
         RunStatus: "completed" | "completed with deferred items" | "stopped";
         /**
-         * ServedClient
-         * @description The Client this process serves, named as the API names it: its folder's name.
-         */
-        ServedClient: {
-            /** Client */
-            client: string;
-        };
-        /**
          * Setup
          * @description What the pipeline works from for one Client, as its folder holds it now. A part is None
          *     when its file fails validation; ``problems`` says why.
@@ -1131,7 +1149,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    served_client: {
+    get_clients: {
         parameters: {
             query?: never;
             header?: never;
@@ -1146,7 +1164,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ServedClient"];
+                    "application/json": components["schemas"]["ClientList"];
                 };
             };
         };
@@ -1169,6 +1187,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClientName"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             /** @description Not Found */
@@ -1209,6 +1236,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ThreadSummary"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             /** @description Not Found */
@@ -1252,6 +1288,15 @@ export interface operations {
                     "application/json": components["schemas"]["Thread"];
                 };
             };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -1292,6 +1337,15 @@ export interface operations {
                     "application/json": components["schemas"]["OutboxEntry"][];
                 };
             };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -1330,6 +1384,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunLog"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             /** @description Not Found */
@@ -1373,6 +1436,15 @@ export interface operations {
                     "application/json": components["schemas"]["RunDecision"][];
                 };
             };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -1411,6 +1483,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Setup"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             /** @description Not Found */
@@ -1453,6 +1534,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApproveAllResult"];
                 };
             };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -1492,6 +1582,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OutboxEntry"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             /** @description Not Found */
@@ -1548,6 +1647,15 @@ export interface operations {
                     "application/json": components["schemas"]["Draft"];
                 };
             };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -1595,6 +1703,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
             };
             /** @description Not Found */
             404: {
@@ -1648,6 +1765,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GuidanceDraft"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             /** @description Not Found */
@@ -1722,6 +1848,15 @@ export interface operations {
                     "application/json": components["schemas"]["HandOff"];
                 };
             };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -1771,6 +1906,15 @@ export interface operations {
                     "application/json": components["schemas"]["Simulation"];
                 };
             };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -1809,6 +1953,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             /** @description Not Found */
@@ -1869,6 +2022,15 @@ export interface operations {
                     "application/json": components["schemas"]["RunResult"];
                 };
             };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -1915,6 +2077,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
             };
             /** @description Not Found */
             404: {

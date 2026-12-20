@@ -60,7 +60,7 @@ export function SimulationControl() {
     const line = runOutcomeLine(result, client)
     setSaid(line === null ? null : { text: line, failed: result.status === 'stopped' })
     if (result.run_id !== null && result.run_id !== undefined) {
-      void navigate({ to: '/runs', search: { run: result.run_id } })
+      void navigate({ to: '/clients/$client/runs', params: { client }, search: { run: result.run_id } })
     }
   }
   const run = () => {
@@ -102,7 +102,7 @@ export function SimulationControl() {
         onConfirm={() => {
           setSaid(null)
           startOver.mutate(undefined, {
-            onSuccess: () => void navigate({ to: '/runs', search: {} }),
+            onSuccess: () => void navigate({ to: '/clients/$client/runs', params: { client }, search: {} }),
             onError: failed,
           })
         }}

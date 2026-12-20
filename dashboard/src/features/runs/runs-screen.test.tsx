@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 
 import type { Schemas } from '@/lib/api/client'
-import { json, renderApp, stubApi } from '@/test/harness'
+import { clientList, json, renderApp, stubApi } from '@/test/harness'
 
 const CLIENT = '/api/clients/perfect-score'
 
@@ -75,7 +75,7 @@ const day2: Schemas['RunDecision'][] = [
 
 test('Runs lists every run, opens the latest, and shows what a picked run decided and cost', async () => {
   const requests = stubApi({
-    'GET /api/served-client': json(200, { client: 'perfect-score' }),
+    'GET /api/clients': clientList('perfect-score'),
     [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
     [`GET ${CLIENT}/threads`]: json(200, []),
     [`GET ${CLIENT}/outbox`]: json(200, []),
@@ -84,7 +84,7 @@ test('Runs lists every run, opens the latest, and shows what a picked run decide
     [`GET ${CLIENT}/runs/2/decisions`]: json(200, day2),
   })
 
-  const { router } = renderApp('/runs')
+  const { router } = renderApp('/clients/perfect-score/runs')
 
   expect(await screen.findByRole('heading', { level: 1, name: 'Runs' })).toBeInTheDocument()
   // The top bar names the latest run on every screen.
@@ -120,7 +120,7 @@ test('Runs lists every run, opens the latest, and shows what a picked run decide
   expect(within(decisions).getAllByRole('row')).toHaveLength(9)
   expect(within(decisions).getByRole('link', { name: 'Coastal Home Loans' })).toHaveAttribute(
     'href',
-    '/threads?filter=all&thread=B-03',
+    '/clients/perfect-score/threads?filter=all&thread=B-03',
   )
   const nerangRow = within(decisions).getByText('Nerang Motors').closest('tr')!
   expect(within(nerangRow).queryByRole('link')).not.toBeInTheDocument()
