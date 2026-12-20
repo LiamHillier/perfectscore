@@ -1,0 +1,24 @@
+Runs: 3
+
+Run 1  2026-12-21  completed
+Read: 14 Prospects, 0 replies
+Outcomes: draft 6, skip 8
+Role      Model              Calls  Tokens in  Tokens out     Cost
+Decider   claude-haiku-5-5       6      6,470         458  $0.0009
+Writer    claude-sonnet-5-5      6     12,491       1,343  $0.0384
+Reviewer  claude-sonnet-5-5      6      7,043         394  $0.0180
+Total                           18     26,004       2,195  $0.0573
+
+Run 2  2026-12-22  completed
+Read: 2 Prospects, 5 replies
+Outcomes: draft 3, skip 1, hand off 1, stop 1, draft and hand off 1, fact changed 1
+Role      Model              Calls  Tokens in  Tokens out     Cost
+Decider   claude-haiku-5-5       5      9,127         658  $0.0012
+Writer    claude-sonnet-5-5      4      9,542         639  $0.0255
+Reviewer  claude-sonnet-5-5      4      4,577         410  $0.0133
+Total                           13     23,246       1,707  $0.0400
+
+Run 3  2026-12-22  stopped
+Alert: C:\Users\hilli\Desktop\Projects\perfectscore\.claude\worktrees\agent-a7eb71ece5584802e\clients\perfect-score\fact-sheet.csv: file is missing
+Alert file: C:\Users\hilli\Desktop\Projects\perfectscore\.claude\worktrees\agent-a7eb71ece5584802e\clients\perfect-score\alerts\2026-12-22-run-3.txt
+Read: 0 Prospects, 0 replies
