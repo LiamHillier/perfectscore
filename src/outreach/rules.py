@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
+from datetime import date
 from enum import StrEnum
 
 from outreach.domain import Business, Decision, ItemKind, Outcome, Prospect, RuleFailure
@@ -128,6 +129,8 @@ class SystemRule(StrEnum):
     REVIEWER = "Reviewer"
     #: A model gave no usable answer about the item, so it was deferred.
     MODEL_ERROR = "Model error"
+    FACT_CHANGE = "Fact change"
+    WITHDRAWN = "Withdrawn"
 
 
 @dataclass(frozen=True)
@@ -139,6 +142,9 @@ class FieldRule:
     check: Check
     #: The one-line reason for a skip; ``{value}`` becomes the Prospect's value for the field.
     reason: str
+    #: Whether it is about the Business itself, such as whether it still trades: a later list
+    #: naming a Business with a Draft waiting, in a row that fails it, withdraws that Draft.
+    withdraws_queued_draft: bool = False
 
     def failure(self, prospect: Prospect) -> RuleFailure | None:
         value = prospect.fields[self.field]
@@ -200,6 +206,29 @@ def contact_refusal(business: Business, do_not_contact: Set[str]) -> str | None:
     """
     if business.domain in do_not_contact:
         return f"{business.name} is on the do-not-contact list"
+    return None
+
+
+def closure(
+    business: Business,
+    prospects: Sequence[Prospect],
+    field_rules: Sequence[FieldRule],
+    listed_on: date,
+) -> str | None:
+    """Why a later list says a Business no longer holds, in one line; None if it doesn't.
+
+    It does when a row of the list at the Business fails a Field rule about the Business
+    itself (one marked as withdrawing a queued Draft), such as whether it still trades.
+    """
+    for prospect in prospects:
+        if prospect.domain != business.domain:
+            continue
+        for rule in field_rules:
+            if rule.withdraws_queued_draft and (failure := rule.failure(prospect)) is not None:
+                return (
+                    f"{prospect.id} in the list of {listed_on.isoformat()} fails {failure.rule}: "
+                    f"{failure.reason}"
+                )
     return None
 
 

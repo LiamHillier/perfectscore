@@ -17,7 +17,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
 
-from outreach.domain import Alert, OutboxEntry, Prospect
+from outreach.domain import Alert, Fact, FactChange, FactSheet, OutboxEntry, Prospect
 from outreach.rules import FieldRule, build_check
 
 # The files of a Client folder.
@@ -28,6 +28,7 @@ FACT_SHEET_FILE = "fact-sheet.csv"
 SKILL_FILE = "SKILL.md"
 INBOX_DIR = "inbox"  # one folder per run date, named YYYY-MM-DD
 PROSPECTS_FILE = "prospects.csv"
+FACT_CHANGES_FILE = "fact-changes.csv"  # in an inbox folder: Facts changed from that date on
 ALERTS_DIR = "alerts"  # written by a stopped run, one file each
 OUTBOX_FILE = "outbox.jsonl"  # appended to by approval, and by nothing else
 
@@ -142,28 +143,74 @@ def read_fact_sheet(folder: Path) -> dict[str, str]:
     path = folder / FACT_SHEET_FILE
     if not path.is_file():
         raise ClientFolderError(path, "file is missing")
-    try:
-        text = path.read_text(encoding="utf-8-sig")
-    except UnicodeDecodeError:
-        raise ClientFolderError(path, "not UTF-8 text") from None
-    except OSError as error:
-        raise ClientFolderError(path, f"cannot be read: {error.strerror}") from None
+    text = _read_text(path)
     if not text.strip():
         raise ClientFolderError(path, "file is empty")
-    facts = _parse_fact_sheet(text, path)
+    facts = _parse_facts(text, path, "detail")
     if not facts:
         raise ClientFolderError(path, "file has no Facts")
     return facts
 
 
-def _parse_fact_sheet(text: str, path: Path) -> dict[str, str]:
-    """Every Fact, refusing anything that would lose or blur one: a detail cut short by an
-    unquoted comma, a blank name or detail, or a Fact given twice."""
+def read_fact_sheet_in_force(folder: Path, run_date: date) -> FactSheet:
+    """The effective Fact sheet for a run date: the Fact sheet file, read fresh by
+    :func:`read_fact_sheet`, with every Fact change dated on or before the run date applied
+    in date order, and in file order within a date. The Fact sheet file is never rewritten.
+
+    Raises ClientFolderError as :func:`read_fact_sheet` does, and when a Fact changes file
+    cannot be used: one that does not parse, or changes a Fact the Fact sheet does not have.
+    """
+    facts = {name: Fact(name, detail) for name, detail in read_fact_sheet(folder).items()}
+    changes = []
+    for dated, path in _fact_changes_files(folder, run_date):
+        text = _read_text(path)
+        if not text.strip():
+            continue
+        for name, detail in _parse_facts(text, path, "new detail").items():
+            if name not in facts:
+                raise ClientFolderError(
+                    path, f"changes the Fact {name!r}, which the Fact sheet does not have"
+                )
+            was = facts[name].detail
+            changes.append(FactChange(dated=dated, fact=name, detail=detail, was=was))
+            facts[name] = Fact(name, detail, changed_on=dated, was=was)
+    return FactSheet(facts=tuple(facts.values()), changes=tuple(changes))
+
+
+def _fact_changes_files(folder: Path, run_date: date) -> list[tuple[date, Path]]:
+    """Each inbox's Fact changes file dated on or before the run date, oldest first."""
+    inbox = folder / INBOX_DIR
+    if not inbox.is_dir():
+        return []
+    found = []
+    for day in inbox.iterdir():
+        try:
+            dated = date.fromisoformat(day.name)
+        except ValueError:
+            continue
+        if dated <= run_date and (day / FACT_CHANGES_FILE).is_file():
+            found.append((dated, day / FACT_CHANGES_FILE))
+    return sorted(found)
+
+
+def _read_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        raise ClientFolderError(path, "not UTF-8 text") from None
+    except OSError as error:
+        raise ClientFolderError(path, f"cannot be read: {error.strerror}") from None
+
+
+def _parse_facts(text: str, path: Path, detail_column: str) -> dict[str, str]:
+    """Every Fact named in a ``fact`` column with its detail, refusing anything that would
+    lose or blur one: a detail cut short by an unquoted comma, a blank name or detail, or a
+    Fact given twice."""
     reader = csv.DictReader(io.StringIO(text), strict=True)
     facts: dict[str, str] = {}
     try:
         header = reader.fieldnames or []
-        missing = [column for column in ("fact", "detail") if column not in header]
+        missing = [column for column in ("fact", detail_column) if column not in header]
         if missing:
             raise ClientFolderError(path, f"no column {', '.join(map(repr, missing))}")
         for row in reader:
@@ -174,11 +221,11 @@ def _parse_fact_sheet(text: str, path: Path) -> dict[str, str]:
                     f"line {line} has more fields than the header; "
                     "a detail holding a comma must be in double quotes",
                 )
-            name, detail = (row["fact"] or "").strip(), (row["detail"] or "").strip()
+            name, detail = (row["fact"] or "").strip(), (row[detail_column] or "").strip()
             if not name:
                 raise ClientFolderError(path, f"line {line} has no fact")
             if not detail:
-                raise ClientFolderError(path, f"line {line} has no detail")
+                raise ClientFolderError(path, f"line {line} has no {detail_column}")
             if name in facts:
                 raise ClientFolderError(path, f"line {line} repeats the Fact {name!r}")
             facts[name] = detail
@@ -237,6 +284,7 @@ class _FieldRuleEntry(BaseModel):
     operator: str
     value: str | list[str] | None = None
     reason: str
+    withdraws_queued_draft: bool = False
 
 
 class _JudgementRuleEntry(BaseModel):
@@ -291,7 +339,13 @@ def _field_rule(entry: _FieldRuleEntry, columns: Mapping[str, str], path: Path) 
         check = build_check(entry.operator, entry.value)
     except ValueError as error:
         raise ClientFolderError(path, f"field rule {entry.name!r}: {error}") from None
-    return FieldRule(name=entry.name, field=entry.field, check=check, reason=entry.reason)
+    return FieldRule(
+        name=entry.name,
+        field=entry.field,
+        check=check,
+        reason=entry.reason,
+        withdraws_queued_draft=entry.withdraws_queued_draft,
+    )
 
 
 def _read_toml(path: Path) -> dict[str, Any]:

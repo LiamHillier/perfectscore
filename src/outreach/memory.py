@@ -21,6 +21,7 @@ from outreach.domain import (
     Decision,
     Draft,
     DraftStatus,
+    Fact,
     HandOff,
     HandOffCause,
     HandOffStatus,
@@ -108,7 +109,8 @@ CREATE TABLE IF NOT EXISTS drafts (
     text TEXT NOT NULL,
     facts_used TEXT NOT NULL,   -- JSON list of Fact names
     status TEXT NOT NULL,       -- a DraftStatus
-    checks TEXT NOT NULL        -- JSON list of {"name", "passed", "reason"}, in the order run
+    checks TEXT NOT NULL,       -- JSON list of {"name", "passed", "reason"}, in the order run
+    withdrawn_reason TEXT       -- why a withdrawn Draft was withdrawn; NULL otherwise
 );
 
 -- Every Hand-off, in the order opened (id).
@@ -146,6 +148,17 @@ CREATE TABLE IF NOT EXISTS messages (
     draft_id INTEGER REFERENCES drafts (id)  -- the approved Draft an email was
 );
 
+-- The Fact sheet in force at each completed run: every Fact, in Fact sheet order (position).
+CREATE TABLE IF NOT EXISTS facts_in_force (
+    run_id INTEGER NOT NULL REFERENCES runs (id),
+    position INTEGER NOT NULL,
+    fact TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    changed_on TEXT,            -- ISO date of the Fact change that set the detail; NULL if none
+    was TEXT,                   -- the detail before that change, word for word
+    PRIMARY KEY (run_id, position)
+);
+
 -- Every approved Draft, in the order approved (id). Only approval writes here.
 CREATE TABLE IF NOT EXISTS outbox (
     id INTEGER PRIMARY KEY,
@@ -160,7 +173,7 @@ CREATE TABLE IF NOT EXISTS outbox (
 
 _SELECT_DRAFTS = (
     "SELECT d.id, b.thread, b.name, d.recipient, d.subject, d.text, d.facts_used, d.status,"
-    " d.checks FROM drafts d JOIN businesses b USING (domain)"
+    " d.checks, d.withdrawn_reason FROM drafts d JOIN businesses b USING (domain)"
 )
 
 _SELECT_HANDOFFS = (
@@ -255,6 +268,40 @@ class Memory:
             ],
         )
 
+    def add_facts_in_force(self, run_id: int, facts: Sequence[Fact]) -> None:
+        self._db.executemany(
+            "INSERT INTO facts_in_force (run_id, position, fact, detail, changed_on, was)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    run_id,
+                    position,
+                    fact.name,
+                    fact.detail,
+                    None if fact.changed_on is None else fact.changed_on.isoformat(),
+                    fact.was,
+                )
+                for position, fact in enumerate(facts)
+            ],
+        )
+
+    def facts_in_force(self, run_id: int) -> list[Fact]:
+        """The Facts a run worked from, in Fact sheet order. A stopped run has none."""
+        rows = self._db.execute(
+            "SELECT fact, detail, changed_on, was FROM facts_in_force WHERE run_id = ?"
+            " ORDER BY position",
+            (run_id,),
+        )
+        return [
+            Fact(
+                name=name,
+                detail=detail,
+                changed_on=None if changed_on is None else date.fromisoformat(changed_on),
+                was=was,
+            )
+            for name, detail, changed_on, was in rows
+        ]
+
     def mark_processed(self, run_date: date, kind: ItemKind, item_ids: Iterable[str]) -> None:
         self._db.executemany(
             "INSERT INTO processed (run_date, item_kind, item_id) VALUES (?, ?, ?)",
@@ -332,6 +379,74 @@ class Memory:
         assert cursor.lastrowid is not None
         return cursor.lastrowid
 
+    def add_draft(
+        self,
+        run_id: int,
+        domain: str,
+        recipient: str,
+        subject: str,
+        text: str,
+        facts_used: Sequence[str],
+        checks: Sequence[CheckResult],
+        status: DraftStatus,
+    ) -> int:
+        """Add a Draft, queued or failed, with every check's result, to the Thread of a
+        Business already drafted for."""
+        cursor = self._db.execute(
+            "INSERT INTO drafts (run_id, domain, recipient, subject, text, facts_used, status,"
+            " checks) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                run_id,
+                domain,
+                recipient,
+                subject,
+                text,
+                json.dumps(list(facts_used)),
+                status,
+                json.dumps([asdict(check) for check in checks]),
+            ),
+        )
+        assert cursor.lastrowid is not None
+        return cursor.lastrowid
+
+    def withdraw_draft(self, draft_id: int, reason: str) -> None:
+        """Mark a Draft withdrawn, with the one line saying why. It can never be approved."""
+        self._db.execute(
+            "UPDATE drafts SET status = ?, withdrawn_reason = ? WHERE id = ?",
+            (DraftStatus.WITHDRAWN, reason, draft_id),
+        )
+
+    def draft(self, draft_id: int) -> Draft | None:
+        """A Draft, whatever its status. None when there is no such Draft."""
+        found = self._drafts("WHERE d.id = ?", (draft_id,))
+        return found[0] if found else None
+
+    def facts_changed_since_written(self, draft_id: int) -> list[str]:
+        """The Facts a Draft used whose detail in force at the latest run date differs from the
+        one in force at the run that wrote it, in the order it named them. A Draft written
+        outside a run has none."""
+        rows = self._db.execute(
+            "SELECT used.value FROM drafts d, json_each(d.facts_used) used"
+            " JOIN facts_in_force written ON written.run_id = d.run_id"
+            "  AND written.fact = used.value"
+            " JOIN facts_in_force latest ON latest.fact = used.value AND latest.run_id = ("
+            "  SELECT r.id FROM runs r WHERE EXISTS"
+            "  (SELECT 1 FROM facts_in_force f WHERE f.run_id = r.id)"
+            "  ORDER BY r.run_date DESC, r.id DESC LIMIT 1)"
+            " WHERE d.id = ? AND written.detail != latest.detail ORDER BY used.key",
+            (draft_id,),
+        )
+        return [fact for (fact,) in rows]
+
+    def first_prospect(self, business: Business) -> Prospect:
+        """The Prospect a Business was first drafted for: the one its Thread is named by."""
+        (fields,) = self._db.execute(
+            "SELECT fields FROM prospects WHERE prospect_id = ? AND domain = ?"
+            " ORDER BY rowid LIMIT 1",
+            (business.thread, business.domain),
+        ).fetchone()
+        return Prospect(json.loads(fields))
+
     def draft_status(self, draft_id: int) -> tuple[DraftStatus, Business] | None:
         """A Draft's status and its Business. None when there is no such Draft."""
         row = self._db.execute(
@@ -406,12 +521,15 @@ class Memory:
             ),
         )
 
-    def outbox(self) -> list[OutboxEntry]:
-        """Every Outbox entry, in the order approved."""
+    def outbox(self, using_fact: str | None = None) -> list[OutboxEntry]:
+        """Every Outbox entry, in the order approved; with ``using_fact``, only those whose
+        Draft used that Fact."""
         rows = self._db.execute(
             "SELECT o.draft_id, b.thread, b.name, o.recipient, o.subject, o.text, o.approved_at"
             " FROM outbox o JOIN drafts d ON d.id = o.draft_id JOIN businesses b USING (domain)"
-            " ORDER BY o.id"
+            " WHERE ?1 IS NULL OR ?1 IN (SELECT value FROM json_each(d.facts_used))"
+            " ORDER BY o.id",
+            (using_fact,),
         )
         return [
             OutboxEntry(
@@ -452,8 +570,20 @@ class Memory:
                 facts_used=tuple(json.loads(facts_used)),
                 status=DraftStatus(status),
                 checks=tuple(CheckResult(**check) for check in json.loads(checks)),
+                withdrawn_reason=withdrawn_reason,
             )
-            for id_, thread, name, recipient, subject, text, facts_used, status, checks in rows
+            for (
+                id_,
+                thread,
+                name,
+                recipient,
+                subject,
+                text,
+                facts_used,
+                status,
+                checks,
+                withdrawn_reason,
+            ) in rows
         ]
 
     def handoffs(self, status: HandOffStatus) -> list[HandOff]:

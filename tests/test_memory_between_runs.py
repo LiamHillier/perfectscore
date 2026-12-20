@@ -5,6 +5,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from outreach import (
+    Decision,
+    ItemKind,
     Outcome,
     approve_all,
     list_outbox,
@@ -20,6 +22,10 @@ from tests.fakes.model import FakeModel
 DAY_1 = date(2026, 12, 21)
 DAY_2 = date(2026, 12, 22)
 APPROVED_AT = datetime(2026, 12, 21, 16, 30, tzinfo=timezone(timedelta(hours=10)))
+
+
+def prospects_decided(decisions: tuple[Decision, ...]) -> list[Decision]:
+    return [decision for decision in decisions if decision.item_kind is ItemKind.PROSPECT]
 
 
 def test_running_a_finished_date_again_reports_nothing_new_and_changes_nothing(
@@ -72,7 +78,7 @@ def test_after_day_1_is_approved_day_2_skips_b16_as_b01_already_contacted_and_dr
 
     result = run_day(perfect_score, DAY_2, model)
 
-    b15, b16 = result.decisions
+    b15, b16 = prospects_decided(result.decisions)
     assert (b15.item_id, b15.outcome, b15.reason) == ("B-15", Outcome.DRAFT, "Eligible")
     assert (b16.item_id, b16.outcome, b16.rule, b16.reason) == (
         "B-16",
@@ -98,7 +104,7 @@ def test_a_rejected_draft_is_not_redrafted_on_a_later_run(
     again = run_day(perfect_score, DAY_1, model)
     day_2 = run_day(perfect_score, DAY_2, model)
 
-    b16 = day_2.decisions[1]
+    b16 = prospects_decided(day_2.decisions)[1]
     assert again.nothing_new
     assert (b16.outcome, b16.reason) == (Outcome.SKIP, "Same Business as B-01, already Claimed")
     assert [draft.thread for draft in list_queue(perfect_score)] == ["B-15"]

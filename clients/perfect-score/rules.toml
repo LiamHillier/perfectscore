@@ -25,6 +25,10 @@ notes = "notes"
 #             both ends included); one value for "equals"; none for "is not empty".
 #             Text is compared ignoring case and surrounding space.
 #   reason    the one-line reason for a skip; {value} becomes the Prospect's value for the field
+#   withdraws_queued_draft
+#             optional; true for a rule about the Business itself rather than the contact.
+#             When a later list has a row for a Business with a Draft waiting, and the row
+#             fails this rule, that Draft is withdrawn.
 
 [[field_rules]]
 name = "Not a competitor"
@@ -73,6 +77,7 @@ field = "status"
 operator = "equals"
 value = "active"
 reason = "Status is {value}, not active"
+withdraws_queued_draft = true
 
 # Judgement rules. Each is one plain sentence. The Decider is given every one, in this order,
 # for each Prospect that passes the Field rules above, and names the one it applied.
