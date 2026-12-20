@@ -11,6 +11,10 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
+# Dashboard: its packages and the router plugin's scratch folder. Its dist/ is committed.
+dashboard/node_modules/
+dashboard/.tanstack/
+
 # What a run writes into a Client folder. The Client's input files stay tracked.
 clients/*/memory.sqlite3
 clients/*/memory.sqlite3-*

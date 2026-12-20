@@ -179,11 +179,49 @@ class Message:
 
 
 @dataclass(frozen=True)
+class ThreadDraft:
+    """A Draft written for a Thread, whatever its status, with where it came from."""
+
+    draft: Draft
+    #: The date of the run that wrote it. None for a Draft written outside a run.
+    run_date: date | None
+    #: Why it was drafted: the one-line reason of the decision that drafted it, if one did.
+    reason: str | None
+
+
+@dataclass(frozen=True)
+class ThreadProspect:
+    """A Prospect of a Thread's Business, as its list gave it, and what was decided about it."""
+
+    prospect: Prospect
+    #: The run date whose list it came in.
+    run_date: date
+    decision: Decision
+
+
+@dataclass(frozen=True)
 class Thread:
     """The whole email conversation with one Business, its messages in order."""
 
     business: Business
     messages: tuple[Message, ...]
+    #: Every Draft written for the Thread, in the order written, whatever its status.
+    drafts: tuple[ThreadDraft, ...]
+    #: Every Prospect of the Business, in the order read, with what was decided about each.
+    prospects: tuple[ThreadProspect, ...]
+
+
+@dataclass(frozen=True)
+class ThreadSummary:
+    """One row of the list of Threads: a Business, and whether a Draft waits on its Thread."""
+
+    business: Business
+    #: The Draft waiting in the Approval queue for the Thread, if there is one.
+    waiting_draft: Draft | None
+    #: How many messages the Thread holds.
+    message_count: int
+    #: The Thread's latest message, if it has any.
+    last_message: Message | None
 
 
 class NotFoundError(LookupError):

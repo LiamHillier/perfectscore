@@ -1,0 +1,125 @@
+@import 'tailwindcss';
+
+/* The design's fonts, bundled into the built files: nothing is loaded from another site. */
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/geist-mono';
+@import '@fontsource/instrument-serif';
+
+/*
+ * The design's tokens (docs/reference/dashboard-design.md). shadcn/ui components read the
+ * variables in :root; the dashboard's own markup uses the named colours below.
+ */
+:root {
+  --background: #f5f4f2;
+  --foreground: #151515;
+  --primary: #135b45;
+  --primary-foreground: #ffffff;
+  --secondary: #ffffff;
+  --secondary-foreground: #151515;
+  --border: rgba(21, 21, 21, 0.1);
+  --input: rgba(21, 21, 21, 0.3);
+  --ring: #135b45;
+  --radius: 6px;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-md: var(--radius);
+}
+
+@theme {
+  --font-sans: 'Geist Variable', system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, Menlo, monospace;
+  --font-serif: 'Instrument Serif', Georgia, serif;
+
+  --color-ink: #151515;
+  --color-page: #f5f4f2;
+  --color-surface-alt: #fbfaf9;
+  --color-fg-muted: #666666;
+  --color-fg-secondary: #4a4a4a;
+  --color-fg-body: #2a2a2a;
+  --color-neutral-fg: #3d3d3d;
+  --color-neutral-bg: #efedea;
+  --color-neutral-dot: #8b8b8b;
+  --color-brand: #135b45;
+  --color-brand-hover: #0f362a;
+  --color-brand-tint: #e7f0ec;
+  --color-brand-dot: #19a26c;
+  --color-warn-bg: #fbefd9;
+  --color-warn-fg: #7a4300;
+  --color-warn-dot: #b86a00;
+  --color-warn-deep: #5c3200;
+  --color-danger-bg: #fbe9e6;
+  --color-danger-fg: #8f271b;
+  --color-danger-dot: #d94636;
+  --color-danger-deep: #5e1810;
+  --color-danger-line: rgba(143, 39, 27, 0.25);
+  --color-line: rgba(21, 21, 21, 0.1);
+  --color-line-subtle: rgba(21, 21, 21, 0.08);
+  --color-line-control: rgba(21, 21, 21, 0.2);
+  --color-line-input: rgba(21, 21, 21, 0.3);
+  --color-sidebar-dim: rgba(255, 255, 255, 0.72);
+  --color-sidebar-active: rgba(255, 255, 255, 0.1);
+  --color-sidebar-line: rgba(255, 255, 255, 0.14);
+
+  --text-11: 11px;
+  --text-11--line-height: 16px;
+  --text-12: 12px;
+  --text-12--line-height: 16px;
+  --text-13: 13px;
+  --text-13--line-height: 18px;
+  --text-14: 14px;
+  --text-14--line-height: 22px;
+  --text-24: 24px;
+  --text-24--line-height: 28px;
+  --text-30: 30px;
+  --text-30--line-height: 34px;
+  --text-34: 34px;
+  --text-34--line-height: 38px;
+
+  --shadow-draft: 0 1px 2px rgba(21, 21, 21, 0.04), 0 14px 32px -14px rgba(21, 21, 21, 0.14);
+}
+
+@layer base {
+  body {
+    margin: 0;
+    font-family: var(--font-sans);
+    color: var(--color-ink);
+    background: var(--color-page);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  a {
+    color: var(--color-brand);
+  }
+
+  a:hover {
+    color: var(--color-brand-hover);
+  }
+
+  button {
+    font-family: inherit;
+    cursor: pointer;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+}
+
+@utility serif {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}

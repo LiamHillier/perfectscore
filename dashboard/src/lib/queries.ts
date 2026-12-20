@@ -1,0 +1,102 @@
+import { queryOptions, useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+
+import { api, unwrap } from '@/lib/api/client'
+
+/**
+ * Every read the dashboard makes, as TanStack Query options, and every write, as a mutation.
+ * Components never fetch: they use these. Every read is keyed under its Client, so a write
+ * refreshes everything shown for that Client.
+ */
+
+export const servedClientQuery = queryOptions({
+  queryKey: ['served-client'] as const,
+  queryFn: async () => unwrap(await api.GET('/api/served-client')),
+  staleTime: Infinity,
+})
+
+/** The Client this process serves, named as the API names it. */
+export function useClient(): string {
+  return useSuspenseQuery(servedClientQuery).data.client
+}
+
+export const clientQueries = {
+  all: (client: string) => ['clients', client] as const,
+
+  name: (client: string) =>
+    queryOptions({
+      queryKey: [...clientQueries.all(client), 'name'] as const,
+      queryFn: async () =>
+        unwrap(await api.GET('/api/clients/{client}', { params: { path: { client } } })),
+    }),
+
+  threads: (client: string) =>
+    queryOptions({
+      queryKey: [...clientQueries.all(client), 'threads'] as const,
+      queryFn: async () =>
+        unwrap(await api.GET('/api/clients/{client}/threads', { params: { path: { client } } })),
+    }),
+
+  thread: (client: string, thread: string) =>
+    queryOptions({
+      queryKey: [...clientQueries.all(client), 'threads', thread] as const,
+      queryFn: async () =>
+        unwrap(
+          await api.GET('/api/clients/{client}/threads/{thread}', {
+            params: { path: { client, thread } },
+          }),
+        ),
+    }),
+
+  outbox: (client: string) =>
+    queryOptions({
+      queryKey: [...clientQueries.all(client), 'outbox'] as const,
+      queryFn: async () =>
+        unwrap(await api.GET('/api/clients/{client}/outbox', { params: { path: { client } } })),
+    }),
+}
+
+/** Refresh every read for the Client once a write has finished, whether it worked or not. */
+function useRefresh(client: string) {
+  const queryClient = useQueryClient()
+  return () => queryClient.invalidateQueries({ queryKey: clientQueries.all(client) })
+}
+
+export function useApprove(client: string) {
+  const refresh = useRefresh(client)
+  return useMutation({
+    mutationFn: async (draftId: number) =>
+      unwrap(
+        await api.POST('/api/clients/{client}/drafts/{draft_id}/approve', {
+          params: { path: { client, draft_id: draftId } },
+        }),
+      ),
+    onSettled: refresh,
+  })
+}
+
+export function useReject(client: string) {
+  const refresh = useRefresh(client)
+  return useMutation({
+    mutationFn: async (draftId: number) => {
+      unwrap(
+        await api.POST('/api/clients/{client}/drafts/{draft_id}/reject', {
+          params: { path: { client, draft_id: draftId } },
+        }),
+      )
+    },
+    onSettled: refresh,
+  })
+}
+
+export function useApproveAll(client: string) {
+  const refresh = useRefresh(client)
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(
+        await api.POST('/api/clients/{client}/drafts/approve-all', {
+          params: { path: { client } },
+        }),
+      ),
+    onSettled: refresh,
+  })
+}
