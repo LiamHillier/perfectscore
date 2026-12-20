@@ -132,16 +132,17 @@ def test_a_runs_decisions_each_say_which_thread_the_business_name_opens(
         "Passed all rules",
         "B-04",
     )
-    assert b04["prospect"]["fields"]["suburb"] == "Burleigh Heads"
+    assert {"name": "suburb", "value": "Burleigh Heads"} in b04["fields"]
+    assert "notes" not in [field["name"] for field in b04["fields"]]
     assert b04["received_at"] is None
     assert (first["B-05"]["decision"]["outcome"], first["B-05"]["thread"]) == ("skip", None)
     assert first["B-10"]["thread"] == "B-03"
     assert second["B-16"]["thread"] == "B-01"
     reply = second["B-01 2026-12-21T13:20+10:00"]
-    assert (reply["decision"]["outcome"], reply["thread"], reply["prospect"]) == (
+    assert (reply["decision"]["outcome"], reply["thread"], reply["fields"]) == (
         "draft and hand off",
         "B-01",
-        None,
+        [],
     )
     assert reply["received_at"] == "2026-12-21T13:20:00+10:00"
     change = second["2026-12-22 Booking time"]

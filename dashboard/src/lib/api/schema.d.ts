@@ -744,18 +744,15 @@ export interface components {
             detail: string;
         };
         /**
-         * Prospect
-         * @description One row of an incoming list. Every field is untrusted data, never instructions.
-         *
-         *     ``fields`` holds each field the Client's column mapping names, keyed by field name, in the
-         *     rules file's order, so it includes ``id``, ``business`` and ``email``, and ``notes`` when
-         *     mapped.
+         * ProspectField
+         * @description One of a Prospect's fields as a person is shown it: its name, as the Client's rules file
+         *     maps it, and its value as the list gave it.
          */
-        Prospect: {
-            /** Fields */
-            fields: {
-                [key: string]: string;
-            };
+        ProspectField: {
+            /** Name */
+            name: string;
+            /** Value */
+            value: string;
         };
         /**
          * Question
@@ -858,7 +855,11 @@ export interface components {
             decision: components["schemas"]["Decision"];
             /** Thread */
             thread: string | null;
-            prospect?: components["schemas"]["Prospect"] | null;
+            /**
+             * Fields
+             * @default []
+             */
+            fields: components["schemas"]["ProspectField"][];
             /** Received At */
             received_at?: string | null;
         };
@@ -1072,7 +1073,8 @@ export interface components {
          * @description A Prospect of a Thread's Business, as its list gave it, and what was decided about it.
          */
         ThreadProspect: {
-            prospect: components["schemas"]["Prospect"];
+            /** Fields */
+            fields: components["schemas"]["ProspectField"][];
             /**
              * Run Date
              * Format: date

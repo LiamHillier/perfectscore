@@ -124,7 +124,7 @@ def test_a_prospect_the_decider_was_unsure_about_has_a_thread_of_its_own_with_it
     assert thread["business"] == b14["business"]
     assert (thread["messages"], thread["drafts"]) == ([], [])
     [prospect] = thread["prospects"]
-    assert prospect["prospect"]["fields"]["suburb"] == "Surfers Paradise"
+    assert {"name": "suburb", "value": "Surfers Paradise"} in prospect["fields"]
     assert prospect["decision"]["outcome"] == "hand off"
     assert [handoff["id"] for handoff in thread["handoffs"]] == [unsure["id"]]
 

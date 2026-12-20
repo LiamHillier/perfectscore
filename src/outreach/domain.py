@@ -52,6 +52,21 @@ class Prospect:
 
 
 @dataclass(frozen=True)
+class ProspectField:
+    """One of a Prospect's fields as a person is shown it: its name, as the Client's rules file
+    maps it, and its value as the list gave it."""
+
+    name: str
+    value: str
+
+
+def shown_fields(prospect: Prospect) -> tuple[ProspectField, ...]:
+    """A Prospect's fields as a person is shown them: all but its notes, in the rules file's
+    order."""
+    return tuple(ProspectField(name, value) for name, value in prospect.fields_shown.items())
+
+
+@dataclass(frozen=True)
 class Fact:
     """One named entry in the Fact sheet in force: its name and the detail it gives."""
 
@@ -267,8 +282,9 @@ class RunDecision:
     #: The Thread of the item's Business as it stands now; None when it has none, as for a
     #: Prospect skipped before anything was drafted for its Business, or a Fact change.
     thread: str | None
-    #: For a Prospect, the Prospect as the run's list gave it.
-    prospect: Prospect | None = None
+    #: For a Prospect, its fields as the run's list gave them, but its notes, in the rules file's
+    #: order. Empty for any other item.
+    fields: tuple[ProspectField, ...] = ()
     #: For a reply, the time it was received, as its identifier gives it.
     received_at: datetime | None = None
 
@@ -444,7 +460,8 @@ class ThreadDraft:
 class ThreadProspect:
     """A Prospect of a Thread's Business, as its list gave it, and what was decided about it."""
 
-    prospect: Prospect
+    #: Its fields, but its notes, in the rules file's order.
+    fields: tuple[ProspectField, ...]
     #: The run date whose list it came in.
     run_date: date
     decision: Decision

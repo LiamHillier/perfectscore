@@ -45,6 +45,7 @@ from outreach.domain import (
     ThreadDraft,
     ThreadProspect,
     ThreadSummary,
+    shown_fields,
 )
 from outreach.model import Role
 
@@ -900,7 +901,7 @@ class Memory:
         found: dict[tuple[str, str], ThreadProspect] = {}
         for run_date, fields, kind, item_id, subject, outcome, rule, reason, failures in rows:
             found[run_date, item_id] = ThreadProspect(
-                prospect=Prospect(json.loads(fields)),
+                fields=shown_fields(Prospect(json.loads(fields))),
                 run_date=date.fromisoformat(run_date),
                 decision=Decision(
                     item_kind=ItemKind(kind),
@@ -1157,7 +1158,8 @@ class Memory:
                     prospect = prospects.get(decision.item_id)
                     domain = None if prospect is None else prospect.domain
                     thread = threads.get(domain or "") or on_handoffs.get(key)
-                    rows.append(RunDecision(decision, thread, prospect=prospect))
+                    shown = () if prospect is None else shown_fields(prospect)
+                    rows.append(RunDecision(decision, thread, fields=shown))
                 case ItemKind.REPLY:
                     thread = next(
                         (name for name in names if decision.item_id.startswith(f"{name} ")), None

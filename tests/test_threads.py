@@ -117,10 +117,11 @@ def test_a_thread_names_each_prospect_of_its_business_and_what_was_decided(
     thread = read_thread(perfect_score, "B-01")
 
     assert [
-        (p.prospect.id, p.run_date, p.decision.outcome, p.decision.reason) for p in thread.prospects
+        (p.decision.item_id, p.run_date, p.decision.outcome, p.decision.reason)
+        for p in thread.prospects
     ] == [
         ("B-01", DAY_1, Outcome.DRAFT, "Eligible"),
         ("B-16", DAY_2, Outcome.SKIP, "Same Business as B-01, already Contacted"),
     ]
-    assert thread.prospects[0].prospect.fields["type"] == "car dealer"
-    assert thread.prospects[0].prospect.fields["postcode"] == "4215"
+    fields = {field.name: field.value for field in thread.prospects[0].fields}
+    assert (fields["type"], fields["postcode"]) == ("car dealer", "4215")

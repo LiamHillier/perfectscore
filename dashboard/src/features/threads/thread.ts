@@ -1,6 +1,7 @@
 import type { Confirmation } from '@/components/ui/confirm-dialog'
 import type { Schemas } from '@/lib/api/client'
 import { longDate, plural, sentence, shortDate, time } from '@/lib/format'
+import { describingFields, fieldLabel, fieldValue } from '@/lib/prospect'
 
 /**
  * A Thread as the screen lays it out, worked out from one read of the Thread. Every line here
@@ -242,26 +243,26 @@ export function preview(text: string): string {
 /** The Prospect the Thread is named by, whose fields describe the Business. */
 function ownProspect(thread: Thread) {
   return (
-    thread.prospects.find((each) => each.prospect.fields.id === thread.business.thread) ??
+    thread.prospects.find((each) => each.decision.item_id === thread.business.thread) ??
     thread.prospects[0]
   )
 }
 
 /** The email address the Thread writes to. */
 export function threadAddress(thread: Thread): string | undefined {
-  return ownProspect(thread)?.prospect.fields.email ?? thread.drafts[0]?.draft.recipient
+  return fieldValue(ownProspect(thread)?.fields ?? [], 'email') ?? thread.drafts[0]?.draft.recipient
 }
 
-/** The Business's details beside the Thread. A field the Client's list lacks is left out. */
+/** The Business's details beside the Thread: its state, then each of the Client's own fields that
+ * has a value, in the order its rules file maps them, then its domain. */
 export function businessDetails(thread: Thread): { label: string; value: string; mono?: boolean }[] {
-  const fields = ownProspect(thread)?.prospect.fields ?? {}
   const firstEmail = thread.messages.find((message) => message.kind === 'email')
-  const area = [fields.suburb, fields.postcode].filter((part) => part?.trim()).join(' ')
   const details: { label: string; value: string; mono?: boolean }[] = [
     { label: 'State', value: stateLine(thread.business.state, firstEmail?.at, thread.stop?.suppressed_on) },
   ]
-  if (fields.type?.trim()) details.push({ label: 'Type', value: sentence(fields.type.trim()) })
-  if (area) details.push({ label: 'Area', value: area })
+  for (const field of describingFields(ownProspect(thread)?.fields ?? [])) {
+    details.push({ label: fieldLabel(field.name), value: field.value })
+  }
   if (thread.business.domain) details.push({ label: 'Domain', value: thread.business.domain, mono: true })
   return details
 }
@@ -286,7 +287,7 @@ const OUTCOMES: Record<string, string> = {
 export function prospectLines(thread: Thread): string[] {
   const own = ownProspect(thread)
   return thread.prospects.map((each) => {
-    const id = each.prospect.fields.id ?? each.decision.item_id
+    const id = each.decision.item_id
     const list = `from the ${shortDate(each.run_date)} list`
     if (each === own) return `${id} ${thread.business.state}, ${list}`
     const outcome = OUTCOMES[each.decision.outcome] ?? each.decision.outcome

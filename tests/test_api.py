@@ -14,6 +14,8 @@ from outreach.api import OPENAPI_FILE, Clock, create_app, get_clock, openapi_doc
 from outreach.model import Role
 from tests.conftest import FIRST_EMAIL
 from tests.fakes.model import FakeModel
+from tests.made_up_client import DAY_1 as TIDEWATER_DAY_1
+from tests.made_up_client import make_tidewater, tidewater_model
 
 DAY_1 = date(2026, 12, 21)
 LATER = date(2026, 12, 28)
@@ -155,8 +157,44 @@ def test_a_thread_is_read_with_its_draft_why_it_was_drafted_and_its_prospects(
         ("Reviewer", True),
     ]
     [prospect] = thread["prospects"]
-    assert prospect["prospect"]["fields"]["suburb"] == "Burleigh Heads"
+    # Every field the rules file maps, in its order, but the notes, which hold B-04's planted text.
+    assert prospect["fields"] == [
+        {"name": "id", "value": "B-04"},
+        {"name": "business", "value": "Surf City Property Management"},
+        {"name": "type", "value": "property manager"},
+        {"name": "suburb", "value": "Burleigh Heads"},
+        {"name": "postcode", "value": "4220"},
+        {"name": "contact_role", "value": "rentals team"},
+        {"name": "email", "value": "rentals@surfcitypm.example"},
+        {"name": "email_source", "value": "website"},
+        {"name": "status", "value": "active"},
+    ]
     assert prospect["decision"]["outcome"] == "draft"
+
+
+def test_a_prospects_fields_are_those_its_clients_rules_file_maps(
+    tmp_path: Path,
+) -> None:
+    tidewater = make_tidewater(tmp_path)
+    run_day(tidewater, TIDEWATER_DAY_1, tidewater_model())
+    app = create_app(tidewater)
+
+    with TestClient(app) as api:
+        thread = api.get("/api/clients/tidewater/threads/T-101").json()
+        [run] = api.get("/api/clients/tidewater/runs").json()["runs"]
+        decisions = api.get(f"/api/clients/tidewater/runs/{run['run_id']}/decisions").json()
+
+    fields = [
+        {"name": "id", "value": "T-101"},
+        {"name": "business", "value": "Bayside Realty"},
+        {"name": "email", "value": "sales@baysiderealty.example"},
+        {"name": "category", "value": "real estate agent"},
+        {"name": "suburb", "value": "Brighton"},
+        {"name": "pcode", "value": "3186"},
+    ]
+    assert thread["prospects"][0]["fields"] == fields
+    assert decisions[0]["fields"] == fields
+    assert "remarks" not in json.dumps(decisions) and '"notes"' not in json.dumps(decisions)
 
 
 def test_reading_a_thread_that_does_not_exist_is_not_found(

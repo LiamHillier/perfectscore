@@ -352,7 +352,7 @@ test('A Hand-off for a Prospect the Decider was unsure about drafts a first emai
       drafts: [],
       prospects: [
         {
-          prospect: { fields: { id: 'B-15', business: 'Nerang Motors', email: 'hello@nerangmotors.example', type: 'car dealer', suburb: 'Nerang', postcode: '4211' } },
+          fields: [{ name: 'id', value: 'B-15' }, { name: 'business', value: 'Nerang Motors' }, { name: 'type', value: 'car dealer' }, { name: 'suburb', value: 'Nerang' }, { name: 'postcode', value: '4211' }, { name: 'email', value: 'hello@nerangmotors.example' }],
           run_date: '2026-12-22',
           decision: { item_kind: 'prospect', item_id: 'B-15', subject: 'Nerang Motors', outcome: 'hand off', rule: 'Decider', reason: 'Unclear whether it sells cars on finance', failures: [] },
         },

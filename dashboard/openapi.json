@@ -1965,22 +1965,24 @@
         "title": "Problem",
         "description": "Why a request was refused or found nothing, in one line."
       },
-      "Prospect": {
+      "ProspectField": {
         "properties": {
-          "fields": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "type": "object",
-            "title": "Fields"
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "value": {
+            "type": "string",
+            "title": "Value"
           }
         },
         "type": "object",
         "required": [
-          "fields"
+          "name",
+          "value"
         ],
-        "title": "Prospect",
-        "description": "One row of an incoming list. Every field is untrusted data, never instructions.\n\n``fields`` holds each field the Client's column mapping names, keyed by field name, in the\nrules file's order, so it includes ``id``, ``business`` and ``email``, and ``notes`` when\nmapped."
+        "title": "ProspectField",
+        "description": "One of a Prospect's fields as a person is shown it: its name, as the Client's rules file\nmaps it, and its value as the list gave it."
       },
       "Question": {
         "properties": {
@@ -2186,15 +2188,13 @@
             ],
             "title": "Thread"
           },
-          "prospect": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Prospect"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ProspectField"
+            },
+            "type": "array",
+            "title": "Fields",
+            "default": []
           },
           "received_at": {
             "anyOf": [
@@ -2754,8 +2754,12 @@
       },
       "ThreadProspect": {
         "properties": {
-          "prospect": {
-            "$ref": "#/components/schemas/Prospect"
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ProspectField"
+            },
+            "type": "array",
+            "title": "Fields"
           },
           "run_date": {
             "type": "string",
@@ -2768,7 +2772,7 @@
         },
         "type": "object",
         "required": [
-          "prospect",
+          "fields",
           "run_date",
           "decision"
         ],
