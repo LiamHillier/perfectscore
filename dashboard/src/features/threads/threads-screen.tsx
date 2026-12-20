@@ -18,6 +18,7 @@ import {
   type Filter,
   outboxKinds,
   rowLine,
+  rowPills,
   subtitle,
   threadNamesIn,
   threadsIn,
@@ -165,7 +166,7 @@ function ThreadRows({
               <span className="flex items-center justify-between gap-2">
                 <span className="font-mono text-12 text-fg-muted">{thread}</span>
                 <span className="flex flex-wrap justify-end gap-1">
-                  <RowPill row={row} />
+                  <RowPills row={row} />
                 </span>
               </span>
               <span className="text-14 leading-5 font-semibold">{row.business.name}</span>
@@ -179,10 +180,12 @@ function ThreadRows({
 }
 
 /** What is waiting on the Thread, or else where its Business stands. */
-function RowPill({ row }: { row: ThreadRow }) {
-  if (row.waiting_draft !== null) return <Pill tone="green">Draft waiting</Pill>
-  const state = row.business.state
-  return <Pill tone="neutral">{state.charAt(0).toUpperCase() + state.slice(1)}</Pill>
+function RowPills({ row }: { row: ThreadRow }) {
+  return rowPills(row).map((pill) => (
+    <Pill key={pill.label} tone={pill.tone}>
+      {pill.label}
+    </Pill>
+  ))
 }
 
 function OutboxRows({ outbox, picked }: { outbox: OutboxEntry[]; picked: string | undefined }) {

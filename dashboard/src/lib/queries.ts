@@ -54,6 +54,26 @@ export const clientQueries = {
         unwrap(await api.GET('/api/clients/{client}/outbox', { params: { path: { client } } })),
     }),
 
+  /** Every run, oldest first, and what drafting from Guidance cost outside them. */
+  runs: (client: string) =>
+    queryOptions({
+      queryKey: [...clientQueries.all(client), 'runs'] as const,
+      queryFn: async () =>
+        unwrap(await api.GET('/api/clients/{client}/runs', { params: { path: { client } } })),
+    }),
+
+  /** One run's decisions, in the order made. */
+  runDecisions: (client: string, runId: number) =>
+    queryOptions({
+      queryKey: [...clientQueries.all(client), 'runs', runId, 'decisions'] as const,
+      queryFn: async () =>
+        unwrap(
+          await api.GET('/api/clients/{client}/runs/{run_id}/decisions', {
+            params: { path: { client, run_id: runId } },
+          }),
+        ),
+    }),
+
   /** Read from the Client's folder every time the Setup screen loads, so a file edited since
    * shows at once. */
   setup: (client: string) =>
@@ -120,6 +140,39 @@ export function useApproveAll(client: string) {
       unwrap(
         await api.POST('/api/clients/{client}/drafts/approve-all', {
           params: { path: { client } },
+        }),
+      ),
+    onSettled: refresh,
+  })
+}
+
+/**
+ * Answer an open Hand-off with Guidance: the Writer drafts from it. A Draft that fails its checks
+ * comes back failed, and the Hand-off stays open; a refusal or a model error is an error.
+ */
+export function useDraftFromHandoff(client: string) {
+  const refresh = useRefresh(client)
+  return useMutation({
+    mutationFn: async ({ handoffId, guidance }: { handoffId: number; guidance: string }) =>
+      unwrap(
+        await api.POST('/api/clients/{client}/handoffs/{handoff_id}/draft', {
+          params: { path: { client, handoff_id: handoffId } },
+          body: { guidance },
+        }),
+      ),
+    onSettled: refresh,
+  })
+}
+
+/** Close an open Hand-off with a note. No email is drafted. */
+export function useResolveHandoff(client: string) {
+  const refresh = useRefresh(client)
+  return useMutation({
+    mutationFn: async ({ handoffId, note }: { handoffId: number; note: string }) =>
+      unwrap(
+        await api.POST('/api/clients/{client}/handoffs/{handoff_id}/resolve', {
+          params: { path: { client, handoff_id: handoffId } },
+          body: { note },
         }),
       ),
     onSettled: refresh,

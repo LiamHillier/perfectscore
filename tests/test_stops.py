@@ -134,6 +134,7 @@ def test_a_stop_suppresses_the_business_by_domain_recording_the_source_and_date(
             suppressed_on=DAY_2,
             reply="B-02 2026-12-21T15:45+10:00",
             rule="Stop keyword",
+            reason='Matched the Stop keyword "remove me"; Business Suppressed for good, no Draft',
         ),
         Suppression(
             domain="surfcitypm.example",
@@ -142,6 +143,7 @@ def test_a_stop_suppresses_the_business_by_domain_recording_the_source_and_date(
             suppressed_on=DAY_2,
             reply="B-04 2026-12-22T08:10+10:00",
             rule="Stop (Decider)",
+            reason="Caught by the Decider: Asks to stop; Business Suppressed for good, no Draft",
         ),
     ]
 

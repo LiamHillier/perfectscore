@@ -65,6 +65,7 @@ function answer(body: Schemas['Setup']) {
     [`GET ${CLIENT}`]: json(200, { name: 'Tidewater Home Loans', tagline: 'ACL 100200' }),
     [`GET ${CLIENT}/threads`]: json(200, []),
     [`GET ${CLIENT}/outbox`]: json(200, []),
+    [`GET ${CLIENT}/runs`]: json(200, { runs: [], outside_runs: [] }),
     [`GET ${CLIENT}/setup`]: json(200, body),
   })
 }

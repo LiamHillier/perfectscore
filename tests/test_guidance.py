@@ -429,7 +429,9 @@ def test_a_handoff_for_a_prospect_the_decider_was_unsure_about_drafts_a_first_em
     unsure_about(model, B04_EMAIL)
     run_day(perfect_score, DAY_1, model)
     [unsure] = list_handoffs(perfect_score)
-    assert "B-04" not in [row.business.thread for row in list_threads(perfect_score)]
+    # Never drafted for, the Business is new: its Thread holds only the Hand-off.
+    [listed] = [row for row in list_threads(perfect_score) if row.business.thread == "B-04"]
+    assert (listed.business.state, listed.handoffs) == (BusinessState.NEW, (unsure,))
     model.requests.clear()
 
     result = draft_from_handoff(perfect_score, unsure.id, BROKER_NOT_LENDER, DRAFTED_AT, model)

@@ -28,12 +28,16 @@ from outreach import (
     ClientFolderError,
     Draft,
     GuidanceDraft,
+    HandOff,
     Model,
     ModelError,
     ModelSettingsError,
     NotFoundError,
     OutboxEntry,
     RefusedError,
+    RoleUsage,
+    Run,
+    RunDecision,
     Setup,
     Thread,
     ThreadSummary,
@@ -42,12 +46,16 @@ from outreach import (
     draft_from_handoff,
     edit_draft,
     list_outbox,
+    list_run_decisions,
+    list_runs,
     list_threads,
     read_identity,
     read_model_settings,
     read_setup,
     read_thread,
     reject,
+    resolve_handoff,
+    usage_outside_runs,
 )
 
 _PROJECT = Path(__file__).resolve().parents[2]
@@ -104,6 +112,15 @@ class ClientName(BaseModel):
     tagline: str | None
 
 
+class RunLog(BaseModel):
+    """Every run of the Client, oldest first, and what drafting outside the runs cost."""
+
+    runs: list[Run]
+    #: The calls, tokens and cost of every Draft written from Guidance outside a run, for each
+    #: role and the model that answered, in role order.
+    outside_runs: list[RoleUsage]
+
+
 class DraftEdit(BaseModel):
     """A person's new body for a waiting Draft: the email without its subject or unsubscribe
     line, which code keeps."""
@@ -116,6 +133,12 @@ class HandOffGuidance(BaseModel):
     used for one Draft only. It never becomes a Fact."""
 
     guidance: str
+
+
+class HandOffNote(BaseModel):
+    """What a person writes to close a Hand-off without an email: what they did about it."""
+
+    note: str
 
 
 def create_app(
@@ -199,6 +222,21 @@ def get_outbox(folder: ClientFolder) -> list[OutboxEntry]:
     return list_outbox(folder)
 
 
+@_api.get("/clients/{client}/runs", responses=_NOT_FOUND)
+def get_runs(folder: ClientFolder) -> RunLog:
+    """Every run, oldest first: its status, any alert, what it read, its counts by outcome and
+    each role's calls, tokens and cost with the model that answered; and, on its own, what
+    drafting from Guidance outside the runs cost."""
+    return RunLog(runs=list_runs(folder), outside_runs=list(usage_outside_runs(folder)))
+
+
+@_api.get("/clients/{client}/runs/{run_id}/decisions", responses=_NOT_FOUND)
+def get_run_decisions(folder: ClientFolder, run_id: int) -> list[RunDecision]:
+    """One run's decisions, in the order made: each item's outcome, rule and one-line reason,
+    with the Thread its Business has now, the Prospect it was about and when a reply came."""
+    return list_run_decisions(folder, run_id)
+
+
 @_api.get("/clients/{client}/setup", responses=_NOT_FOUND)
 def get_setup(folder: ClientFolder) -> Setup:
     """What the pipeline works from, read fresh from the Client's folder. Read-only: nothing
@@ -245,6 +283,13 @@ def draft_from_guidance(
     failed, and the Hand-off stays open. A refusal is 409; a model with no usable answer is 502,
     and no model settings 503, each changing nothing."""
     return draft_from_handoff(folder, handoff_id, given.guidance, clock(), model)
+
+
+@_api.post("/clients/{client}/handoffs/{handoff_id}/resolve", responses=_REFUSED)
+def resolve(folder: ClientFolder, handoff_id: int, closed: HandOffNote) -> HandOff:
+    """Close an open Hand-off with a person's note. No email is drafted. A Hand-off that is not
+    open, or a note with nothing in it, is refused with its reason."""
+    return resolve_handoff(folder, handoff_id, closed.note)
 
 
 def _operation_id(route: APIRoute) -> str:

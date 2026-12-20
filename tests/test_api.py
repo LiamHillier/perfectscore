@@ -384,4 +384,5 @@ def test_there_is_no_endpoint_that_starts_a_run(api: TestClient) -> None:
         "/api/clients/{client}/drafts/{draft_id}/edit",
         "/api/clients/{client}/drafts/{draft_id}/reject",
         "/api/clients/{client}/handoffs/{handoff_id}/draft",
+        "/api/clients/{client}/handoffs/{handoff_id}/resolve",
     ]

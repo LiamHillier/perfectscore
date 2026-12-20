@@ -1,18 +1,21 @@
 import type { Confirmation } from '@/components/ui/confirm-dialog'
 import type { Schemas } from '@/lib/api/client'
-import { plural } from '@/lib/format'
+import { plural, sentence } from '@/lib/format'
 
 /**
  * The Threads list and its filters, worked out from one read of the Threads and one of the
- * Outbox. Ticket 13 adds the Hand-offs filter and counts an open Hand-off as needing a person.
+ * Outbox. A Thread needs a person when a Draft waits on it or a Hand-off on it waits for an
+ * answer.
  */
 
 export type ThreadRow = Schemas['ThreadSummary']
 export type OutboxEntry = Schemas['OutboxEntry']
+export type HandOff = Schemas['HandOff']
 
 export const FILTERS = [
   { key: 'needs', label: 'Needs you' },
   { key: 'queue', label: 'Approval queue' },
+  { key: 'handoffs', label: 'Hand-offs' },
   { key: 'outbox', label: 'Outbox' },
   { key: 'all', label: 'All' },
 ] as const
@@ -30,9 +33,18 @@ export function hasDraftWaiting(row: ThreadRow): boolean {
   return row.waiting_draft !== null
 }
 
-/** Something on the Thread needs a person: until ticket 13, a Draft waiting. */
+/**
+ * The Thread's open Hand-offs that wait for an answer: those no waiting Draft was written from.
+ * One answered with Guidance stays open until its Draft is approved, but needs nothing until then.
+ */
+export function handOffsToAnswer(row: ThreadRow): HandOff[] {
+  const answered = new Set(row.waiting_draft?.guidance.map((given) => given.handoff_id) ?? [])
+  return row.handoffs.filter((handOff) => handOff.status === 'open' && !answered.has(handOff.id))
+}
+
+/** Something on the Thread needs a person: a Draft waiting, or a Hand-off to answer. */
 export function needsYou(row: ThreadRow): boolean {
-  return hasDraftWaiting(row)
+  return hasDraftWaiting(row) || handOffsToAnswer(row).length > 0
 }
 
 /** The Threads a filter shows, in list order. The Outbox filter lists emails, not Threads. */
@@ -42,6 +54,8 @@ export function threadsIn(filter: Exclude<Filter, 'outbox'>, rows: ThreadRow[]):
       return rows.filter(needsYou)
     case 'queue':
       return rows.filter(hasDraftWaiting)
+    case 'handoffs':
+      return rows.filter((row) => handOffsToAnswer(row).length > 0)
     case 'all':
       return rows
   }
@@ -52,6 +66,7 @@ export function countsOf(rows: ThreadRow[], outbox: OutboxEntry[]): Record<Filte
   return {
     needs: threadsIn('needs', rows).length,
     queue: threadsIn('queue', rows).length,
+    handoffs: threadsIn('handoffs', rows).length,
     outbox: outbox.length,
     all: rows.length,
   }
@@ -68,15 +83,22 @@ export function subtitle(filter: Filter, counts: Record<Filter, number>): string
   switch (filter) {
     case 'needs': {
       if (counts.needs === 0) return 'Nothing needs you right now'
-      const waiting = [counts.queue > 0 ? `${plural(counts.queue, 'Draft')} to approve` : null]
+      const waiting = [
+        counts.queue > 0 ? `${plural(counts.queue, 'Draft')} to approve` : null,
+        counts.handoffs > 0 ? `${plural(counts.handoffs, 'Hand-off')} to answer` : null,
+      ]
       return `${counts.needs} ${counts.needs === 1 ? 'needs' : 'need'} you: ${waiting.filter(Boolean).join(', ')}`
     }
     case 'queue':
       return `${plural(counts.queue, 'Draft')} waiting for approval`
+    case 'handoffs':
+      return counts.handoffs === 0
+        ? 'No Hand-offs to answer right now'
+        : `${plural(counts.handoffs, 'Hand-off')} to answer`
     case 'outbox':
       return `${plural(counts.outbox, 'approved email')}, in the order approved. This is the Outbox file; nothing is sent from it.`
     case 'all':
-      return 'Every Business with a message or a waiting Draft'
+      return 'Every Business with a message, a waiting Draft or an open Hand-off'
   }
 }
 
@@ -115,8 +137,22 @@ export function outboxKinds(outbox: OutboxEntry[]): Map<number, 'First email' | 
 
 /** The line under a Business's name in the list, composed from what is stored. */
 export function rowLine(row: ThreadRow): string {
-  if (row.waiting_draft !== null) {
+  const toAnswer = handOffsToAnswer(row)
+  const waiting = row.waiting_draft
+  if (waiting !== null) {
+    const kind = row.message_count === 0 ? 'First email' : 'Reply'
+    if (waiting.guidance.length > 0) return `${kind} drafted from your answer`
+    const questions = toAnswer.filter((handOff) => handOff.question).length
+    if (questions > 0) {
+      const need = questions === 1 ? 'One question needs' : `${questions} questions need`
+      return `${kind} drafted. ${need} your answer.`
+    }
+    if (toAnswer.length > 0) return `${kind} drafted. A Hand-off needs your answer.`
     return row.message_count === 0 ? 'First email to a new Prospect' : 'Reply drafted'
+  }
+  if (toAnswer[0] !== undefined) return toAnswer[0].summary
+  if (row.business.state === 'suppressed' && row.last_message?.kind === 'reply') {
+    return 'Asked to be removed. No reply drafted.'
   }
   if (row.last_message?.kind === 'email') {
     return row.message_count === 1
@@ -124,4 +160,54 @@ export function rowLine(row: ThreadRow): string {
       : 'Email approved. No reply yet.'
   }
   return ''
+}
+
+export type Tone = 'neutral' | 'green' | 'amber' | 'red'
+
+/**
+ * The pill naming what a Hand-off is about: its Hand-off topic, or a failed check, or else what
+ * caused it. Only a topic and a failed check have a colour of their own in the design; the rest
+ * use the neutral pill.
+ */
+export function handOffPill(handOff: HandOff): { label: string; tone: Tone } {
+  const topic = handOff.question?.topic
+  if (topic) return { label: sentence(topic), tone: 'amber' }
+  switch (handOff.cause) {
+    case 'draft check':
+    case 'reviewer':
+      return { label: 'Failed check', tone: 'red' }
+    case 'uncovered question':
+      return { label: 'Not in the Fact sheet', tone: 'amber' }
+    case 'hand-off topic':
+      return { label: 'Hand-off topic', tone: 'amber' }
+    case 'decider unsure':
+      return { label: 'Decider unsure', tone: 'neutral' }
+    case 'unknown thread':
+      return { label: 'Unknown Thread', tone: 'neutral' }
+    case 'suppressed sender':
+      return { label: 'Suppressed sender', tone: 'neutral' }
+    case 'agent':
+      return { label: 'From an agent', tone: 'neutral' }
+  }
+}
+
+/**
+ * The pills on a row: a Draft waiting, or else where the Business stands when nothing on it
+ * waits for an answer; then one for each Hand-off to answer.
+ */
+export function rowPills(row: ThreadRow): { label: string; tone: Tone }[] {
+  const toAnswer = handOffsToAnswer(row)
+  const pills: { label: string; tone: Tone }[] = []
+  if (row.waiting_draft !== null) pills.push({ label: 'Draft waiting', tone: 'green' })
+  else if (toAnswer.length === 0) {
+    const state = row.business.state
+    pills.push({ label: sentence(state), tone: state === 'suppressed' ? 'red' : 'neutral' })
+  }
+  const seen = new Set<string>()
+  for (const handOff of toAnswer) {
+    const pill = handOffPill(handOff)
+    if (!seen.has(pill.label)) pills.push(pill)
+    seen.add(pill.label)
+  }
+  return pills
 }

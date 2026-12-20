@@ -97,12 +97,16 @@ class ModelReply[T: BaseModel]:
 class ModelError(Exception):
     """A model gave no usable answer: an API error, a refusal, a cut-off, or invalid output.
 
-    ``usage`` is what the failed call cost, when a call was made; None when none was.
+    ``usage`` is what the failed call cost, when a call was made; None when none was. ``role``
+    is the role whose answer it was, when known.
     """
 
-    def __init__(self, message: str, *, usage: Usage | None = None) -> None:
+    def __init__(
+        self, message: str, *, usage: Usage | None = None, role: Role | None = None
+    ) -> None:
         super().__init__(message)
         self.usage = usage
+        self.role = role
 
 
 class Model(Protocol):
@@ -260,7 +264,9 @@ class AnthropicModel:
 
 
 def _no_answer(role: Role, why: str, usage: Usage) -> ModelError:
-    return ModelError(f"the {role.capitalize()} gave no usable answer: {why}", usage=usage)
+    return ModelError(
+        f"the {role.capitalize()} gave no usable answer: {why}", usage=usage, role=role
+    )
 
 
 def _invalid(error: ValidationError) -> str:

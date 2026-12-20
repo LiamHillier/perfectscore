@@ -2,18 +2,19 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useRouterState } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 
+import { Pill } from '@/components/ui/pill'
+import { latestRun, latestRunPill } from '@/features/runs/runs'
 import { countsOf } from '@/features/threads/lists'
 import { clientQueries, useClient } from '@/lib/queries'
 
 /**
- * What every screen shares: the sidebar with the screens and the Client, and the top bar. The
- * shell is as tall as the window and stays in place; a screen fills the rest under the top bar and
- * scrolls only inside its own parts (see `layout.tsx`).
- * Ticket 13 adds Runs to NAV and the latest run's status to the top bar.
+ * What every screen shares: the sidebar with the screens and the Client, and the top bar with the
+ * latest run's date and status. The shell is as tall as the window and stays in place; a screen
+ * fills the rest under the top bar and scrolls only inside its own parts (see `layout.tsx`).
  */
 
 interface NavItem {
-  to: '/threads' | '/setup'
+  to: '/threads' | '/runs' | '/setup'
   label: string
   icon: ReactNode
 }
@@ -23,6 +24,16 @@ const NAV: NavItem[] = [
     to: '/threads',
     label: 'Threads',
     icon: <path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" />,
+  },
+  {
+    to: '/runs',
+    label: 'Runs',
+    icon: (
+      <>
+        <circle cx="8" cy="8" r="5.5" />
+        <path d="M8 5v3l2 1.5" />
+      </>
+    ),
   },
   {
     to: '/setup',
@@ -74,8 +85,10 @@ export function Shell({ children }: { children: ReactNode }) {
             </span>
             <span className="font-medium text-ink">{screen?.label}</span>
           </div>
+          {/* The right-hand cluster: what holds on every screen, then the latest run. */}
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-12 text-fg-muted">Nothing is sent from here</span>
+            <LatestRun />
           </div>
         </div>
         {children}
@@ -113,6 +126,26 @@ function NavLink({ item }: { item: NavItem }) {
       {count !== undefined && (
         <span className="ml-auto font-mono text-12 text-sidebar-dim">{count}</span>
       )}
+    </Link>
+  )
+}
+
+/** The latest run's date and status, linking to it on the Runs screen. */
+function LatestRun() {
+  const client = useClient()
+  const runs = useQuery(clientQueries.runs(client)).data?.runs
+  if (runs === undefined) return null
+  const pill = latestRunPill(runs)
+  const latest = latestRun(runs)
+  return latest === undefined ? (
+    <Pill tone={pill.tone} dot>
+      {pill.label}
+    </Pill>
+  ) : (
+    <Link to="/runs" search={{ run: latest.run_id }} className="no-underline">
+      <Pill tone={pill.tone} dot>
+        {pill.label}
+      </Pill>
     </Link>
   )
 }

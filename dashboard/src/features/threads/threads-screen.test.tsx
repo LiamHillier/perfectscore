@@ -8,6 +8,8 @@ import { json, renderApp, stubApi } from '@/test/harness'
 
 const CLIENT = '/api/clients/perfect-score'
 
+const noRuns: Schemas['RunLog'] = { runs: [], outside_runs: [] }
+
 const b01Draft: Schemas['Draft'] = {
   id: 1,
   thread: 'B-01',
@@ -45,12 +47,14 @@ const threads: Schemas['ThreadSummary'][] = [
     waiting_draft: b01Draft,
     message_count: 0,
     last_message: null,
+    handoffs: [],
   },
   {
     business: { domain: 'surfcitypm.example', name: 'Surf City Property Management', thread: 'B-04', state: 'contacted' },
     waiting_draft: null,
     message_count: 1,
     last_message: { kind: 'email', at: b04Email.approved_at, subject: b04Email.subject, text: b04Email.text, draft_id: 4 },
+    handoffs: [],
   },
 ]
 
@@ -65,6 +69,7 @@ const b01: Schemas['Thread'] = {
       decision: { item_kind: 'prospect', item_id: 'B-01', subject: 'Gold Coast Prestige Cars', outcome: 'draft', rule: 'Passed all rules', reason: 'Eligible', failures: [] },
     },
   ],
+  handoffs: [],
 }
 
 test('Threads lists what needs a person and approves the Draft shown', async () => {
@@ -75,6 +80,7 @@ test('Threads lists what needs a person and approves the Draft shown', async () 
   const requests = stubApi({
     'GET /api/served-client': json(200, { client: 'perfect-score' }),
     [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
+    [`GET ${CLIENT}/runs`]: json(200, noRuns),
     [`GET ${CLIENT}/threads`]: () =>
       json(200, approved ? [{ ...threads[0]!, business: b01Approved, waiting_draft: null }, threads[1]] : threads),
     [`GET ${CLIENT}/outbox`]: () => json(200, approved ? [b04Email, b01Email] : [b04Email]),
@@ -151,6 +157,7 @@ function posts(requests: Request[]): string[] {
 const threadsApi = {
   'GET /api/served-client': json(200, { client: 'perfect-score' }),
   [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
+  [`GET ${CLIENT}/runs`]: json(200, noRuns),
   [`GET ${CLIENT}/threads`]: json(200, threads),
   [`GET ${CLIENT}/outbox`]: json(200, [b04Email]),
   [`GET ${CLIENT}/threads/B-01`]: json(200, b01),
@@ -254,6 +261,7 @@ test('Edit opens the body in a text box, shows a refused edit, and saves one tha
   const requests = stubApi({
     'GET /api/served-client': json(200, { client: 'perfect-score' }),
     [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
+    [`GET ${CLIENT}/runs`]: json(200, noRuns),
     [`GET ${CLIENT}/threads`]: json(200, threads),
     [`GET ${CLIENT}/outbox`]: json(200, [b04Email]),
     [`GET ${CLIENT}/threads/B-01`]: () =>
@@ -307,6 +315,7 @@ test('Picking another Thread shows it from its top and leaves the list where it 
   stubApi({
     'GET /api/served-client': json(200, { client: 'perfect-score' }),
     [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
+    [`GET ${CLIENT}/runs`]: json(200, noRuns),
     [`GET ${CLIENT}/threads`]: json(200, threads),
     [`GET ${CLIENT}/outbox`]: json(200, [b04Email]),
     [`GET ${CLIENT}/threads/B-01`]: json(200, b01),
@@ -315,6 +324,7 @@ test('Picking another Thread shows it from its top and leaves the list where it 
       messages: [{ kind: 'email', at: b04Email.approved_at, subject: b04Email.subject, text: b04Email.text, draft_id: 4 }],
       drafts: [],
       prospects: [],
+      handoffs: [],
     } satisfies Schemas['Thread']),
   })
 
@@ -360,6 +370,7 @@ test('A reply the Business sent shows when it was received, not as an approved e
   stubApi({
     'GET /api/served-client': json(200, { client: 'perfect-score' }),
     [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
+    [`GET ${CLIENT}/runs`]: json(200, noRuns),
     [`GET ${CLIENT}/threads`]: json(200, [
       { ...threads[1]!, business: b04Business, message_count: 2, last_message: b04Reply },
     ]),
@@ -371,6 +382,7 @@ test('A reply the Business sent shows when it was received, not as an approved e
         { draft: { ...b01Draft, id: 4, thread: 'B-04', status: 'approved' }, run_date: '2026-12-21', reason: 'Eligible' },
       ],
       prospects: [],
+      handoffs: [],
     } satisfies Schemas['Thread']),
   })
 
