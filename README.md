@@ -56,10 +56,12 @@ No secret is ever shown on the dashboard or written to a report.
 ## The dashboard
 
 ```
-uv run outreach serve <client> [--port 8000] [--clients DIR]
+uv run outreach serve [client] [--port 8000] [--clients DIR]
 ```
 
-The dashboard is served by the same Python process from committed, pre-built files (React and Vite). It needs no Node, loads nothing from another site, and runs locally for one person. Actions that can't be undone ask first.
+One dashboard serves every Client in the clients folder. The Client named only says which one it opens on; without one it opens on the first by name. The dashboard is served by the same Python process from committed, pre-built files (React and Vite). It needs no Node, loads nothing from another site, and runs locally for one person. Actions that can't be undone ask first.
+
+The **sidebar** lists every Client by name and short line. Picking another opens the same screen for it, and the address names the Client and screen, so a copied link opens them again. A Client folder added while the server runs shows without a restart; one whose identity file is not valid is still listed, and its Setup screen says why. **New Client** is a placeholder for now.
 
 - **Threads** is where a person works. Every Business that needs them, filtered by Needs you, Approval queue, Hand-offs, Outbox and All. Picking one shows its Thread in order, any open Hand-off and any waiting Draft. Beside a Draft: why it was drafted, what it was checked against, and what it was written from. Under a waiting Draft are **Approve**, **Edit** and **Reject** (the A and R keys work too), with **Approve all** above the list. An open Hand-off has one box: draft an email from it as Guidance, or close it without an email.
 - **Runs** lists every run with its status and counts. For the run picked: every Prospect, reply and Fact change with its outcome, rule and one-line reason (filterable by outcome), and the calls, tokens and cost by role. A stopped run shows its alert.
@@ -91,7 +93,7 @@ Every command takes the Client's name (its folder under `clients/`) and `--clien
 | `outreach draft <client> <hand-off> --guidance TEXT` | Answers a Hand-off: the Writer drafts an email from your Guidance, and it goes through the same checks into the queue |
 | `outreach runs <client>` | The run log: each run's status, what it read, counts, calls, tokens and cost per role |
 | `outreach decisions <client> [--run N]` | One run's decisions (the latest run's by default): each item's outcome, rule and one-line reason |
-| `outreach serve <client>` | The dashboard and its API |
+| `outreach serve [client]` | The dashboard and its API, for every Client in the clients folder. It opens on the Client named, or else the first by name |
 | `outreach-mcp [--clients DIR]` | The MCP server |
 
 `outreach run` exits with **0** when the run completed, **3** when it completed with deferred items (a model call failed; run the same date again to pick up only those), and **1** when it stopped (an alert in the Client's `alerts/` says why). Running a date that has already run reports "nothing new" and changes nothing.
@@ -212,7 +214,7 @@ A missing, empty or unparseable Fact sheet stops the run before any model call. 
 | [src/outreach/\_\_init\_\_.py](src/outreach/__init__.py) | The core's public interface |
 | [run.py](src/outreach/run.py), [replies.py](src/outreach/replies.py), [drafting.py](src/outreach/drafting.py) | A run: deciding each item, reading and answering replies, writing and checking a Draft |
 | [approval.py](src/outreach/approval.py), [guidance.py](src/outreach/guidance.py), [handoffs.py](src/outreach/handoffs.py), [reads.py](src/outreach/reads.py) | A person's actions on a Draft, drafting from Guidance, opening and closing Hand-offs, and what is read back from memory |
-| [client.py](src/outreach/client.py), [client_setup.py](src/outreach/client_setup.py) | Reading and validating a Client folder; all file reading is here |
+| [client.py](src/outreach/client.py), [client_setup.py](src/outreach/client_setup.py), [clients_folder.py](src/outreach/clients_folder.py) | Reading and validating a Client folder, and finding the Clients in the clients folder; all file reading is here |
 | [rules.py](src/outreach/rules.py), [checks.py](src/outreach/checks.py) | The Field rule operators and the Guarantees; the code checks on every Draft |
 | [roles.py](src/outreach/roles.py), [model.py](src/outreach/model.py) | The three roles (every word a model is sent); the model interface and the real model |
 | [memory.py](src/outreach/memory.py) | Every database read and write |

@@ -34,7 +34,7 @@ export function clientList(...clients: Array<string | Partial<Schemas['ListedCli
 type Answer = Response | ((request: Request) => Response | Promise<Response>)
 
 /**
- * Answer every request from `table`, keyed by method and path ('GET /api/served-client').
+ * Answer every request from `table`, keyed by method and path ('GET /api/clients').
  * A request nothing answers fails the test. An answer may be a promise, to hold the request
  * open until the test settles it. Returns the requests made, in order.
  */
