@@ -6,7 +6,9 @@ import { countsOf } from '@/features/threads/lists'
 import { clientQueries, useClient } from '@/lib/queries'
 
 /**
- * What every screen shares: the sidebar with the screens and the Client, and the top bar.
+ * What every screen shares: the sidebar with the screens and the Client, and the top bar. The
+ * shell is as tall as the window and stays in place; a screen fills the rest under the top bar and
+ * scrolls only inside its own parts (see `layout.tsx`).
  * Ticket 13 adds Runs to NAV and the latest run's status to the top bar.
  */
 
@@ -42,10 +44,10 @@ export function Shell({ children }: { children: ReactNode }) {
   const screen = NAV.find((item) => pathname.startsWith(item.to))
 
   return (
-    <div className="flex min-h-screen flex-wrap bg-page">
+    <div className="flex min-h-dvh flex-col bg-page md:h-dvh md:flex-row">
       <nav
         aria-label="Main"
-        className="flex flex-[1_1_208px] flex-col gap-7 bg-ink px-3 py-5 text-white"
+        className="flex shrink-0 flex-col gap-7 bg-ink px-3 py-5 text-white md:w-52 md:overflow-y-auto"
       >
         <div className="px-3 pt-1">
           <span className="serif text-24">Outreach</span>
@@ -63,8 +65,8 @@ export function Shell({ children }: { children: ReactNode }) {
           )}
         </div>
       </nav>
-      <main className="flex min-w-0 flex-[999_1_560px] flex-col">
-        <div className="flex min-h-13 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line bg-surface-alt px-9 py-2">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex min-h-13 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line bg-surface-alt px-9 py-2">
           <div className="text-13 text-fg-muted">
             {name?.name ?? client}
             <span aria-hidden="true" className="mx-1.5">

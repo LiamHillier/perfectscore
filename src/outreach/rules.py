@@ -151,7 +151,7 @@ class SystemRule(StrEnum):
     STOP_KEYWORD = "Stop keyword"
     #: The Decider read a reply that held no Stop keyword, and decided whether it is a Stop.
     STOP_DECIDER = "Stop (Decider)"
-    #: A reply named a Thread that does not exist.
+    #: A reply named a Thread that does not exist, or one the pipeline never emailed in.
     UNKNOWN_THREAD = "Unknown Thread"
     #: A reply's questions were all answered from the Fact sheet.
     FACT_SHEET = "Fact sheet"
@@ -255,6 +255,26 @@ def contact_refusal(business: Business, do_not_contact: Set[str]) -> str | None:
     if business.domain in do_not_contact:
         return f"{business.name} is on the do-not-contact list"
     return None
+
+
+def logged_contact_refusal(
+    name: str, domain: str, known: Business | None, do_not_contact: Set[str]
+) -> str | None:
+    """Why the Guarantees forbid logging a contact made outside the pipeline with a Business, in
+    one line; None if they don't.
+
+    ``known`` is the Business as memory holds it, None when it was never drafted for or
+    contacted. A Business already Claimed or Contacted is never Claimed or Contacted twice; a
+    Suppressed one, or one on the do-not-contact list, is never contacted.
+    """
+    if known is None:
+        return f"{name} is on the do-not-contact list" if domain in do_not_contact else None
+    if (refusal := contact_refusal(known, do_not_contact)) is not None:
+        return refusal
+    return (
+        f"{known.name} is already {known.state.capitalize()} (Thread {known.thread}): "
+        "a Business is never Claimed or Contacted twice"
+    )
 
 
 def stop_keyword(message: str, keywords: Sequence[str]) -> str | None:

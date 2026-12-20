@@ -6,6 +6,7 @@ requires-python = ">=3.14"
 dependencies = [
     "anthropic>=2.23.0",
     "fastapi>=0.168.3",
+    "mcp>=2.4,<3",
     "pydantic>=2.14",
     "python-dotenv>=1.2.4",
     "uvicorn>=0.58.0",
@@ -13,6 +14,7 @@ dependencies = [
 
 [project.scripts]
 outreach = "outreach.cli:main"
+outreach-mcp = "outreach.mcp_server:main"
 
 [dependency-groups]
 dev = [

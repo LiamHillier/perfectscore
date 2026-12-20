@@ -1,6 +1,7 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { type ReactNode, useId, useState } from 'react'
 
+import { Scroll } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import { Pill } from '@/components/ui/pill'
 import { longDate, sentence } from '@/lib/format'
@@ -11,7 +12,8 @@ import { partName, problemWith, ruleValue, type Setup, type SetupProblem, validi
 
 /**
  * Setup: what the pipeline works from for this Client, read from its folder each time the screen
- * loads. Read-only: the one control folds the Skill. To change anything, edit the file.
+ * loads. Read-only: the one control folds the Skill. To change anything, edit the file. It scrolls
+ * as one page under the top bar.
  */
 export function SetupScreen() {
   const client = useClient()
@@ -19,39 +21,41 @@ export function SetupScreen() {
   const valid = validity(setup)
 
   return (
-    <div className="flex flex-col gap-6 px-9 pt-8 pb-10">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0 flex-[1_1_480px]">
-          <h1 className="serif m-0 text-34">Setup</h1>
-          <p className="mt-1.5 mb-0 max-w-[720px] text-14 text-fg-secondary">
-            What the pipeline works from for this Client. It is read from the Client's folder each
-            time this screen loads. To change anything, edit the file; the next run uses the new
-            value.
-          </p>
+    <Scroll>
+      <div className="flex flex-col gap-6 px-9 pt-8 pb-10">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="min-w-0 flex-[1_1_480px]">
+            <h1 className="serif m-0 text-34">Setup</h1>
+            <p className="mt-1.5 mb-0 max-w-[720px] text-14 text-fg-secondary">
+              What the pipeline works from for this Client. It is read from the Client's folder each
+              time this screen loads. To change anything, edit the file; the next run uses the new
+              value.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Pill>Read-only</Pill>
+            <Pill tone={valid.valid ? 'green' : 'red'} dot>
+              {valid.label}
+            </Pill>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Pill>Read-only</Pill>
-          <Pill tone={valid.valid ? 'green' : 'red'} dot>
-            {valid.label}
-          </Pill>
+        {setup.problems.map((problem) => (
+          <StopBanner key={problem.part} problem={problem} />
+        ))}
+        <div className="flex flex-wrap items-start gap-6">
+          <div className="flex min-w-0 flex-[3_1_520px] flex-col gap-6">
+            <RulesSection setup={setup} />
+            <FactSheetSection setup={setup} />
+            <NeverContactSection setup={setup} />
+          </div>
+          <div className="flex min-w-0 flex-[2_1_340px] flex-col gap-6">
+            <SkillSection setup={setup} />
+            <IdentitySection setup={setup} />
+            <WordsSection setup={setup} />
+          </div>
         </div>
       </div>
-      {setup.problems.map((problem) => (
-        <StopBanner key={problem.part} problem={problem} />
-      ))}
-      <div className="flex flex-wrap items-start gap-6">
-        <div className="flex min-w-0 flex-[3_1_520px] flex-col gap-6">
-          <RulesSection setup={setup} />
-          <FactSheetSection setup={setup} />
-          <NeverContactSection setup={setup} />
-        </div>
-        <div className="flex min-w-0 flex-[2_1_340px] flex-col gap-6">
-          <SkillSection setup={setup} />
-          <IdentitySection setup={setup} />
-          <WordsSection setup={setup} />
-        </div>
-      </div>
-    </div>
+    </Scroll>
   )
 }
 

@@ -1,3 +1,4 @@
+import type { Confirmation } from '@/components/ui/confirm-dialog'
 import type { Schemas } from '@/lib/api/client'
 import { longDate, plural, sentence, shortDate, time } from '@/lib/format'
 
@@ -209,5 +210,31 @@ export function draftStatus(status: DraftStatus): { label: string; tone: 'green'
       return { label: 'Rejected', tone: 'red' }
     default:
       return { label: sentence(status), tone: 'neutral' }
+  }
+}
+
+/**
+ * What approving or rejecting a waiting Draft asks first, naming its Business. Approving a first
+ * email is what makes the Business Contacted; a reply's Business is Contacted already.
+ */
+export function draftConfirmation(
+  action: 'approved' | 'rejected',
+  draft: Draft,
+  first: boolean,
+): Confirmation {
+  const what = `the ${first ? 'first email' : 'reply'} to ${draft.business}`
+  if (action === 'rejected') {
+    return {
+      title: `Reject ${what}?`,
+      description: 'Nothing is written to the Outbox, and this Draft can never be approved.',
+      confirmLabel: 'Reject',
+    }
+  }
+  return {
+    title: `Approve ${what}?`,
+    description: first
+      ? `It is written to the Outbox file and ${draft.business} becomes Contacted. Nothing is sent.`
+      : 'It is written to the Outbox file and added to this Thread. Nothing is sent.',
+    confirmLabel: 'Approve',
   }
 }

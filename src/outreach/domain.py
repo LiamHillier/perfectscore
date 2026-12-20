@@ -178,6 +178,9 @@ class ItemKind(StrEnum):
     FACT_CHANGE = "fact change"
     #: A queued Draft, when a run withdraws it. Its identifier is the Draft's number.
     DRAFT = "draft"
+    #: A whole Thread. No run decides one: it is what a Hand-off opened outside a run is about,
+    #: such as one another agent opens through the MCP server. Its identifier is the Thread's.
+    THREAD = "thread"
 
 
 @dataclass(frozen=True)
@@ -508,6 +511,20 @@ class OutboxEntry:
     approved_at: datetime
 
 
+@dataclass(frozen=True)
+class LoggedContact:
+    """A contact with a Business made outside the pipeline, such as by another agent, and logged
+    through the core so that the pipeline never contacts the Business again. Nothing was drafted,
+    approved or written to the Outbox for it."""
+
+    #: The Business, now Contacted. Its Thread is named by its email domain.
+    business: Business
+    #: One line: what the contact was.
+    summary: str
+    #: When it happened, as the caller passed it in.
+    contacted_at: datetime
+
+
 class HandOffCause(StrEnum):
     """What sent an item to a person."""
 
@@ -517,7 +534,8 @@ class HandOffCause(StrEnum):
     REVIEWER = "reviewer"
     #: The Decider was unsure about it.
     DECIDER_UNSURE = "decider unsure"
-    #: A reply named a Thread that does not exist.
+    #: A reply named a Thread that does not exist, or one the pipeline never emailed in (a
+    #: Business whose contact was logged from outside it), so there is no email to answer in.
     UNKNOWN_THREAD = "unknown thread"
     #: A reply came from a Suppressed Business: by a Stop, or on the do-not-contact list.
     SUPPRESSED_SENDER = "suppressed sender"
@@ -525,6 +543,8 @@ class HandOffCause(StrEnum):
     HANDOFF_TOPIC = "hand-off topic"
     #: A reply asked a question the Fact sheet does not cover, on no Hand-off topic.
     UNCOVERED_QUESTION = "uncovered question"
+    #: Another agent passed it to a person, through the MCP server, with its own summary.
+    AGENT = "agent"
 
 
 class HandOffStatus(StrEnum):
@@ -568,3 +588,25 @@ class HandOff:
     #: Why the Draft written from the Guidance last given on it failed its checks; None when it
     #: passed, or no Draft has been written from Guidance on it.
     guidance_failure: str | None = None
+
+
+@dataclass(frozen=True)
+class HandOffRequest:
+    """A Hand-off to open: all a Hand-off records when it opens, before any note or Guidance.
+
+    The pipeline asks for one for each item it passes to a person; another agent can ask for
+    one through the MCP server. The fields mean what the Hand-off's do.
+    """
+
+    thread: str
+    #: None takes the name of the Business that has the Thread. When a Business has it, its own
+    #: name is used whatever this says.
+    business: str | None
+    cause: HandOffCause
+    summary: str
+    run_id: int | None
+    item_kind: ItemKind
+    item_id: str
+    #: The failed Draft it carries, if any.
+    draft_id: int | None = None
+    question: Question | None = None
