@@ -1,10 +1,10 @@
 """Rules: Field rules decided exactly in code, and the Guarantees (see ADR 0001)."""
 
-from collections.abc import Sequence, Set
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 from enum import StrEnum
 
-from outreach.domain import Decision, ItemKind, Outcome, Prospect, RuleFailure
+from outreach.domain import Business, Decision, ItemKind, Outcome, Prospect, RuleFailure
 
 # --- Field rule operators -----------------------------------------------------------------
 
@@ -121,6 +121,7 @@ class SystemRule(StrEnum):
     DO_NOT_CONTACT = "Do-not-contact list"
     ONE_CONTACT_PER_BUSINESS = "One contact per Business"
     ALL_PASSED = "Passed all rules"
+    DECIDER_UNSURE = "Decider unsure"
 
 
 @dataclass(frozen=True)
@@ -144,12 +145,14 @@ def check_prospects(
     prospects: Sequence[Prospect],
     field_rules: Sequence[FieldRule],
     do_not_contact: Set[str],
+    businesses: Mapping[str, Business],
 ) -> list[Decision]:
     """Decide each Prospect, in list order.
 
     The Client's Field rules run first, in file order, then the Guarantees, which hold for
     every Client whatever its rules file says. The first failure decides the skip; all are
-    kept. ``do_not_contact`` holds lower-cased email domains.
+    kept. ``do_not_contact`` holds lower-cased email domains; ``businesses`` holds every
+    Business already drafted for, by domain.
     """
     first_of_business: dict[str, Prospect] = {}
     decisions = []
@@ -168,7 +171,14 @@ def check_prospects(
                     RuleFailure(SystemRule.DO_NOT_CONTACT, "On the do-not-contact list")
                 )
             first = first_of_business.setdefault(domain, prospect)
-            if first is not prospect:
+            if (known := businesses.get(domain)) is not None:
+                failures.append(
+                    RuleFailure(
+                        SystemRule.ONE_CONTACT_PER_BUSINESS,
+                        f"Same Business as {known.thread}, already {known.state.capitalize()}",
+                    )
+                )
+            elif first is not prospect:
                 failures.append(
                     RuleFailure(SystemRule.ONE_CONTACT_PER_BUSINESS, f"Same Business as {first.id}")
                 )

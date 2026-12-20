@@ -41,8 +41,11 @@ class Prospect:
 class Outcome(StrEnum):
     """What a run decided for an item."""
 
+    #: Passed the Field rules and the Guarantees. What the Decider then decides replaces it.
     ELIGIBLE = "eligible"
+    DRAFT = "draft"
     SKIP = "skip"
+    HAND_OFF = "hand off"
 
 
 class RunStatus(StrEnum):
@@ -103,3 +106,44 @@ class Decision:
     rule: str
     reason: str
     failures: tuple[RuleFailure, ...] = ()
+
+
+class BusinessState(StrEnum):
+    """Where a Business stands. A Business never drafted for is new and has no record."""
+
+    #: Has a Draft in the Approval queue, so is never drafted for again.
+    CLAIMED = "claimed"
+
+
+@dataclass(frozen=True)
+class Business:
+    """A Business that has been drafted for, identified by its lower-cased email domain."""
+
+    domain: str
+    name: str
+    #: The Thread: named by the Prospect the Business was first drafted for.
+    thread: str
+    state: BusinessState
+
+
+class DraftStatus(StrEnum):
+    QUEUED = "queued"
+
+
+@dataclass(frozen=True)
+class Draft:
+    """A proposed email in a Thread, awaiting a person's approval."""
+
+    id: int
+    #: The Thread: named by the Prospect its Business was first drafted for, as replies name it.
+    thread: str
+    #: The Business's name, as its Prospect gave it.
+    business: str
+    recipient: str
+    #: Set by code, never by the Writer.
+    subject: str
+    #: The Writer's email with the Client's unsubscribe line appended by code.
+    text: str
+    #: The names of the Facts the Writer used.
+    facts_used: tuple[str, ...]
+    status: DraftStatus

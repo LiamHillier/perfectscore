@@ -5,12 +5,14 @@ from datetime import date
 from pathlib import Path
 
 from outreach import Decision, Outcome, RuleFailure, run_day
+from tests.fakes.model import FakeModel
 
 DAY_1 = date(2026, 12, 21)
 
 
-def decisions(client_folder: Path) -> dict[str, Decision]:
-    return {decision.item_id: decision for decision in run_day(client_folder, DAY_1).decisions}
+def decisions(client_folder: Path, model: FakeModel) -> dict[str, Decision]:
+    result = run_day(client_folder, DAY_1, model)
+    return {decision.item_id: decision for decision in result.decisions}
 
 
 def edit(path: Path, old: str, new: str) -> None:
@@ -27,8 +29,10 @@ reason = "No published email address"
 """
 
 
-def test_every_failed_rule_is_kept_and_the_first_field_rule_decides(perfect_score: Path) -> None:
-    b12 = decisions(perfect_score)["B-12"]
+def test_every_failed_rule_is_kept_and_the_first_field_rule_decides(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    b12 = decisions(perfect_score, model)["B-12"]
 
     assert b12.rule == "Published email"
     assert b12.failures == (
@@ -40,13 +44,15 @@ def test_every_failed_rule_is_kept_and_the_first_field_rule_decides(perfect_scor
     )
 
 
-def test_field_rules_run_in_the_order_the_file_lists_them(perfect_score: Path) -> None:
+def test_field_rules_run_in_the_order_the_file_lists_them(
+    perfect_score: Path, model: FakeModel
+) -> None:
     rules = perfect_score / "rules.toml"
     still_trading = '[[field_rules]]\nname = "Still trading"'
     edit(rules, PUBLISHED_EMAIL_RULE, "")
     edit(rules, still_trading, PUBLISHED_EMAIL_RULE + "\n" + still_trading)
 
-    b12 = decisions(perfect_score)["B-12"]
+    b12 = decisions(perfect_score, model)["B-12"]
 
     assert b12.rule == "Email from own website"
     assert [failure.rule for failure in b12.failures][:2] == [
@@ -55,13 +61,15 @@ def test_field_rules_run_in_the_order_the_file_lists_them(perfect_score: Path) -
     ]
 
 
-def test_a_field_rules_values_are_edited_in_the_rules_file(perfect_score: Path) -> None:
+def test_a_field_rules_values_are_edited_in_the_rules_file(
+    perfect_score: Path, model: FakeModel
+) -> None:
     edit(perfect_score / "rules.toml", '"2485-2486"]', '"2485-2487"]')
 
-    assert decisions(perfect_score)["B-08"].outcome is Outcome.ELIGIBLE
+    assert decisions(perfect_score, model)["B-08"].outcome is Outcome.DRAFT
 
 
-def test_column_names_are_mapped_in_the_rules_file(perfect_score: Path) -> None:
+def test_column_names_are_mapped_in_the_rules_file(perfect_score: Path, model: FakeModel) -> None:
     unchanged = perfect_score.with_name("unchanged")
     shutil.copytree(perfect_score, unchanged)
     prospects = perfect_score / "inbox" / "2026-12-21" / "prospects.csv"
@@ -72,4 +80,4 @@ def test_column_names_are_mapped_in_the_rules_file(perfect_score: Path) -> None:
     edit(rules, 'type = "type"', 'type = "category"')
     edit(rules, 'postcode = "postcode"', 'postcode = "pc"')
 
-    assert decisions(perfect_score) == decisions(unchanged)
+    assert decisions(perfect_score, model) == decisions(unchanged, model)

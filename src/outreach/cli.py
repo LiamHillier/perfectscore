@@ -1,6 +1,7 @@
 """The command line: a thin adapter over the core.
 
     outreach run <client> <run date> [--clients DIR]
+    outreach queue <client> [--clients DIR]
 
 A Client is named by its folder under the clients folder.
 """
@@ -13,7 +14,17 @@ from enum import IntEnum
 from pathlib import Path
 from typing import assert_never
 
-from outreach import ClientFolderError, RunStatus, render_run_report, run_day
+from outreach import (
+    ClientFolderError,
+    Model,
+    ModelError,
+    NoModel,
+    RunStatus,
+    list_queue,
+    render_queue,
+    render_run_report,
+    run_day,
+)
 
 #: The project's clients folder, wherever the command is run from.
 DEFAULT_CLIENTS_DIR = Path(__file__).resolve().parents[2] / "clients"
@@ -32,12 +43,20 @@ class ExitCode(IntEnum):
     WARNING = 3
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(argv: Sequence[str] | None = None, *, model: Model | None = None) -> int:
+    """Run one command. ``model`` is the model a run asks; tests pass a fake.
+
+    Without one, a run still checks the Client's files, and stops with an error at the
+    first item that needs a model.
+    """
     args = _parser().parse_args(argv)
     folder: Path = args.clients / args.client
     try:
-        result = run_day(folder, args.run_date)
-    except ClientFolderError as error:
+        if args.command == "queue":
+            sys.stdout.write(render_queue(list_queue(folder)))
+            return ExitCode.COMPLETED
+        result = run_day(folder, args.run_date, model or NoModel())
+    except (ClientFolderError, ModelError) as error:
         sys.stderr.write(f"error: {error}\n")
         return ExitCode.ERROR
     if result.alert is not None:
@@ -76,6 +95,9 @@ def _parser() -> argparse.ArgumentParser:
         "run", parents=[client], help="run the pipeline for one Client and one run date"
     )
     run.add_argument("run_date", type=_run_date, help="the day to run, as YYYY-MM-DD")
+    commands.add_parser(
+        "queue", parents=[client], help="list the Drafts waiting in the Approval queue"
+    )
     return parser
 
 

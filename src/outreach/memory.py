@@ -13,7 +13,11 @@ from pathlib import Path
 
 from outreach.domain import (
     Alert,
+    Business,
+    BusinessState,
     Decision,
+    Draft,
+    DraftStatus,
     ItemKind,
     Outcome,
     Prospect,
@@ -60,6 +64,26 @@ CREATE TABLE IF NOT EXISTS alerts (
     path TEXT NOT NULL,
     cause TEXT NOT NULL,
     file TEXT NOT NULL
+);
+
+-- Every Business ever drafted for. Its Thread is named by the Prospect first drafted for.
+CREATE TABLE IF NOT EXISTS businesses (
+    domain TEXT PRIMARY KEY,    -- lower-cased email domain
+    name TEXT NOT NULL,
+    thread TEXT NOT NULL UNIQUE,
+    state TEXT NOT NULL         -- a BusinessState
+);
+
+-- Every Draft, in the order written (id).
+CREATE TABLE IF NOT EXISTS drafts (
+    id INTEGER PRIMARY KEY,
+    run_id INTEGER REFERENCES runs (id),  -- NULL for a Draft written outside a run
+    domain TEXT NOT NULL REFERENCES businesses (domain),
+    recipient TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    text TEXT NOT NULL,
+    facts_used TEXT NOT NULL,   -- JSON list of Fact names
+    status TEXT NOT NULL        -- a DraftStatus
 );
 """
 
@@ -129,6 +153,65 @@ class Memory:
                 for decision in decisions
             ],
         )
+
+    def add_first_email(
+        self,
+        run_id: int,
+        prospect: Prospect,
+        subject: str,
+        text: str,
+        facts_used: Sequence[str],
+    ) -> int:
+        """Queue a first email to a Prospect's Business, which makes the Business Claimed."""
+        self._db.execute(
+            "INSERT INTO businesses (domain, name, thread, state) VALUES (?, ?, ?, ?)",
+            (prospect.domain, prospect.business_name, prospect.id, BusinessState.CLAIMED),
+        )
+        cursor = self._db.execute(
+            "INSERT INTO drafts (run_id, domain, recipient, subject, text, facts_used, status)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                run_id,
+                prospect.domain,
+                prospect.email,
+                subject,
+                text,
+                json.dumps(list(facts_used)),
+                DraftStatus.QUEUED,
+            ),
+        )
+        assert cursor.lastrowid is not None
+        return cursor.lastrowid
+
+    def businesses(self) -> dict[str, Business]:
+        """Every Business drafted for, by domain."""
+        rows = self._db.execute("SELECT domain, name, thread, state FROM businesses")
+        return {
+            domain: Business(domain, name, thread, BusinessState(state))
+            for domain, name, thread, state in rows
+        }
+
+    def queue(self) -> list[Draft]:
+        """The queued Drafts, oldest first."""
+        rows = self._db.execute(
+            "SELECT d.id, b.thread, b.name, d.recipient, d.subject, d.text, d.facts_used,"
+            " d.status FROM drafts d JOIN businesses b USING (domain)"
+            " WHERE d.status = ? ORDER BY d.id",
+            (DraftStatus.QUEUED,),
+        )
+        return [
+            Draft(
+                id=id_,
+                thread=thread,
+                business=name,
+                recipient=recipient,
+                subject=subject,
+                text=text,
+                facts_used=tuple(json.loads(facts_used)),
+                status=DraftStatus(status),
+            )
+            for id_, thread, name, recipient, subject, text, facts_used, status in rows
+        ]
 
     def runs(self) -> list[Run]:
         rows = self._db.execute(

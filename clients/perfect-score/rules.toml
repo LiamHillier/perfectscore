@@ -73,3 +73,16 @@ field = "status"
 operator = "equals"
 value = "active"
 reason = "Status is {value}, not active"
+
+# Judgement rules. Each is one plain sentence. The Decider is given every one, in this order,
+# for each Prospect that passes the Field rules above, and names the one it applied.
+# A rule that fits none of the Field rule operators goes here.
+
+[[judgement_rules]]
+rule = "Skip a business that is a credit repair business (a competitor) or a debt collector, even when its type field says otherwise."
+
+# First emails. A first email is never written from the Facts named here: the Writer is not
+# shown them, so a later change to one of them can't make a first email already sent wrong.
+# Names as the Fact sheet gives them.
+[first_email]
+leave_out_facts = ["Booking time"]
