@@ -1,4 +1,4 @@
 Run of 2026-12-22 stopped before drafting anything.
 Run date: 2026-12-22
-Path: C:\Users\hilli\Desktop\Projects\perfectscore\.claude\worktrees\agent-a7eb71ece5584802e\clients\perfect-score\fact-sheet.csv
+Path: clients/perfect-score/fact-sheet.csv
 Cause: file is missing
