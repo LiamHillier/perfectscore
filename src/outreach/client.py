@@ -125,11 +125,17 @@ def load_client(folder: Path) -> Client:
     require_client_folder(folder)
     return Client(
         folder=folder,
-        identity=_validate(Identity, _read_toml(folder / IDENTITY_FILE), folder / IDENTITY_FILE),
+        identity=read_identity(folder),
         rules=_load_rules(folder / RULES_FILE),
         skill=_read_skill(folder / SKILL_FILE),
         do_not_contact=read_do_not_contact(folder),
     )
+
+
+def read_identity(folder: Path) -> Identity:
+    """The Client's identity file, validated. Raises ClientFolderError naming the problem."""
+    path = folder / IDENTITY_FILE
+    return _validate(Identity, _read_toml(path), path)
 
 
 def read_do_not_contact(folder: Path) -> frozenset[str]:

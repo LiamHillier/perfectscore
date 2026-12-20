@@ -16,6 +16,7 @@ from outreach.checks import check_draft
 from outreach.client import (
     Client,
     ClientFolderError,
+    Identity,
     append_to_outbox_file,
     load_client,
     read_do_not_contact,
@@ -24,6 +25,7 @@ from outreach.client import (
     require_client_folder,
     write_alert,
 )
+from outreach.client import read_identity as read_identity_file
 from outreach.domain import (
     Alert,
     Business,
@@ -50,6 +52,7 @@ from outreach.domain import (
     RunStatus,
     Suppression,
     Thread,
+    ThreadSummary,
 )
 from outreach.memory import Memory, open_memory
 from outreach.model import Model, ModelError, ModelReply, ModelRequest, Role, Usage
@@ -809,6 +812,19 @@ def _require_queued(memory: Memory, draft_id: int, action: str) -> Business:
     return business
 
 
+def read_identity(client_folder: Path) -> Identity:
+    """How the Client appears: its identity file, read fresh. Raises ClientFolderError naming
+    the problem when the file is missing or invalid."""
+    return read_identity_file(require_client_folder(client_folder))
+
+
+def list_threads(client_folder: Path) -> list[ThreadSummary]:
+    """One row per Business with at least one message or a queued Draft, each saying whether a
+    Draft waits on its Thread, in the order the Businesses were first drafted for."""
+    with open_memory(require_client_folder(client_folder)) as memory:
+        return memory.threads()
+
+
 def read_draft(client_folder: Path, draft_id: int) -> Draft:
     """A Draft, whatever its status; a withdrawn one with the reason it was withdrawn.
 
@@ -822,7 +838,8 @@ def read_draft(client_folder: Path, draft_id: int) -> Draft:
 
 
 def read_thread(client_folder: Path, thread: str) -> Thread:
-    """A Business's Thread, named as replies name it, with its messages in order.
+    """A Business's Thread, named as replies name it: its messages in order, every Draft written
+    for it whatever its status, and each of the Business's Prospects with its decision.
 
     Raises NotFoundError when no Business has that Thread.
     """

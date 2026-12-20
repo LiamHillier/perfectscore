@@ -1,0 +1,114 @@
+import { useQuery } from '@tanstack/react-query'
+import { Link, useRouterState } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
+
+import { countsOf } from '@/features/threads/lists'
+import { clientQueries, useClient } from '@/lib/queries'
+
+/**
+ * What every screen shares: the sidebar with the screens and the Client, and the top bar.
+ * Ticket 13 adds Runs to NAV and the latest run's status to the top bar; ticket 16 adds Setup.
+ */
+
+interface NavItem {
+  to: '/threads'
+  label: string
+  icon: ReactNode
+}
+
+const NAV: NavItem[] = [
+  {
+    to: '/threads',
+    label: 'Threads',
+    icon: <path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" />,
+  },
+]
+
+export function Shell({ children }: { children: ReactNode }) {
+  const client = useClient()
+  const name = useQuery(clientQueries.name(client)).data
+  const pathname = useRouterState({ select: (state) => state.location.pathname })
+  const screen = NAV.find((item) => pathname.startsWith(item.to))
+
+  return (
+    <div className="flex min-h-screen flex-wrap bg-page">
+      <nav
+        aria-label="Main"
+        className="flex flex-[1_1_208px] flex-col gap-7 bg-ink px-3 py-5 text-white"
+      >
+        <div className="px-3 pt-1">
+          <span className="serif text-24">Outreach</span>
+        </div>
+        <div className="flex flex-col gap-0.5">
+          {NAV.map((item) => (
+            <NavLink key={item.to} item={item} />
+          ))}
+        </div>
+        <div className="mt-auto flex flex-col gap-0.5 border-t border-sidebar-line px-3 pt-4 pb-1">
+          <span className="text-12 text-sidebar-dim">Client</span>
+          <span className="text-14 leading-5 font-medium">{name?.name ?? client}</span>
+          {name?.tagline && (
+            <span className="font-mono text-11 text-sidebar-dim">{name.tagline}</span>
+          )}
+        </div>
+      </nav>
+      <main className="flex min-w-0 flex-[999_1_560px] flex-col">
+        <div className="flex min-h-13 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line bg-surface-alt px-9 py-2">
+          <div className="text-13 text-fg-muted">
+            {name?.name ?? client}
+            <span aria-hidden="true" className="mx-1.5">
+              /
+            </span>
+            <span className="font-medium text-ink">{screen?.label}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-12 text-fg-muted">Nothing is sent from here</span>
+          </div>
+        </div>
+        {children}
+      </main>
+    </div>
+  )
+}
+
+function NavLink({ item }: { item: NavItem }) {
+  const count = useNavCount(item.to)
+  return (
+    <Link
+      to={item.to}
+      aria-label={
+        count === undefined
+          ? item.label
+          : `${item.label}, ${count} ${count === 1 ? 'needs' : 'need'} you`
+      }
+      className="flex min-h-11 items-center gap-2.5 rounded-md px-3 text-14 font-medium text-sidebar-dim no-underline hover:text-white data-[status=active]:bg-sidebar-active data-[status=active]:text-white"
+    >
+      <svg
+        aria-hidden="true"
+        width="16"
+        height="16"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        {item.icon}
+      </svg>
+      <span>{item.label}</span>
+      {count !== undefined && (
+        <span className="ml-auto font-mono text-12 text-sidebar-dim">{count}</span>
+      )}
+    </Link>
+  )
+}
+
+/** The count beside a screen's link: for Threads, how many Threads need a person. */
+function useNavCount(to: NavItem['to']): number | undefined {
+  const client = useClient()
+  const threads = useQuery(clientQueries.threads(client)).data
+  const outbox = useQuery(clientQueries.outbox(client)).data
+  if (to !== '/threads' || threads === undefined) return undefined
+  return countsOf(threads, outbox ?? []).needs
+}

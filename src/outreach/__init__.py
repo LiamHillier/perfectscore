@@ -3,7 +3,7 @@
 The command line, the API and the MCP server import from here and nowhere else.
 """
 
-from outreach.client import ClientFolderError
+from outreach.client import ClientFolderError, Identity
 from outreach.core import (
     ApproveAllResult,
     RunResult,
@@ -17,7 +17,9 @@ from outreach.core import (
     list_queue,
     list_runs,
     list_suppressions,
+    list_threads,
     read_draft,
+    read_identity,
     read_thread,
     reject,
     resolve_handoff,
@@ -52,6 +54,9 @@ from outreach.domain import (
     RunStatus,
     Suppression,
     Thread,
+    ThreadDraft,
+    ThreadProspect,
+    ThreadSummary,
 )
 from outreach.model import (
     AnthropicModel,
@@ -87,6 +92,7 @@ __all__ = [
     "HandOff",
     "HandOffCause",
     "HandOffStatus",
+    "Identity",
     "ItemKind",
     "Message",
     "MessageKind",
@@ -106,6 +112,9 @@ __all__ = [
     "RunStatus",
     "Suppression",
     "Thread",
+    "ThreadDraft",
+    "ThreadProspect",
+    "ThreadSummary",
     "approve",
     "approve_all",
     "list_decisions",
@@ -116,7 +125,9 @@ __all__ = [
     "list_queue",
     "list_runs",
     "list_suppressions",
+    "list_threads",
     "read_draft",
+    "read_identity",
     "read_model_settings",
     "read_thread",
     "reject",

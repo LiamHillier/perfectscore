@@ -9,10 +9,11 @@
     outreach handoffs <client> [--clients DIR]
     outreach resolve <client> <hand-off> --note TEXT [--clients DIR]
     outreach runs <client> [--clients DIR]
+    outreach serve <client> [--clients DIR] [--host HOST] [--port PORT]
 
-A Client is named by its folder under the clients folder. Approval reads the clock here and
-passes the time to the core; nothing else does. A run asks the real model, set up from the
-project's environment file (.env; see .env.example).
+A Client is named by its folder under the clients folder. Approval reads the clock here, or in
+the API `serve` starts, and passes the time to the core; nothing else does. A run asks the real
+model, set up from the project's environment file (.env; see .env.example).
 """
 
 import argparse
@@ -22,6 +23,8 @@ from datetime import date, datetime
 from enum import IntEnum
 from pathlib import Path
 from typing import assert_never
+
+import uvicorn
 
 from outreach import (
     AnthropicModel,
@@ -37,6 +40,7 @@ from outreach import (
     list_outbox,
     list_queue,
     list_runs,
+    read_identity,
     read_model_settings,
     read_thread,
     reject,
@@ -50,6 +54,7 @@ from outreach import (
     resolve_handoff,
     run_day,
 )
+from outreach.api import create_app
 
 _PROJECT = Path(__file__).resolve().parents[2]
 
@@ -115,6 +120,8 @@ def main(
             case "runs":
                 sys.stdout.write(render_runs(list_runs(folder)))
                 return ExitCode.COMPLETED
+            case "serve":
+                return _serve(folder, args.host, args.port)
         result = run_day(folder, args.run_date, model or _real_model(env_file))
     except (ClientFolderError, ModelSettingsError, NotFoundError) as error:
         sys.stderr.write(f"error: {error}\n")
@@ -153,6 +160,18 @@ def _approve_all(folder: Path) -> ExitCode:
     for draft_id, reason in result.refused.items():
         sys.stderr.write(f"refused: Draft {draft_id}: {reason}\n")
     return ExitCode.ERROR if result.refused else ExitCode.COMPLETED
+
+
+def _serve(folder: Path, host: str, port: int) -> ExitCode:
+    """Serve the API and the built dashboard for one Client until stopped. No Node is needed."""
+    identity = read_identity(folder)
+    sys.stdout.write(
+        f"Serving the dashboard for {identity.name} at http://{host}:{port}/\n"
+        "Nothing is sent from here. Press Ctrl+C to stop.\n"
+    )
+    sys.stdout.flush()
+    uvicorn.run(create_app(folder), host=host, port=port, log_level="warning")
+    return ExitCode.COMPLETED
 
 
 def _now() -> datetime:
@@ -220,6 +239,11 @@ def _parser() -> argparse.ArgumentParser:
         parents=[client],
         help="list past runs with their status, counts, tokens and cost",
     )
+    serve = commands.add_parser(
+        "serve", parents=[client], help="serve the dashboard and its API for one Client"
+    )
+    serve.add_argument("--host", default="127.0.0.1", help="where to listen (default: %(default)s)")
+    serve.add_argument("--port", type=int, default=8000, help="the port (default: %(default)s)")
     return parser
 
 

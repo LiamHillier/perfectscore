@@ -1,0 +1,10 @@
+# The dashboard's generated files are compared byte for byte with a fresh build by
+# `uv run scripts/check.py`, so git keeps them exactly as written.
+dashboard/dist/** -text
+dashboard/openapi.json text eol=lf
+dashboard/src/lib/api/schema.d.ts text eol=lf
+dashboard/src/routeTree.gen.ts text eol=lf
+# Vite copies these into dist/ byte for byte, so a CRLF checkout (core.autocrlf) would
+# make a fresh build differ from the committed one.
+dashboard/index.html text eol=lf
+dashboard/public/** -text
