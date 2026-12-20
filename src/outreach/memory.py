@@ -170,6 +170,7 @@ CREATE TABLE IF NOT EXISTS suppressions (
 );
 
 -- A Stop is permanent (a Guarantee): whatever writes here, a Suppressed Business stays so.
+-- A backstop only: the Guarantees in rules.py (contact_refusal) refuse first, with the reason.
 CREATE TRIGGER IF NOT EXISTS a_stop_is_permanent
 BEFORE UPDATE OF state ON businesses
 WHEN OLD.state = 'suppressed' AND NEW.state IS NOT 'suppressed'

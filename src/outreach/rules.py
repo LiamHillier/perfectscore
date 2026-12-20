@@ -252,6 +252,8 @@ def contact_refusal(business: Business, do_not_contact: Set[str]) -> str | None:
 
     Approval asks this again at the moment of approval, so a Business Suppressed since its
     Draft was queued is never contacted. ``do_not_contact`` holds lower-cased email domains.
+    Memory holds the Stop again as a backstop (the trigger ``a_stop_is_permanent`` in
+    memory.py), refusing any write that would lift it.
     """
     if business.state is BusinessState.SUPPRESSED:
         return f"{business.name} is Suppressed: it asked not to be contacted"
