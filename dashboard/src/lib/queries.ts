@@ -74,6 +74,21 @@ export function useApprove(client: string) {
   })
 }
 
+/** Replace a waiting Draft's body. The API refuses an edit that fails a code check, with why. */
+export function useEdit(client: string) {
+  const refresh = useRefresh(client)
+  return useMutation({
+    mutationFn: async ({ draftId, body }: { draftId: number; body: string }) =>
+      unwrap(
+        await api.POST('/api/clients/{client}/drafts/{draft_id}/edit', {
+          params: { path: { client, draft_id: draftId } },
+          body: { body },
+        }),
+      ),
+    onSettled: refresh,
+  })
+}
+
 export function useReject(client: string) {
   const refresh = useRefresh(client)
   return useMutation({

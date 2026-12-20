@@ -462,12 +462,24 @@ def _withdrawals(
             _Withdrawal(
                 item.draft,
                 item.business,
-                f"{used}; {outcome}",
+                _replacement_reason(item.draft, f"{used}; {outcome}"),
                 changes_used=item.changes_used,
                 redraft=redraft,
             )
         )
     return withdrawals, not_redrafted
+
+
+def _replacement_reason(draft: Draft, reason: str) -> str:
+    """The reason a waiting Draft is withdrawn with when a new Draft replaces it.
+
+    The new Draft is the Writer's own: a person's edits are never carried over to it, so the
+    reason for a Draft a person edited says so. Every path that replaces a waiting Draft (a
+    changed Fact, a new reply on its Thread, Guidance on its Thread's Hand-off) withdraws it
+    with this reason."""
+    if draft.edited_at is None:
+        return reason
+    return f"{reason}; the edits a person made to it were not carried over"
 
 
 def _add_withdrawal(memory: Memory, run_id: int, withdrawal: _Withdrawal) -> None:
@@ -630,6 +642,48 @@ def approve_all(client_folder: Path, approved_at: datetime) -> ApproveAllResult:
         except RefusedError as refusal:
             refused[draft.id] = refusal.reason
     return ApproveAllResult(approved=tuple(approved), refused=refused)
+
+
+def edit_draft(client_folder: Path, draft_id: int, body: str, edited_at: datetime) -> Draft:
+    """A person's edit of a queued Draft's body, saved if it passes every code check.
+
+    ``edited_at`` is the real time the person saved it; the caller reads the clock. Code keeps
+    the subject and appends the unsubscribe line to ``body``, so neither can be edited away.
+    The Reviewer is not asked again: the Draft keeps its verdict on the Writer's text. The
+    Writer's text is kept, and so are the Facts it used. Editing again replaces the edit.
+    Returns the Draft as edited.
+
+    Raises NotFoundError when there is no such Draft, and RefusedError, changing nothing, when
+    the Draft is not queued, the Guarantees, checked again now, forbid contacting its Business,
+    or the edit fails a code check (naming each check it failed and why).
+    """
+    client = load_client(client_folder)
+    with open_memory(client_folder) as memory, memory.transaction():
+        business = _require_queued(memory, draft_id, "edited")
+        if (refusal := contact_refusal(business, client.do_not_contact)) is not None:
+            raise RefusedError(refusal)
+        unsubscribe_line = client.identity.unsubscribe_line
+        # A body pasted whole from the Draft ends with the line code appends: it is kept once.
+        body = body.rstrip().removesuffix(unsubscribe_line).rstrip()
+        text = f"{body}\n\n{unsubscribe_line}"
+        checks = check_draft(
+            text,
+            client_name=client.identity.name,
+            unsubscribe_line=unsubscribe_line,
+            promise_wording=client.rules.promise_wording,
+        )
+        if failed := [check for check in checks if not check.passed]:
+            raise RefusedError(
+                "; ".join(f"Failed the {check.name} check: {check.reason}" for check in failed)
+            )
+        draft = memory.draft(draft_id)
+        assert draft is not None
+        # The Reviewer judged the Writer's text and is not asked again: its verdict stays.
+        reviewer = tuple(check for check in draft.checks if check.name == SystemRule.REVIEWER)
+        memory.edit_draft(draft_id, text, (*checks, *reviewer), edited_at)
+        edited = memory.draft(draft_id)
+    assert edited is not None
+    return edited
 
 
 def reject(client_folder: Path, draft_id: int) -> None:

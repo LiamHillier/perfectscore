@@ -81,10 +81,32 @@ def render_queue(drafts: Sequence[Draft]) -> str:
             f"To: {draft.recipient}",
             f"Subject: {draft.subject}",
             f"Facts used: {', '.join(draft.facts_used) or '(none)'}",
+            *_edited(draft),
             "",
             draft.text,
         ]
+        if draft.writer_text is not None:
+            lines += ["", "The Writer's version, kept as it wrote it:", "", draft.writer_text]
     return "\n".join(lines) + "\n"
+
+
+def _edited(draft: Draft) -> list[str]:
+    """The line saying a person edited a Draft, and what its checks then apply to. None for a
+    Draft as the Writer wrote it."""
+    if draft.edited_at is None:
+        return []
+    return [
+        f"Edited by a person at {draft.edited_at.isoformat()}. The code checks passed on the "
+        "edit; the Reviewer passed the Writer's version and was not asked again."
+    ]
+
+
+def render_edited(draft: Draft) -> str:
+    """One line for a Draft a person has just edited: it still waits for approval."""
+    return (
+        f"Edited Draft {draft.id} (Thread {draft.thread}, {draft.business}): the code checks "
+        "passed on the edit, and the Writer's version is kept. It waits in the Approval queue.\n"
+    )
 
 
 def render_approved(entries: Sequence[OutboxEntry]) -> str:
@@ -124,12 +146,15 @@ def render_thread(thread: Thread) -> str:
     lines = [f"Thread {business.thread}: {business.name} ({business.domain}), {business.state}"]
     if not thread.messages:
         lines += ["", "No messages yet: nothing in this Thread has been approved."]
+    drafts = {written.draft.id: written.draft for written in thread.drafts}
     for message in thread.messages:
+        draft = drafts.get(message.draft_id) if message.draft_id is not None else None
         lines += [
             "",
             "-" * 72,
             f"{message.at.isoformat()}  {_MESSAGE_KINDS[message.kind]}",
             f"Subject: {message.subject}",
+            *([] if draft is None else _edited(draft)),
             "",
             message.text,
         ]

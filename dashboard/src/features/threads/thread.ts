@@ -1,5 +1,5 @@
 import type { Schemas } from '@/lib/api/client'
-import { longDate, plural, sentence, shortDate } from '@/lib/format'
+import { longDate, plural, sentence, shortDate, time } from '@/lib/format'
 
 /**
  * A Thread as the screen lays it out, worked out from one read of the Thread. Every line here
@@ -8,6 +8,7 @@ import { longDate, plural, sentence, shortDate } from '@/lib/format'
 
 export type Thread = Schemas['Thread']
 export type ThreadDraft = Schemas['ThreadDraft']
+export type Draft = Schemas['Draft']
 export type Message = Schemas['Message']
 export type DraftStatus = Schemas['DraftStatus']
 export type CheckResult = Schemas['CheckResult']
@@ -84,6 +85,17 @@ export function paragraphs(text: string): { lines: string[]; unsubscribe: boolea
   }))
 }
 
+/**
+ * A Draft's text as a person edits it: the body, which they may change, and the unsubscribe line
+ * code appends after a blank line, which they may not.
+ */
+export function editableParts(text: string): { body: string; unsubscribe: string } {
+  const whole = text.replace(/\r\n/g, '\n').trimEnd()
+  const at = whole.lastIndexOf('\n\n')
+  if (at < 0) return { body: whole, unsubscribe: '' }
+  return { body: whole.slice(0, at).trimEnd(), unsubscribe: whole.slice(at).trim() }
+}
+
 /** The start of a folded email, after its greeting, cut at a word near 200 characters. */
 export function preview(text: string): string {
   const blocks = paragraphs(text).map((block) => block.lines.join(' '))
@@ -148,30 +160,40 @@ export function prospectLines(thread: Thread): string[] {
 
 /** The three lines beside a Draft: why it was drafted, what it was checked against, and what
  * it was written from. Only what is stored is shown. A Draft with a failed check has no lines:
- * a failed check is never folded into them (ticket 13 shows it in full). */
+ * a failed check is never folded into them (ticket 13 shows it in full). A Draft a person edited
+ * says so: its code checks ran on the edit, and the Reviewer's verdict is on the Writer's text. */
 export function draftLines(written: ThreadDraft): {
   why: string | null
   checked: string
   facts: string[]
   writtenFrom: string
 } | null {
-  const { checks, facts_used: facts } = written.draft
+  const { checks, facts_used: facts, edited_at: editedAt } = written.draft
   if (written.draft.status === 'failed' || checks.some((check) => !check.passed)) return null
+  const fromFacts = facts.length === 0 ? 'No Facts' : plural(facts.length, 'Fact')
   return {
     why: written.reason,
-    checked: checkedLine(checks),
+    checked: checkedLine(checks, Boolean(editedAt)),
     facts,
-    writtenFrom: facts.length === 0 ? 'No Facts' : plural(facts.length, 'Fact'),
+    writtenFrom: editedAt
+      ? `${fromFacts}, then edited by a person on ${shortDate(editedAt)}, ${time(editedAt)}`
+      : fromFacts,
   }
 }
 
 /** The name the Reviewer's verdict carries among a Draft's checks; the others are code checks. */
 const REVIEWER = 'Reviewer'
 
-/** What a Draft passed, from its stored check results: "Passed 4 code checks and the Reviewer". */
-function checkedLine(checks: readonly CheckResult[]): string {
+/** What a Draft passed, from its stored check results: "Passed 4 code checks and the Reviewer",
+ * or for an edited Draft "Passed 4 code checks on the edit; the Reviewer passed the Writer's
+ * version". */
+function checkedLine(checks: readonly CheckResult[], edited: boolean): string {
   const code = checks.filter((check) => check.name !== REVIEWER).length
   const reviewed = checks.length > code
+  if (edited) {
+    const onTheEdit = `Passed ${plural(code, 'code check')} on the edit`
+    return reviewed ? `${onTheEdit}; the Reviewer passed the Writer's version` : onTheEdit
+  }
   if (code === 0) return reviewed ? 'Passed the Reviewer' : 'No check results are stored for this Draft'
   return `Passed ${plural(code, 'code check')}${reviewed ? ' and the Reviewer' : ''}`
 }
