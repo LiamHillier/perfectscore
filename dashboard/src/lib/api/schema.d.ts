@@ -950,6 +950,8 @@ export interface components {
             /** Operator */
             operator: string;
             value: components["schemas"]["RuleValue"];
+            /** Withdraws Queued Draft */
+            withdraws_queued_draft: boolean;
         };
         /**
          * SetupPart

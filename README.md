@@ -281,7 +281,7 @@ To add one, make `clients/<name>/` with:
 | `do-not-contact.csv` | Columns `email_domain` and optionally `added` |
 | `inbox/YYYY-MM-DD/` | Any of `prospects.csv`, `replies.csv` (`thread,received_at,message`) and `fact-changes.csv` (`fact,new detail`) |
 
-Then `uv run outreach run <name> <date>`. To change a rule, edit `rules.toml`: the next run uses it, and the Setup screen shows it at once. A Field rule's values (types, postcode ranges, the allowed email source) are a one-line edit; a rule no operator fits is added as one sentence under `[[judgement_rules]]`. A rules file that doesn't parse, or names an unknown operator or field, stops the run with a message naming the problem. The Guarantees and the code checks hold whatever the file says.
+Then `uv run outreach run <name> <date>`. To change a rule, edit `rules.toml`: the next run uses it, and the Setup screen shows it at once. A Field rule's values (types, postcode ranges, the allowed email source) are a one-line edit; a rule no operator fits is added as one sentence under `[[judgement_rules]]`. When a later list has a row for a Business with a Draft waiting and the row fails a Field rule, that Draft is withdrawn; a rule about the contact rather than the Business opts out with `withdraws_queued_draft = false`, as Perfect Score's two email rules do, so another contact at the same Business failing it withdraws nothing. A rules file that doesn't parse, or names an unknown operator or field, stops the run with a message naming the problem. The Guarantees and the code checks hold whatever the file says.
 
 ## Checks and tests
 

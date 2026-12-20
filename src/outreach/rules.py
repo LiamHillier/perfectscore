@@ -185,9 +185,10 @@ class FieldRule:
     #: The operator and value as the rules file writes them, which ``check`` was built from.
     operator: str
     value: RuleValue
-    #: Whether it is about the Business itself, such as whether it still trades: a later list
-    #: naming a Business with a Draft waiting, in a row that fails it, withdraws that Draft.
-    withdraws_queued_draft: bool = False
+    #: Whether a later list naming a Business with a Draft waiting, in a row that fails it,
+    #: withdraws that Draft. True unless the rules file opts out, as a rule about the contact
+    #: (not the Business itself) does: another contact failing it says nothing of the Business.
+    withdraws_queued_draft: bool = True
 
     def failure(self, prospect: Prospect) -> RuleFailure | None:
         value = prospect.fields[self.field]

@@ -58,20 +58,22 @@ def test_setup_lists_the_field_rules_in_file_order_as_the_rules_file_writes_them
 
     assert setup.rules is not None
     assert [
-        (rule.name, rule.field, rule.operator, rule.value) for rule in setup.rules.field_rules
+        (rule.name, rule.field, rule.operator, rule.value, rule.withdraws_queued_draft)
+        for rule in setup.rules.field_rules
     ] == [
-        ("Not a competitor", "type", "is not one of", ["credit repair"]),
-        ("Not a debt collector", "type", "is not one of", ["debt collector"]),
+        ("Not a competitor", "type", "is not one of", ["credit repair"], True),
+        ("Not a debt collector", "type", "is not one of", ["debt collector"], True),
         (
             "Target business type",
             "type",
             "is one of",
             ["car dealer", "finance broker", "mortgage broker", "property manager", "accountant"],
+            True,
         ),
-        ("Service area", "postcode", "in ranges", ["4000-4299", "2485-2486"]),
-        ("Published email", "email", "is not empty", None),
-        ("Email from own website", "email_source", "equals", "website"),
-        ("Still trading", "status", "equals", "active"),
+        ("Service area", "postcode", "in ranges", ["4000-4299", "2485-2486"], True),
+        ("Published email", "email", "is not empty", None, False),
+        ("Email from own website", "email_source", "equals", "website", False),
+        ("Still trading", "status", "equals", "active", True),
     ]
 
 
@@ -263,10 +265,11 @@ def test_another_client_shows_its_own_setup_and_nothing_of_perfect_score(tmp_pat
     assert setup.skill.body == "# Writing for Tidewater\n\nKeep it short. Never quote a rate."
     assert setup.rules is not None
     assert [
-        (rule.name, rule.field, rule.operator, rule.value) for rule in setup.rules.field_rules
+        (rule.name, rule.field, rule.operator, rule.value, rule.withdraws_queued_draft)
+        for rule in setup.rules.field_rules
     ] == [
-        ("Agents only", "category", "is one of", ["real estate agent", "conveyancer"]),
-        ("Melbourne", "pcode", "in ranges", ["3000-3207"]),
+        ("Agents only", "category", "is one of", ["real estate agent", "conveyancer"], True),
+        ("Melbourne", "pcode", "in ranges", ["3000-3207"], True),
     ]
     assert setup.rules.judgement_rules == ("Skip an agency that sells only commercial property.",)
     assert setup.rules.handoff_topics == ("rates", "exclusivity")

@@ -394,7 +394,7 @@ class _FieldRuleEntry(BaseModel):
     operator: str
     value: str | list[str] | None = None
     reason: str
-    withdraws_queued_draft: bool = False
+    withdraws_queued_draft: bool = True
 
 
 class _JudgementRuleEntry(BaseModel):

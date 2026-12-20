@@ -144,34 +144,37 @@ function RulesSection({ setup }: { setup: Setup }) {
           <div className="px-5 pb-2.5">
             <SubHeading
               title="Field rules"
-              note="Checked in code, in this order. The first one a Prospect fails decides the skip."
+              note="Checked in code, in this order. The first one a Prospect fails decides the skip. A row in a later list that fails one marked to withdraw withdraws its Business's waiting Draft."
             />
           </div>
           <div className="overflow-x-auto border-y border-line-subtle">
-            <table className={cn(TABLE, 'min-w-[600px]')}>
+            <table className={cn(TABLE, 'min-w-[680px]')}>
               <thead>
                 <tr>
-                  <th scope="col" className={cn(TH, 'w-[6%]')}>
+                  <th scope="col" className={cn(TH, 'w-[5%]')}>
                     #
                   </th>
-                  <th scope="col" className={cn(TH, 'w-[22%]')}>
+                  <th scope="col" className={cn(TH, 'w-[20%]')}>
                     Rule
                   </th>
-                  <th scope="col" className={cn(TH, 'w-[18%]')}>
+                  <th scope="col" className={cn(TH, 'w-[15%]')}>
                     Field
                   </th>
-                  <th scope="col" className={cn(TH, 'w-[18%]')}>
+                  <th scope="col" className={cn(TH, 'w-[15%]')}>
                     Test
                   </th>
-                  <th scope="col" className={cn(TH, 'w-[36%]')}>
+                  <th scope="col" className={cn(TH, 'w-[29%]')}>
                     Value
+                  </th>
+                  <th scope="col" className={cn(TH, 'w-[16%]')}>
+                    Withdraws a waiting Draft
                   </th>
                 </tr>
               </thead>
               <tbody>
                 {setup.rules.field_rules.length === 0 && (
                   <tr>
-                    <td colSpan={5} className={cn(TD, 'text-fg-muted')}>
+                    <td colSpan={6} className={cn(TD, 'text-fg-muted')}>
                       The rules file has no Field rules.
                     </td>
                   </tr>
@@ -185,6 +188,7 @@ function RulesSection({ setup }: { setup: Setup }) {
                     <td className={cn(TD, 'font-mono text-12 text-fg-secondary')}>{rule.field}</td>
                     <td className={cn(TD, 'text-fg-secondary')}>{rule.operator}</td>
                     <td className={cn(TD, 'text-fg-body')}>{ruleValue(rule)}</td>
+                    <td className={cn(TD, 'text-fg-secondary')}>{rule.withdraws_queued_draft ? 'Yes' : 'No'}</td>
                   </tr>
                 ))}
               </tbody>

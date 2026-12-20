@@ -39,8 +39,10 @@ def test_the_setup_is_read_for_the_named_client(
         "field": "postcode",
         "operator": "in ranges",
         "value": ["4000-4299", "2485-2486"],
+        "withdraws_queued_draft": True,
     }
     assert setup["rules"]["field_rules"][4]["value"] is None
+    assert setup["rules"]["field_rules"][4]["withdraws_queued_draft"] is False
     assert setup["rules"]["handoff_topics"][0] == "referral fees"
     assert setup["guarantees"][0] == "A Business is never Claimed or Contacted twice."
     assert setup["fact_sheet"]["as_at"] == "2026-12-22"

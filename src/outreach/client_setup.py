@@ -39,6 +39,8 @@ class SetupFieldRule:
     operator: str
     #: A list, one value, or none, as the operator takes.
     value: RuleValue
+    #: Whether a later list's row failing it withdraws its Business's waiting Draft.
+    withdraws_queued_draft: bool
 
 
 @dataclass(frozen=True)
@@ -169,7 +171,9 @@ def _rules(folder: Path) -> SetupRules:
     rules = read_rules(folder)
     return SetupRules(
         field_rules=tuple(
-            SetupFieldRule(rule.name, rule.field, rule.operator, rule.value)
+            SetupFieldRule(
+                rule.name, rule.field, rule.operator, rule.value, rule.withdraws_queued_draft
+            )
             for rule in rules.field_rules
         ),
         judgement_rules=rules.judgement_rules,

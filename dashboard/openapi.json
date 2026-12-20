@@ -2450,6 +2450,10 @@
           },
           "value": {
             "$ref": "#/components/schemas/RuleValue"
+          },
+          "withdraws_queued_draft": {
+            "type": "boolean",
+            "title": "Withdraws Queued Draft"
           }
         },
         "type": "object",
@@ -2457,7 +2461,8 @@
           "name",
           "field",
           "operator",
-          "value"
+          "value",
+          "withdraws_queued_draft"
         ],
         "title": "SetupFieldRule",
         "description": "A Field rule as the rules file writes it."

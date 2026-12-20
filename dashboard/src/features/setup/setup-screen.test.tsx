@@ -23,9 +23,21 @@ const setup: Schemas['Setup'] = {
   },
   rules: {
     field_rules: [
-      { name: 'Agents only', field: 'category', operator: 'is one of', value: ['real estate agent', 'conveyancer'] },
-      { name: 'Melbourne', field: 'pcode', operator: 'in ranges', value: ['3000-3207', '3800-3810'] },
-      { name: 'Has an email', field: 'mail', operator: 'is not empty', value: null },
+      {
+        name: 'Agents only',
+        field: 'category',
+        operator: 'is one of',
+        value: ['real estate agent', 'conveyancer'],
+        withdraws_queued_draft: true,
+      },
+      {
+        name: 'Melbourne',
+        field: 'pcode',
+        operator: 'in ranges',
+        value: ['3000-3207', '3800-3810'],
+        withdraws_queued_draft: true,
+      },
+      { name: 'Has an email', field: 'mail', operator: 'is not empty', value: null, withdraws_queued_draft: false },
     ],
     judgement_rules: ['Skip an agency that sells only commercial property.'],
     handoff_topics: ['rates', 'exclusivity'],
@@ -85,10 +97,11 @@ test('Setup shows what the pipeline works from, read-only', async () => {
   const rules = screen.getByRole('region', { name: 'Rules' })
   const fieldRules = within(rules).getAllByRole('row').slice(1)
   expect(fieldRules.map((row) => row.textContent)).toEqual([
-    '1Agents onlycategoryis one ofreal estate agent, conveyancer',
-    '2Melbournepcodein ranges3000 to 3207, 3800 to 3810',
-    '3Has an emailmailis not empty',
+    '1Agents onlycategoryis one ofreal estate agent, conveyancerYes',
+    '2Melbournepcodein ranges3000 to 3207, 3800 to 3810Yes',
+    '3Has an emailmailis not emptyNo',
   ])
+  expect(within(rules).getByRole('columnheader', { name: 'Withdraws a waiting Draft' })).toBeInTheDocument()
   expect(within(rules).getByText('Skip an agency that sells only commercial property.')).toBeInTheDocument()
   expect(within(rules).getByText('Fixed in code for every Client')).toBeInTheDocument()
   expect(within(rules).getByText('A Stop is permanent.')).toBeInTheDocument()
