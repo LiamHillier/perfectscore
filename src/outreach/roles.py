@@ -365,12 +365,15 @@ _REPLY = """\
 Write the next email in the conversation in the "thread" data block: {name}'s answer to the
 business's latest reply. Answer each question in the "questions to answer" data block from the
 Facts named beside it, and answer first: the email opens with the answer. Keep it shorter than
-the message it answers. Don't repeat anything the thread has already said."""
+the message it answers: one or two sentences for each question, with no introduction, no
+restating of the question and nothing before the sign-off but the answers. Don't repeat anything
+the thread has already said."""
 
 _GUIDED_REPLY = """\
 Write the next email in the conversation in the "thread" data block: {name}'s answer to what the
 "guidance" data block lists, which the business asked about and a person at {name} has now
-answered. Answer first: the email opens with the answer. Keep it short, and don't repeat
+answered. Answer first: the email opens with the answer. Keep it short: one or two sentences
+for each thing answered, with no introduction and no restating of the question. Don't repeat
 anything the thread has already said."""
 
 _FOLLOW_UP = """\
