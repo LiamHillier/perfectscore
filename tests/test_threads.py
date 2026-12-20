@@ -102,8 +102,7 @@ def test_a_thread_gives_each_drafts_body_and_the_unsubscribe_line_code_appends_a
 
     [written] = thread.drafts
     assert thread.unsubscribe_line == (
-        'If you would rather not hear from us, reply "remove me" and we will not contact you '
-        "again."
+        'If you would rather not hear from us, reply "remove me" and we will not contact you again.'
     )
     assert written.body == FIRST_EMAIL["body"]
     assert written.draft.text == f"{written.body}\n\n{thread.unsubscribe_line}"
