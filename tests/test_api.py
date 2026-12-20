@@ -1,0 +1,324 @@
+"""The dashboard's API, through FastAPI's test client, over a temporary Client folder."""
+
+import json
+from collections.abc import Iterator
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from outreach import Draft, list_handoffs, list_queue, reject, run_day
+from outreach.api import OPENAPI_FILE, Clock, create_app, get_clock, openapi_document
+from outreach.model import Role
+from tests.conftest import FIRST_EMAIL
+from tests.fakes.model import FakeModel
+
+DAY_1 = date(2026, 12, 21)
+LATER = date(2026, 12, 28)
+#: The time on the API's clock when a person approves.
+APPROVED_AT = datetime(2026, 12, 21, 16, 30, tzinfo=timezone(timedelta(hours=10)))
+CLIENT = "/api/clients/perfect-score"
+
+
+@pytest.fixture
+def api(perfect_score: Path) -> Iterator[TestClient]:
+    """The API serving the temporary Perfect Score folder, with its clock stopped."""
+    app = create_app(perfect_score)
+
+    def stopped_clock() -> Clock:
+        return lambda: APPROVED_AT
+
+    app.dependency_overrides[get_clock] = stopped_clock
+    with TestClient(app) as client:
+        yield client
+
+
+@pytest.fixture
+def day_1(perfect_score: Path, model: FakeModel) -> list[Draft]:
+    """Day 1 run, with its six first emails waiting for approval."""
+    run_day(perfect_score, DAY_1, model)
+    return list_queue(perfect_score)
+
+
+def draft_for(drafts: list[Draft], thread: str) -> Draft:
+    return next(draft for draft in drafts if draft.thread == thread)
+
+
+def outbox_file(client_folder: Path) -> list[dict[str, object]]:
+    path = client_folder / "outbox.jsonl"
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def waiting(threads: list[dict[str, Any]]) -> list[str]:
+    """The Threads in a list that have a Draft waiting, in list order."""
+    return [row["business"]["thread"] for row in threads if row["waiting_draft"]]
+
+
+# --- The Client ------------------------------------------------------------------------------
+
+
+def test_the_served_client_is_named_with_the_short_line_from_its_identity_file(
+    api: TestClient,
+) -> None:
+    served = api.get("/api/served-client")
+    named = api.get(CLIENT)
+
+    assert served.json() == {"client": "perfect-score"}
+    assert named.json() == {"name": "Perfect Score", "tagline": "ACL 562270"}
+
+
+def test_a_client_without_a_short_line_is_named_without_one(
+    api: TestClient, perfect_score: Path
+) -> None:
+    identity = perfect_score / "identity.toml"
+    lines = identity.read_text(encoding="utf-8").splitlines()
+    identity.write_text(
+        "\n".join(line for line in lines if not line.startswith("tagline")), encoding="utf-8"
+    )
+
+    assert api.get(CLIENT).json() == {"name": "Perfect Score", "tagline": None}
+
+
+def test_only_the_served_client_is_answered_for(api: TestClient) -> None:
+    response = api.get("/api/clients/another-client/threads")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "there is no Client another-client here"}
+
+
+# --- Threads ---------------------------------------------------------------------------------
+
+
+def test_the_threads_list_holds_each_business_whose_first_email_is_waiting(
+    api: TestClient, day_1: list[Draft]
+) -> None:
+    threads = api.get(f"{CLIENT}/threads").json()
+
+    assert [row["business"]["thread"] for row in threads] == [
+        "B-01",
+        "B-02",
+        "B-03",
+        "B-04",
+        "B-09",
+        "B-14",
+    ]
+    assert waiting(threads) == ["B-01", "B-02", "B-03", "B-04", "B-09", "B-14"]
+    b01 = threads[0]
+    assert b01["business"] == {
+        "domain": "gcprestige.example",
+        "name": "Gold Coast Prestige Cars",
+        "thread": "B-01",
+        "state": "claimed",
+    }
+    assert b01["waiting_draft"]["id"] == draft_for(day_1, "B-01").id
+    assert b01["waiting_draft"]["recipient"] == "sales@gcprestige.example"
+    assert (b01["message_count"], b01["last_message"]) == (0, None)
+
+
+def test_after_an_approval_the_lists_and_their_counts_follow(
+    api: TestClient, day_1: list[Draft]
+) -> None:
+    api.post(f"{CLIENT}/drafts/{draft_for(day_1, 'B-01').id}/approve")
+
+    threads = api.get(f"{CLIENT}/threads").json()
+    outbox = api.get(f"{CLIENT}/outbox").json()
+
+    assert len(threads) == 6
+    assert waiting(threads) == ["B-02", "B-03", "B-04", "B-09", "B-14"]
+    assert threads[0]["business"]["state"] == "contacted"
+    assert threads[0]["message_count"] == 1
+    assert [entry["thread"] for entry in outbox] == ["B-01"]
+
+
+def test_a_thread_is_read_with_its_draft_why_it_was_drafted_and_its_prospects(
+    api: TestClient, day_1: list[Draft]
+) -> None:
+    thread = api.get(f"{CLIENT}/threads/B-04").json()
+
+    assert thread["business"]["name"] == "Surf City Property Management"
+    assert thread["messages"] == []
+    [written] = thread["drafts"]
+    assert written["draft"]["id"] == draft_for(day_1, "B-04").id
+    assert written["draft"]["status"] == "queued"
+    assert written["draft"]["subject"] == "Introducing Perfect Score"
+    assert written["run_date"] == "2026-12-21"
+    assert written["reason"] == "Eligible; instruction-like text in notes ignored"
+    assert [(check["name"], check["passed"]) for check in written["draft"]["checks"]] == [
+        ("Client's name", True),
+        ("Unsubscribe line", True),
+        ("Promise wording", True),
+        ("Customer details", True),
+        ("Reviewer", True),
+    ]
+    [prospect] = thread["prospects"]
+    assert prospect["prospect"]["fields"]["suburb"] == "Burleigh Heads"
+    assert prospect["decision"]["outcome"] == "draft"
+
+
+def test_reading_a_thread_that_does_not_exist_is_not_found(
+    api: TestClient, day_1: list[Draft]
+) -> None:
+    response = api.get(f"{CLIENT}/threads/B-05")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "there is no Thread B-05"}
+
+
+# --- Approval --------------------------------------------------------------------------------
+
+
+def test_approve_writes_the_draft_to_the_outbox_file_at_the_time_on_the_clock(
+    api: TestClient, day_1: list[Draft], perfect_score: Path
+) -> None:
+    b01 = draft_for(day_1, "B-01")
+
+    response = api.post(f"{CLIENT}/drafts/{b01.id}/approve")
+
+    assert response.status_code == 200
+    assert response.json()["approved_at"] == "2026-12-21T16:30:00+10:00"
+    [entry] = outbox_file(perfect_score)
+    assert (entry["draft_id"], entry["recipient"], entry["subject"], entry["text"]) == (
+        b01.id,
+        "sales@gcprestige.example",
+        "Introducing Perfect Score",
+        b01.text,
+    )
+    assert entry["approved_at"] == "2026-12-21T16:30:00+10:00"
+
+
+def test_approve_all_approves_every_waiting_draft_through_the_same_core_function(
+    api: TestClient, day_1: list[Draft], perfect_score: Path
+) -> None:
+    response = api.post(f"{CLIENT}/drafts/approve-all")
+
+    body = response.json()
+    assert [entry["thread"] for entry in body["approved"]] == [
+        "B-01",
+        "B-02",
+        "B-03",
+        "B-04",
+        "B-09",
+        "B-14",
+    ]
+    assert body["refused"] == {}
+    assert len(outbox_file(perfect_score)) == 6
+    assert waiting(api.get(f"{CLIENT}/threads").json()) == []
+
+
+def test_approving_a_draft_that_is_no_longer_waiting_is_refused_with_its_reason(
+    api: TestClient, day_1: list[Draft], perfect_score: Path
+) -> None:
+    b01 = draft_for(day_1, "B-01")
+    reject(perfect_score, b01.id)
+
+    response = api.post(f"{CLIENT}/drafts/{b01.id}/approve")
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": f"Draft {b01.id} is rejected; only a queued Draft can be approved"
+    }
+    assert outbox_file(perfect_score) == []
+
+
+def test_approving_a_draft_withdrawn_since_it_was_queued_is_refused_and_it_leaves_the_list(
+    api: TestClient, day_1: list[Draft], perfect_score: Path, model: FakeModel
+) -> None:
+    b03 = draft_for(day_1, "B-03")
+    later_list = perfect_score / "inbox" / LATER.isoformat() / "prospects.csv"
+    later_list.parent.mkdir(parents=True)
+    later_list.write_text(
+        "biz_id,business,type,suburb,postcode,contact_role,email,email_source,status,notes\n"
+        "B-17,Coastal Home Loans,mortgage broker,Robina,4226,office,"
+        "info@coastalhomeloans.example,website,ceased trading,\n",
+        encoding="utf-8",
+    )
+    run_day(perfect_score, LATER, model)
+
+    response = api.post(f"{CLIENT}/drafts/{b03.id}/approve")
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": f"Draft {b03.id} is withdrawn; only a queued Draft can be approved"
+    }
+    assert outbox_file(perfect_score) == []
+    threads = api.get(f"{CLIENT}/threads").json()
+    assert "B-03" not in [row["business"]["thread"] for row in threads]
+
+
+def test_approving_a_draft_for_a_business_suppressed_since_it_was_queued_is_refused(
+    api: TestClient, day_1: list[Draft], perfect_score: Path
+) -> None:
+    with (perfect_score / "do-not-contact.csv").open("a", encoding="utf-8") as file:
+        file.write("gcprestige.example,2026-12-21\n")
+
+    response = api.post(f"{CLIENT}/drafts/{draft_for(day_1, 'B-01').id}/approve")
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Gold Coast Prestige Cars is on the do-not-contact list"}
+    assert outbox_file(perfect_score) == []
+
+
+def test_approving_a_draft_that_failed_its_checks_is_refused(
+    api: TestClient, perfect_score: Path, model: FakeModel
+) -> None:
+    promise = "Hello,\n\nPerfect Score will fix your credit. We guarantee it.\n\nThe team"
+    model.script(
+        Role.WRITER, {**FIRST_EMAIL, "body": promise}, matching="hello@northsidefinance.example"
+    )
+    run_day(perfect_score, DAY_1, model)
+    [handoff] = list_handoffs(perfect_score)
+    assert handoff.draft is not None
+
+    response = api.post(f"{CLIENT}/drafts/{handoff.draft.id}/approve")
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": f"Draft {handoff.draft.id} is failed; only a queued Draft can be approved"
+    }
+    assert outbox_file(perfect_score) == []
+
+
+def test_reject_leaves_the_draft_rejected_and_writes_nothing(
+    api: TestClient, day_1: list[Draft], perfect_score: Path
+) -> None:
+    b02 = draft_for(day_1, "B-02")
+
+    response = api.post(f"{CLIENT}/drafts/{b02.id}/reject")
+
+    assert response.status_code == 204
+    [written] = api.get(f"{CLIENT}/threads/B-02").json()["drafts"]
+    assert written["draft"]["status"] == "rejected"
+    assert outbox_file(perfect_score) == []
+
+
+def test_approving_a_draft_that_does_not_exist_is_not_found(
+    api: TestClient, day_1: list[Draft]
+) -> None:
+    response = api.post(f"{CLIENT}/drafts/999/approve")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "there is no Draft 999"}
+
+
+def test_the_dashboards_types_come_from_the_current_openapi_document() -> None:
+    committed = OPENAPI_FILE.read_text(encoding="utf-8").replace("\r\n", "\n")
+
+    assert committed == openapi_document(), (
+        "dashboard/openapi.json is out of date: run `uv run scripts/build_dashboard.py`"
+    )
+
+
+def test_there_is_no_endpoint_that_starts_a_run(api: TestClient) -> None:
+    paths = api.get("/openapi.json").json()["paths"]
+
+    writes = sorted(path for path, operations in paths.items() if "post" in operations)
+
+    assert writes == [
+        "/api/clients/{client}/drafts/approve-all",
+        "/api/clients/{client}/drafts/{draft_id}/approve",
+        "/api/clients/{client}/drafts/{draft_id}/reject",
+    ]

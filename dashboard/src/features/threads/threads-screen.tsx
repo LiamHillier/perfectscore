@@ -1,0 +1,256 @@
+import { useSuspenseQuery } from '@tanstack/react-query'
+import { useNavigate, useSearch } from '@tanstack/react-router'
+import { useState } from 'react'
+
+import { Button } from '@/components/ui/button'
+import { Pill } from '@/components/ui/pill'
+import { longDate, plural, time } from '@/lib/format'
+import { clientQueries, useApproveAll, useClient } from '@/lib/queries'
+import { cn } from '@/lib/utils'
+
+import {
+  countsOf,
+  DEFAULT_FILTER,
+  FILTERS,
+  type Filter,
+  outboxKinds,
+  rowLine,
+  subtitle,
+  threadNamesIn,
+  threadsIn,
+  type OutboxEntry,
+  type ThreadRow,
+} from './lists'
+import type { Decided } from './thread'
+import { ThreadView } from './thread-view'
+
+/**
+ * Threads: the one place a person works. The list of Businesses with its filters, and beside it
+ * the Thread picked, with its waiting Draft and the actions on it.
+ */
+export function ThreadsScreen() {
+  const client = useClient()
+  const search = useSearch({ from: '/threads' })
+  const navigate = useNavigate({ from: '/threads' })
+  const rows = useSuspenseQuery(clientQueries.threads(client)).data
+  const outbox = useSuspenseQuery(clientQueries.outbox(client)).data
+  // What a person did to each Draft here, so the Thread shows the result after the lists move on.
+  const [decided, setDecided] = useState<ReadonlyMap<number, Decided>>(new Map())
+
+  const filter = search.filter ?? DEFAULT_FILTER
+  const counts = countsOf(rows, outbox)
+  const picked = search.thread ?? threadNamesIn(filter, rows, outbox)[0]
+
+  const decide = (draftId: number, result: Decided) => {
+    setDecided((before) => new Map(before).set(draftId, result))
+    // Keep the Thread on screen when its row leaves the list.
+    if (search.thread === undefined && picked !== undefined) {
+      void navigate({ search: { filter, thread: picked }, replace: true })
+    }
+  }
+
+  const showFilter = (next: Filter) => {
+    const names = threadNamesIn(next, rows, outbox)
+    const keep = picked !== undefined && (names.includes(picked) || names.length === 0)
+    void navigate({ search: { filter: next, thread: keep ? picked : names[0] } })
+  }
+
+  return (
+    <div className="flex flex-1 flex-wrap items-stretch">
+      <div className="flex min-w-0 flex-[1_1_300px] flex-col border-r border-line bg-surface-alt">
+        <div className="px-6 pt-7 pb-4">
+          <h1 className="serif m-0 text-34">Threads</h1>
+          <p className="mt-1.5 mb-0 text-13 text-fg-muted">{subtitle(filter, counts)}</p>
+        </div>
+        <div role="group" aria-label="Show" className="flex flex-wrap gap-1.5 px-6 pb-4">
+          {FILTERS.map(({ key, label }) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={filter === key}
+              aria-label={`${label}, ${counts[key]}`}
+              onClick={() => showFilter(key)}
+              className={cn(
+                'inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-12 font-medium',
+                filter === key
+                  ? 'border-ink bg-ink text-white'
+                  : 'border-line-control bg-white text-neutral-fg',
+              )}
+            >
+              {label}
+              <span
+                className={cn(
+                  'font-mono text-11',
+                  filter === key ? 'text-sidebar-dim' : 'text-fg-muted',
+                )}
+              >
+                {counts[key]}
+              </span>
+            </button>
+          ))}
+        </div>
+        {filter === 'outbox' ? (
+          <OutboxRows outbox={outbox} picked={picked} />
+        ) : (
+          <ThreadRows rows={threadsIn(filter, rows)} filter={filter} picked={picked} />
+        )}
+        <div className="border-t border-line" />
+        {(filter === 'needs' || filter === 'queue') && counts.queue > 0 && (
+          <ApproveAll waiting={counts.queue} onApproved={decide} />
+        )}
+      </div>
+      <div className="flex min-w-0 flex-[4_1_560px] flex-col">
+        {picked === undefined ? (
+          <p className="m-0 px-8 py-7 text-13 text-fg-muted">
+            Pick a Thread to see its messages and anything waiting on it.
+          </p>
+        ) : (
+          <ThreadView key={picked} thread={picked} decided={decided} onDecided={decide} />
+        )}
+      </div>
+    </div>
+  )
+}
+
+const rowClass = (selected: boolean) =>
+  cn(
+    'flex w-full flex-col gap-1 border-0 border-t border-solid border-line px-6 py-3.5 text-left text-ink',
+    selected ? 'bg-neutral-bg' : 'bg-transparent hover:bg-page',
+  )
+
+function Empty() {
+  return (
+    <p className="m-0 border-t border-line px-6 py-5 text-13 text-fg-muted">
+      Nothing here right now. The next run may add more.
+    </p>
+  )
+}
+
+function ThreadRows({
+  rows,
+  filter,
+  picked,
+}: {
+  rows: ThreadRow[]
+  filter: Filter
+  picked: string | undefined
+}) {
+  const navigate = useNavigate({ from: '/threads' })
+  if (rows.length === 0) return <Empty />
+  return (
+    <ul aria-label="Threads" className="m-0 list-none p-0">
+      {rows.map((row) => {
+        const thread = row.business.thread
+        return (
+          <li key={thread}>
+            <button
+              type="button"
+              aria-pressed={thread === picked}
+              className={rowClass(thread === picked)}
+              onClick={() => void navigate({ search: { filter, thread } })}
+            >
+              <span className="flex items-center justify-between gap-2">
+                <span className="font-mono text-12 text-fg-muted">{thread}</span>
+                <span className="flex flex-wrap justify-end gap-1">
+                  <RowPill row={row} />
+                </span>
+              </span>
+              <span className="text-14 leading-5 font-semibold">{row.business.name}</span>
+              <span className="text-13 text-fg-muted">{rowLine(row)}</span>
+            </button>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+/** What is waiting on the Thread, or else where its Business stands. */
+function RowPill({ row }: { row: ThreadRow }) {
+  if (row.waiting_draft !== null) return <Pill tone="green">Draft waiting</Pill>
+  const state = row.business.state
+  return <Pill tone="neutral">{state.charAt(0).toUpperCase() + state.slice(1)}</Pill>
+}
+
+function OutboxRows({ outbox, picked }: { outbox: OutboxEntry[]; picked: string | undefined }) {
+  const navigate = useNavigate({ from: '/threads' })
+  const kinds = outboxKinds(outbox)
+  if (outbox.length === 0) return <Empty />
+  return (
+    <ul aria-label="Outbox" className="m-0 list-none p-0">
+      {outbox.map((entry) => (
+        <li key={entry.draft_id}>
+          <button
+            type="button"
+            aria-pressed={entry.thread === picked}
+            className={rowClass(entry.thread === picked)}
+            onClick={() => void navigate({ search: { filter: 'outbox', thread: entry.thread } })}
+          >
+            <span className="flex items-center justify-between gap-2">
+              <span className="font-mono text-12 text-fg-muted">{entry.thread}</span>
+              <Pill tone="neutral">{kinds.get(entry.draft_id)}</Pill>
+            </span>
+            <span className="text-14 leading-5 font-semibold">{entry.business}</span>
+            <span className="text-13 text-fg-muted">
+              To <span className="font-mono text-12">{entry.recipient}</span>: {entry.subject}
+            </span>
+            <span className="text-13 text-fg-muted">
+              Approved {longDate(entry.approved_at)}, {time(entry.approved_at)}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function ApproveAll({
+  waiting,
+  onApproved,
+}: {
+  waiting: number
+  onApproved: (draftId: number, result: Decided) => void
+}) {
+  const client = useClient()
+  const approveAll = useApproveAll(client)
+  const result = approveAll.data
+  const refused = result ? Object.entries(result.refused) : []
+  return (
+    <div className="mt-auto flex flex-col gap-2.5 border-t border-line px-6 pt-4 pb-6">
+      <Button
+        variant="secondary"
+        className="w-full"
+        disabled={approveAll.isPending}
+        onClick={() =>
+          approveAll.mutate(undefined, {
+            onSuccess: (done) => {
+              for (const entry of done.approved) onApproved(entry.draft_id, { action: 'approved' })
+              for (const [draftId, reason] of Object.entries(done.refused))
+                onApproved(Number(draftId), { action: 'refused', reason })
+            },
+          })
+        }
+      >
+        Approve all waiting Drafts ({waiting})
+      </Button>
+      {approveAll.error && (
+        <p role="alert" className="m-0 text-13 text-danger-fg">
+          {approveAll.error.message}
+        </p>
+      )}
+      {refused.length > 0 && (
+        <div role="alert" className="flex flex-col gap-1 rounded bg-danger-bg px-3.5 py-3">
+          <span className="text-12 font-medium text-danger-fg">
+            {plural(refused.length, 'Draft was', 'Drafts were')} refused and{' '}
+            {refused.length === 1 ? 'stays' : 'stay'} waiting
+          </span>
+          {refused.map(([draftId, reason]) => (
+            <span key={draftId} className="text-13 text-danger-deep">
+              Draft {draftId}: {reason}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,217 @@
+"""The dashboard's API, and the built dashboard: a thin adapter over the core.
+
+One process serves one Client: ``create_app`` takes its folder. Every endpoint names the
+Client, calls the core's public interface and returns what it returns; nothing here decides
+anything. Approval reads the clock here and passes the time to the core. There is no endpoint
+that starts a run, and none that changes a rule or a setting.
+
+Everything outside ``/api`` is the dashboard's built files (``dashboard/dist``), with any other
+path answered by its ``index.html``, so a deep link opens the right screen.
+"""
+
+import json
+from collections.abc import Awaitable, Callable
+from datetime import datetime
+from pathlib import Path
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, FastAPI, Request, Response
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.routing import APIRoute
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from outreach import (
+    ApproveAllResult,
+    ClientFolderError,
+    NotFoundError,
+    OutboxEntry,
+    RefusedError,
+    Thread,
+    ThreadSummary,
+    approve,
+    approve_all,
+    list_outbox,
+    list_threads,
+    read_identity,
+    read_thread,
+    reject,
+)
+
+#: The dashboard: its built files are committed with the code, and so is the OpenAPI document
+#: its TypeScript types are generated from.
+DASHBOARD = Path(__file__).resolve().parents[2] / "dashboard"
+DASHBOARD_DIST = DASHBOARD / "dist"
+OPENAPI_FILE = DASHBOARD / "openapi.json"
+
+#: Nothing the dashboard loads may come from another site.
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; "
+    "base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+)
+
+#: Reads the time now, with its offset from UTC.
+type Clock = Callable[[], datetime]
+
+
+def get_clock() -> Clock:
+    """The real clock. Tests override this dependency to stop it."""
+    return lambda: datetime.now().astimezone()
+
+
+class Problem(BaseModel):
+    """Why a request was refused or found nothing, in one line."""
+
+    detail: str
+
+
+class ServedClient(BaseModel):
+    """The Client this process serves, named as the API names it: its folder's name."""
+
+    client: str
+
+
+class ClientName(BaseModel):
+    """The Client's name as it must appear, and the short line shown under it, if any."""
+
+    name: str
+    tagline: str | None
+
+
+def create_app(client_folder: Path, dashboard: Path = DASHBOARD_DIST) -> FastAPI:
+    """The API for one Client's folder, and the dashboard built into ``dashboard``."""
+    app = FastAPI(
+        title="Partner outreach",
+        summary="The dashboard's API. Nothing is sent from here.",
+        version="0.1.0",
+        generate_unique_id_function=_operation_id,
+    )
+    app.state.client_folder = client_folder
+    app.include_router(_api)
+    _handle_core_errors(app)
+    _serve_dashboard(app, dashboard)
+    return app
+
+
+def openapi_document() -> str:
+    """The API's OpenAPI document, as ``dashboard/openapi.json`` holds it. It is the same for
+    every Client."""
+    document = create_app(Path("client")).openapi()
+    return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
+
+
+def client_folder(client: str, request: Request) -> Path:
+    """The served Client's folder. Any other Client is not found."""
+    folder: Path = request.app.state.client_folder
+    if client != folder.name:
+        raise NotFoundError(f"there is no Client {client} here")
+    return folder
+
+
+ClientFolder = Annotated[Path, Depends(client_folder)]
+ClockDep = Annotated[Clock, Depends(get_clock)]
+
+_NOT_FOUND: dict[int | str, dict[str, Any]] = {404: {"model": Problem}}
+_REFUSED: dict[int | str, dict[str, Any]] = {404: {"model": Problem}, 409: {"model": Problem}}
+
+_api = APIRouter(prefix="/api")
+
+
+@_api.get("/served-client")
+def served_client(request: Request) -> ServedClient:
+    """The Client this process was started for."""
+    folder: Path = request.app.state.client_folder
+    return ServedClient(client=folder.name)
+
+
+@_api.get("/clients/{client}", responses=_NOT_FOUND)
+def read_client(folder: ClientFolder) -> ClientName:
+    """The Client's name and the short line under it, from its identity file."""
+    identity = read_identity(folder)
+    return ClientName(name=identity.name, tagline=identity.tagline)
+
+
+@_api.get("/clients/{client}/threads", responses=_NOT_FOUND)
+def get_threads(folder: ClientFolder) -> list[ThreadSummary]:
+    """One row per Business with a message or a waiting Draft."""
+    return list_threads(folder)
+
+
+@_api.get("/clients/{client}/threads/{thread}", responses=_NOT_FOUND)
+def get_thread(folder: ClientFolder, thread: str) -> Thread:
+    """A Thread: its messages, its Drafts and its Business's Prospects."""
+    return read_thread(folder, thread)
+
+
+@_api.get("/clients/{client}/outbox", responses=_NOT_FOUND)
+def get_outbox(folder: ClientFolder) -> list[OutboxEntry]:
+    """Every approved email, in the order approved. Nothing is sent from it."""
+    return list_outbox(folder)
+
+
+@_api.post("/clients/{client}/drafts/approve-all", responses=_NOT_FOUND)
+def approve_all_drafts(folder: ClientFolder, clock: ClockDep) -> ApproveAllResult:
+    """Approve every waiting Draft at the time on the clock. A refused one stays waiting."""
+    return approve_all(folder, clock())
+
+
+@_api.post("/clients/{client}/drafts/{draft_id}/approve", responses=_REFUSED)
+def approve_draft(folder: ClientFolder, draft_id: int, clock: ClockDep) -> OutboxEntry:
+    """Approve a waiting Draft at the time on the clock: it is written to the Outbox file."""
+    return approve(folder, draft_id, clock())
+
+
+@_api.post("/clients/{client}/drafts/{draft_id}/reject", status_code=204, responses=_REFUSED)
+def reject_draft(folder: ClientFolder, draft_id: int) -> None:
+    """Reject a waiting Draft. Nothing is written to the Outbox."""
+    reject(folder, draft_id)
+
+
+def _operation_id(route: APIRoute) -> str:
+    """Name each operation after its function, so the generated types read well."""
+    return route.name
+
+
+def _handle_core_errors(app: FastAPI) -> None:
+    """The core's refusals become responses carrying their one-line reason."""
+
+    def handler(status: int) -> Callable[[Request, Exception], Response]:
+        def respond(_: Request, error: Exception) -> Response:
+            detail = error.reason if isinstance(error, RefusedError) else str(error)
+            return JSONResponse({"detail": detail}, status_code=status)
+
+        return respond
+
+    app.add_exception_handler(NotFoundError, handler(404))
+    app.add_exception_handler(RefusedError, handler(409))
+    app.add_exception_handler(ClientFolderError, handler(422))
+
+
+def _serve_dashboard(app: FastAPI, dist: Path) -> None:
+    """Serve the built dashboard. Call after every API route is added: routes match in order."""
+
+    @app.middleware("http")
+    async def no_other_site(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        response = await call_next(request)
+        response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
+        return response
+
+    app.mount("/assets", StaticFiles(directory=dist / "assets", check_dir=False), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def dashboard(path: str) -> Response:
+        if path == "api" or path.startswith("api/"):
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+        index = dist / "index.html"
+        if not index.is_file():
+            return JSONResponse(
+                {"detail": "The dashboard is not built: run `npm run build` in dashboard/"},
+                status_code=503,
+            )
+        file = (dist / path).resolve()
+        if path and file.is_file() and file.is_relative_to(dist.resolve()):
+            return FileResponse(file)
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})

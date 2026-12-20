@@ -1,0 +1,6 @@
+# The dashboard's generated files are compared byte for byte with a fresh build by
+# `uv run scripts/check.py`, so git keeps them exactly as written.
+dashboard/dist/** -text
+dashboard/openapi.json text eol=lf
+dashboard/src/lib/api/schema.d.ts text eol=lf
+dashboard/src/routeTree.gen.ts text eol=lf

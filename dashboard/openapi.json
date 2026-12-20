@@ -1,0 +1,1043 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Partner outreach",
+    "summary": "The dashboard's API. Nothing is sent from here.",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/served-client": {
+      "get": {
+        "summary": "Served Client",
+        "description": "The Client this process was started for.",
+        "operationId": "served_client",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServedClient"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/clients/{client}": {
+      "get": {
+        "summary": "Read Client",
+        "description": "The Client's name and the short line under it, from its identity file.",
+        "operationId": "read_client",
+        "parameters": [
+          {
+            "name": "client",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Client"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientName"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/clients/{client}/threads": {
+      "get": {
+        "summary": "Get Threads",
+        "description": "One row per Business with a message or a waiting Draft.",
+        "operationId": "get_threads",
+        "parameters": [
+          {
+            "name": "client",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Client"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ThreadSummary"
+                  },
+                  "title": "Response Get Threads"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/clients/{client}/threads/{thread}": {
+      "get": {
+        "summary": "Get Thread",
+        "description": "A Thread: its messages, its Drafts and its Business's Prospects.",
+        "operationId": "get_thread",
+        "parameters": [
+          {
+            "name": "thread",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Thread"
+            }
+          },
+          {
+            "name": "client",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Client"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Thread"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/clients/{client}/outbox": {
+      "get": {
+        "summary": "Get Outbox",
+        "description": "Every approved email, in the order approved. Nothing is sent from it.",
+        "operationId": "get_outbox",
+        "parameters": [
+          {
+            "name": "client",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Client"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OutboxEntry"
+                  },
+                  "title": "Response Get Outbox"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/clients/{client}/drafts/approve-all": {
+      "post": {
+        "summary": "Approve All Drafts",
+        "description": "Approve every waiting Draft at the time on the clock. A refused one stays waiting.",
+        "operationId": "approve_all_drafts",
+        "parameters": [
+          {
+            "name": "client",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Client"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApproveAllResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/clients/{client}/drafts/{draft_id}/approve": {
+      "post": {
+        "summary": "Approve Draft",
+        "description": "Approve a waiting Draft at the time on the clock: it is written to the Outbox file.",
+        "operationId": "approve_draft",
+        "parameters": [
+          {
+            "name": "draft_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Draft Id"
+            }
+          },
+          {
+            "name": "client",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Client"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboxEntry"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/clients/{client}/drafts/{draft_id}/reject": {
+      "post": {
+        "summary": "Reject Draft",
+        "description": "Reject a waiting Draft. Nothing is written to the Outbox.",
+        "operationId": "reject_draft",
+        "parameters": [
+          {
+            "name": "draft_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Draft Id"
+            }
+          },
+          {
+            "name": "client",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Client"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ApproveAllResult": {
+        "properties": {
+          "approved": {
+            "items": {
+              "$ref": "#/components/schemas/OutboxEntry"
+            },
+            "type": "array",
+            "title": "Approved"
+          },
+          "refused": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Refused"
+          }
+        },
+        "type": "object",
+        "required": [
+          "approved",
+          "refused"
+        ],
+        "title": "ApproveAllResult",
+        "description": "What approving every queued Draft did."
+      },
+      "Business": {
+        "properties": {
+          "domain": {
+            "type": "string",
+            "title": "Domain"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "thread": {
+            "type": "string",
+            "title": "Thread"
+          },
+          "state": {
+            "$ref": "#/components/schemas/BusinessState"
+          }
+        },
+        "type": "object",
+        "required": [
+          "domain",
+          "name",
+          "thread",
+          "state"
+        ],
+        "title": "Business",
+        "description": "A Business that has been drafted for, identified by its lower-cased email domain."
+      },
+      "BusinessState": {
+        "type": "string",
+        "enum": [
+          "claimed",
+          "contacted"
+        ],
+        "title": "BusinessState",
+        "description": "Where a Business stands. A Business never drafted for is new and has no record."
+      },
+      "CheckResult": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "passed": {
+            "type": "boolean",
+            "title": "Passed"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "passed",
+          "reason"
+        ],
+        "title": "CheckResult",
+        "description": "One check a Draft was put through: its name, whether it passed, and why in one line."
+      },
+      "ClientName": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "tagline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tagline"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "tagline"
+        ],
+        "title": "ClientName",
+        "description": "The Client's name as it must appear, and the short line shown under it, if any."
+      },
+      "Decision": {
+        "properties": {
+          "item_kind": {
+            "$ref": "#/components/schemas/ItemKind"
+          },
+          "item_id": {
+            "type": "string",
+            "title": "Item Id"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "rule": {
+            "type": "string",
+            "title": "Rule"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "failures": {
+            "items": {
+              "$ref": "#/components/schemas/RuleFailure"
+            },
+            "type": "array",
+            "title": "Failures",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "item_kind",
+          "item_id",
+          "subject",
+          "outcome",
+          "rule",
+          "reason"
+        ],
+        "title": "Decision",
+        "description": "What a run decided about one item, the rule that decided it, and why in one line.\n\n``failures`` lists every rule the item failed, in the order they were checked;\nthe first of them is the one that decided a skip."
+      },
+      "Draft": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "thread": {
+            "type": "string",
+            "title": "Thread"
+          },
+          "business": {
+            "type": "string",
+            "title": "Business"
+          },
+          "recipient": {
+            "type": "string",
+            "title": "Recipient"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "facts_used": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Facts Used"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DraftStatus"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/CheckResult"
+            },
+            "type": "array",
+            "title": "Checks"
+          },
+          "withdrawn_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withdrawn Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "thread",
+          "business",
+          "recipient",
+          "subject",
+          "text",
+          "facts_used",
+          "status",
+          "checks"
+        ],
+        "title": "Draft",
+        "description": "A proposed email in a Thread, awaiting a person's approval."
+      },
+      "DraftStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "approved",
+          "rejected",
+          "failed",
+          "withdrawn"
+        ],
+        "title": "DraftStatus",
+        "description": "Only a queued Draft can be approved or rejected."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "ItemKind": {
+        "type": "string",
+        "enum": [
+          "prospect",
+          "reply",
+          "fact change",
+          "draft"
+        ],
+        "title": "ItemKind",
+        "description": "What a decision is about."
+      },
+      "Message": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/MessageKind"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "draft_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "at",
+          "subject",
+          "text"
+        ],
+        "title": "Message",
+        "description": "One message in a Thread."
+      },
+      "MessageKind": {
+        "type": "string",
+        "enum": [
+          "email"
+        ],
+        "title": "MessageKind",
+        "description": "What a message in a Thread is."
+      },
+      "OutboxEntry": {
+        "properties": {
+          "draft_id": {
+            "type": "integer",
+            "title": "Draft Id"
+          },
+          "thread": {
+            "type": "string",
+            "title": "Thread"
+          },
+          "business": {
+            "type": "string",
+            "title": "Business"
+          },
+          "recipient": {
+            "type": "string",
+            "title": "Recipient"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "approved_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Approved At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "draft_id",
+          "thread",
+          "business",
+          "recipient",
+          "subject",
+          "text",
+          "approved_at"
+        ],
+        "title": "OutboxEntry",
+        "description": "An approved Draft as the Outbox holds it. Nothing is sent from the Outbox."
+      },
+      "Outcome": {
+        "type": "string",
+        "enum": [
+          "eligible",
+          "draft",
+          "skip",
+          "hand off",
+          "deferred",
+          "fact changed",
+          "withdrawn"
+        ],
+        "title": "Outcome",
+        "description": "What a run decided for an item."
+      },
+      "Problem": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "Problem",
+        "description": "Why a request was refused or found nothing, in one line."
+      },
+      "Prospect": {
+        "properties": {
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Fields"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fields"
+        ],
+        "title": "Prospect",
+        "description": "One row of an incoming list. Every field is untrusted data, never instructions.\n\n``fields`` holds each field the Client's column mapping names, keyed by field name,\nso it includes ``id``, ``business`` and ``email``, and ``notes`` when mapped."
+      },
+      "RuleFailure": {
+        "properties": {
+          "rule": {
+            "type": "string",
+            "title": "Rule"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rule",
+          "reason"
+        ],
+        "title": "RuleFailure",
+        "description": "A rule an item failed: the rule's name and the one-line reason it gives."
+      },
+      "ServedClient": {
+        "properties": {
+          "client": {
+            "type": "string",
+            "title": "Client"
+          }
+        },
+        "type": "object",
+        "required": [
+          "client"
+        ],
+        "title": "ServedClient",
+        "description": "The Client this process serves, named as the API names it: its folder's name."
+      },
+      "Thread": {
+        "properties": {
+          "business": {
+            "$ref": "#/components/schemas/Business"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            },
+            "type": "array",
+            "title": "Messages"
+          },
+          "drafts": {
+            "items": {
+              "$ref": "#/components/schemas/ThreadDraft"
+            },
+            "type": "array",
+            "title": "Drafts"
+          },
+          "prospects": {
+            "items": {
+              "$ref": "#/components/schemas/ThreadProspect"
+            },
+            "type": "array",
+            "title": "Prospects"
+          }
+        },
+        "type": "object",
+        "required": [
+          "business",
+          "messages",
+          "drafts",
+          "prospects"
+        ],
+        "title": "Thread",
+        "description": "The whole email conversation with one Business, its messages in order."
+      },
+      "ThreadDraft": {
+        "properties": {
+          "draft": {
+            "$ref": "#/components/schemas/Draft"
+          },
+          "run_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Date"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "draft",
+          "run_date",
+          "reason"
+        ],
+        "title": "ThreadDraft",
+        "description": "A Draft written for a Thread, whatever its status, with where it came from."
+      },
+      "ThreadProspect": {
+        "properties": {
+          "prospect": {
+            "$ref": "#/components/schemas/Prospect"
+          },
+          "run_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Run Date"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/Decision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "prospect",
+          "run_date",
+          "decision"
+        ],
+        "title": "ThreadProspect",
+        "description": "A Prospect of a Thread's Business, as its list gave it, and what was decided about it."
+      },
+      "ThreadSummary": {
+        "properties": {
+          "business": {
+            "$ref": "#/components/schemas/Business"
+          },
+          "waiting_draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Draft"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message_count": {
+            "type": "integer",
+            "title": "Message Count"
+          },
+          "last_message": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Message"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "business",
+          "waiting_draft",
+          "message_count",
+          "last_message"
+        ],
+        "title": "ThreadSummary",
+        "description": "One row of the list of Threads: a Business, and whether a Draft waits on its Thread."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  }
+}

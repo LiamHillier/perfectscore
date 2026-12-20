@@ -36,6 +36,9 @@ from outreach.domain import (
     Run,
     RunStatus,
     Thread,
+    ThreadDraft,
+    ThreadProspect,
+    ThreadSummary,
 )
 from outreach.model import Role
 
@@ -180,6 +183,12 @@ _SELECT_HANDOFFS = (
     "SELECT id, run_id, item_kind, item_id, thread, business, cause, summary, draft_id, status,"
     " note FROM handoffs"
 )
+
+_SELECT_MESSAGES = "SELECT domain, kind, at, subject, text, draft_id FROM messages"
+
+
+def _message(kind: str, at: str, subject: str, text: str, draft_id: int | None) -> Message:
+    return Message(MessageKind(kind), datetime.fromisoformat(at), subject, text, draft_id)
 
 
 @contextmanager
@@ -502,7 +511,8 @@ class Memory:
         )
 
     def thread(self, thread: str) -> Thread | None:
-        """A Thread, by its name, with its messages in order. None when there is no such Thread."""
+        """A Thread, by its name, with its messages, Drafts and Prospects, each in order.
+        None when there is no such Thread."""
         row = self._db.execute(
             "SELECT domain, name, thread, state FROM businesses WHERE thread = ?", (thread,)
         ).fetchone()
@@ -510,16 +520,83 @@ class Memory:
             return None
         domain, name, thread, state = row
         messages = self._db.execute(
-            "SELECT kind, at, subject, text, draft_id FROM messages WHERE domain = ? ORDER BY id",
-            (domain,),
-        )
+            f"{_SELECT_MESSAGES} WHERE domain = ? ORDER BY id", (domain,)
+        ).fetchall()
+        origins = self._draft_origins(domain)
         return Thread(
             business=Business(domain, name, thread, BusinessState(state)),
-            messages=tuple(
-                Message(MessageKind(kind), datetime.fromisoformat(at), subject, text, draft_id)
-                for kind, at, subject, text, draft_id in messages
+            messages=tuple(_message(*message) for (_, *message) in messages),
+            drafts=tuple(
+                ThreadDraft(draft, *origins[draft.id])
+                for draft in self._drafts("WHERE d.domain = ? ORDER BY d.id", (domain,))
             ),
+            prospects=self._thread_prospects(domain),
         )
+
+    def threads(self) -> list[ThreadSummary]:
+        """One row per Business with at least one message or a queued Draft, in the order the
+        Businesses were first drafted for."""
+        waiting = {draft.thread: draft for draft in self.queue()}
+        counts: Counter[str] = Counter()
+        latest: dict[str, Message] = {}
+        for domain, *message in self._db.execute(f"{_SELECT_MESSAGES} ORDER BY id"):
+            counts[domain] += 1
+            latest[domain] = _message(*message)
+        rows = self._db.execute("SELECT domain, name, thread, state FROM businesses ORDER BY rowid")
+        return [
+            ThreadSummary(
+                business=Business(domain, name, thread, BusinessState(state)),
+                waiting_draft=waiting.get(thread),
+                message_count=counts[domain],
+                last_message=latest.get(domain),
+            )
+            for domain, name, thread, state in rows
+            if counts[domain] or thread in waiting
+        ]
+
+    def _draft_origins(self, domain: str) -> dict[int, tuple[date | None, str | None]]:
+        """Draft id -> the date of the run that wrote it, and the one-line reason of the
+        decision on a Prospect of the Business that drafted it in that run."""
+        rows = self._db.execute(
+            "SELECT d.id, r.run_date, (SELECT dec.reason FROM decisions dec"
+            "  JOIN prospects p ON p.run_date = r.run_date AND p.prospect_id = dec.item_id"
+            "  WHERE dec.run_id = d.run_id AND dec.item_kind = ? AND dec.outcome = ?"
+            "  AND p.domain = d.domain ORDER BY dec.id LIMIT 1)"
+            " FROM drafts d LEFT JOIN runs r ON r.id = d.run_id WHERE d.domain = ?",
+            (ItemKind.PROSPECT, Outcome.DRAFT, domain),
+        )
+        return {
+            draft_id: (None if run_date is None else date.fromisoformat(run_date), reason)
+            for draft_id, run_date, reason in rows
+        }
+
+    def _thread_prospects(self, domain: str) -> tuple[ThreadProspect, ...]:
+        """Every Prospect of a Business in the order read, each with the last decision on it."""
+        rows = self._db.execute(
+            "SELECT p.run_date, p.fields, dec.item_kind, dec.item_id, dec.subject, dec.outcome,"
+            " dec.rule, dec.reason, dec.failures FROM prospects p"
+            " JOIN runs r ON r.run_date = p.run_date"
+            " JOIN decisions dec ON dec.run_id = r.id AND dec.item_kind = ?"
+            " AND dec.item_id = p.prospect_id"
+            " WHERE p.domain = ? ORDER BY p.rowid, dec.id",
+            (ItemKind.PROSPECT, domain),
+        )
+        found: dict[tuple[str, str], ThreadProspect] = {}
+        for run_date, fields, kind, item_id, subject, outcome, rule, reason, failures in rows:
+            found[run_date, item_id] = ThreadProspect(
+                prospect=Prospect(json.loads(fields)),
+                run_date=date.fromisoformat(run_date),
+                decision=Decision(
+                    item_kind=ItemKind(kind),
+                    item_id=item_id,
+                    subject=subject,
+                    outcome=Outcome(outcome),
+                    rule=rule,
+                    reason=reason,
+                    failures=tuple(RuleFailure(**failure) for failure in json.loads(failures)),
+                ),
+            )
+        return tuple(found.values())
 
     def outbox(self, using_fact: str | None = None) -> list[OutboxEntry]:
         """Every Outbox entry, in the order approved; with ``using_fact``, only those whose
