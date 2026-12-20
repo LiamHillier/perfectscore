@@ -273,7 +273,12 @@ def test_another_client_shows_its_own_setup_and_nothing_of_perfect_score(tmp_pat
     assert setup.rules.stop_keywords == ("no thanks",)
     assert setup.rules.promise_wording == ("lowest rate",)
     assert setup.fact_sheet is not None
-    assert [fact.name for fact in setup.fact_sheet.facts] == ["Who we are", "What we do"]
+    assert [fact.name for fact in setup.fact_sheet.facts] == [
+        "Who we are",
+        "What we do",
+        "Cost to the buyer",
+        "Response time",
+    ]
     assert setup.never_contact == (
         NeverContact("rivalhomes.example", NeverContactSource.DO_NOT_CONTACT_LIST, since=None),
     )

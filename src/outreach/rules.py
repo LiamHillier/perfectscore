@@ -116,7 +116,7 @@ def _parse_range(text: str) -> tuple[int, int]:
     try:
         bounds = (int(low), int(high or low))
     except ValueError:
-        raise ValueError(f"{text!r} is not a range like '4000-4299'") from None
+        raise ValueError(f"{text!r} is not a range like '1000-1999'") from None
     if bounds[0] > bounds[1]:
         raise ValueError(f"{text!r} runs backwards")
     return bounds

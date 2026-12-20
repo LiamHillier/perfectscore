@@ -1,0 +1,36 @@
+# Tidewater Home Loans' rules. Its Prospect lists use its own column names.
+
+[columns]
+id = "ref"
+business = "company"
+email = "mail"
+category = "category"
+suburb = "suburb"
+pcode = "pcode"
+notes = "remarks"
+
+[[field_rules]]
+name = "Agents only"
+field = "category"
+operator = "is one of"
+value = ["real estate agent", "conveyancer"]
+reason = "Category is {value}, not an agent or conveyancer"
+
+[[field_rules]]
+name = "Melbourne"
+field = "pcode"
+operator = "in ranges"
+value = ["3000-3207"]
+reason = "Postcode {value} is outside Melbourne"
+
+[[judgement_rules]]
+rule = "Skip an agency that sells only commercial property."
+
+[handoffs]
+topics = ["rates", "exclusivity"]
+
+[draft_checks]
+promise_wording = ["lowest rate"]
+
+[stops]
+keywords = ["no thanks"]

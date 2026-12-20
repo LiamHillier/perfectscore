@@ -84,7 +84,7 @@ class Rules:
     #: Words and phrases that make a reply a Stop, caught in code before any model is asked.
     stop_keywords: tuple[str, ...] = ()
     #: What a reply may ask about that always goes to a person, never answered from the Fact
-    #: sheet, such as referral fees.
+    #: sheet, as the rules file names them.
     handoff_topics: tuple[str, ...] = ()
 
 
@@ -502,7 +502,7 @@ def _read_replies(path: Path) -> tuple[Reply, ...]:
             raise ClientFolderError(
                 path,
                 f"reply {number}: received_at {row['received_at']!r} is not a date and time "
-                "with its UTC offset, such as 2026-12-21T15:45+10:00",
+                "with its UTC offset, such as 2027-01-04T09:30+10:00",
             )
         key = f"{row['thread']} {row['received_at']}"
         seen[key] += 1
