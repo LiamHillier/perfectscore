@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
+from outreach.addresses import AddressProblem, read_domain, same_business
 from outreach.client import append_to_outbox_file, load_client
 from outreach.csv_files import read_do_not_contact, read_fact_sheet, read_fact_sheet_in_force
 from outreach.domain import (
@@ -17,12 +18,14 @@ from outreach.domain import (
     NotFoundError,
     OutboxEntry,
     RefusedError,
+    thread_key,
 )
 from outreach.memory import Memory, open_memory
 from outreach.own_files import require_client_folder
 from outreach.reads import list_queue
 from outreach.rules import (
     SystemRule,
+    business_of,
     contact_refusal,
     logged_contact_refusal,
 )
@@ -161,21 +164,25 @@ def log_contact(
     that the pipeline never contacts that Business again. Nothing is drafted, approved or
     written to the Outbox.
 
-    ``email`` is the address contacted, or just its domain: the domain, lower-cased, identifies
-    the Business. ``business`` is its name and ``summary`` one line saying what the contact was.
-    ``contacted_at`` is when it happened; the caller reads the clock. The Business becomes
-    Contacted, with its Thread named by its domain.
+    ``email`` is the address contacted, or just its domain, also written ``@domain``, read as
+    addresses.py reads one: the domain, lower-cased, identifies the Business, and a domain and
+    its subdomains are the same Business. ``business`` is its name and ``summary`` one line
+    saying what the contact was. ``contacted_at`` is when it happened; the caller reads the
+    clock. The Business becomes Contacted, with its Thread named by its domain.
 
     Raises RefusedError, changing nothing, when the Guarantees, checked against memory and the
     do-not-contact list read fresh, forbid it: the Business is Suppressed or on the
     do-not-contact list, or already Claimed or Contacted. So does a contact with no domain,
-    name or summary.
+    more than one address, no name or no summary, and one whose domain already names another
+    Business's Thread.
     """
-    domain = email.strip().rpartition("@")[2].strip().lower()
+    domain = read_domain(email)
     name, summary = business.strip(), summary.strip()
-    if not domain:
+    if domain is AddressProblem.MISSING:
         raise RefusedError("A logged contact needs an email address or domain")
-    if len(domain.split()) > 1:
+    if domain is AddressProblem.SEVERAL:
+        raise RefusedError(f'More than one email address in "{email.strip()}": log each alone')
+    if isinstance(domain, AddressProblem):
         raise RefusedError(f'No email domain in "{email.strip()}"')
     if not name:
         raise RefusedError("A logged contact needs the Business's name")
@@ -183,9 +190,22 @@ def log_contact(
         raise RefusedError("A logged contact needs a summary")
     do_not_contact = read_do_not_contact(require_client_folder(client_folder))
     with open_memory(client_folder) as memory, memory.transaction():
-        known = memory.businesses().get(domain)
+        known = business_of(domain, memory.businesses())
         if (refusal := logged_contact_refusal(name, domain, known, do_not_contact)) is not None:
             raise RefusedError(refusal)
+        owner = next(
+            (
+                business
+                for thread, business in memory.named_threads().items()
+                if thread_key(thread) == thread_key(domain)
+            ),
+            None,
+        )
+        if owner is not None and owner.domain and not same_business(owner.domain, domain):
+            raise RefusedError(
+                f"Thread {owner.thread} is already {owner.name}'s, so {domain} cannot name the "
+                "Thread of a logged contact"
+            )
         logged = memory.add_contact(domain, name, summary, contacted_at)
     return LoggedContact(business=logged, summary=summary, contacted_at=contacted_at)
 

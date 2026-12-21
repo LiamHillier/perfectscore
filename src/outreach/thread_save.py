@@ -7,9 +7,9 @@ one transaction, which first compares every Thread with the snapshot. Through th
 :class:`ThreadSave` it yields:
 
 - a Thread that changed since the snapshot (its waiting Draft approved, rejected, withdrawn or
-  edited, a Draft queued on it, or its Business drafted for or contacted) takes no new Draft. The
-  caller sees what changed first, as one line; a run defers what it planned for the Thread, and
-  drafting from Guidance is refused.
+  edited, a Draft queued on it, or its Business drafted for or contacted, at its domain or one
+  that is the same Business) takes no new Draft. The caller sees what changed first, as one
+  line; a run defers what it planned for the Thread, and drafting from Guidance is refused.
 - a Draft that passed its checks is queued. When a Draft is waiting on its Thread it takes its
   place: the waiting one is withdrawn first, then the new one added. A Thread never has two
   Drafts waiting, and a second one is refused.
@@ -42,6 +42,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime
 
+from outreach.addresses import same_business
 from outreach.domain import (
     Business,
     Draft,
@@ -141,8 +142,15 @@ class ThreadSave:
         self._changes = changes
 
     def change(self, domain: str) -> Change | None:
-        """What changed on a Business's Thread since the snapshot; None when nothing did."""
-        return self._changes.get(domain)
+        """What changed on a Business's Thread since the snapshot; None when nothing did. A
+        domain and its subdomains are one Business (addresses.py's ``same_business``), so a
+        Business drafted for or contacted at either is a change to both."""
+        if (change := self._changes.get(domain)) is not None:
+            return change
+        return next(
+            (change for changed, change in self._changes.items() if same_business(changed, domain)),
+            None,
+        )
 
     def enter(
         self,
@@ -160,7 +168,7 @@ class ThreadSave:
         and ValueError when this one passed, a Draft is waiting and no ``replacing`` says why it
         goes: a Thread never has two Drafts waiting.
         """
-        if (change := self._changes.get(email.domain)) is not None:
+        if (change := self.change(email.domain)) is not None:
             raise ThreadChangedError(change)
         failed = bool(email.failed)
         replaced = None

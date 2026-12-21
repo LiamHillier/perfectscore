@@ -39,7 +39,7 @@ from outreach.model import Model
 from outreach.own_files import ClientFolderError, require_client_folder
 from outreach.paths import shown_path
 from outreach.roles import GuidanceOn
-from outreach.rules import contact_refusal
+from outreach.rules import business_of, contact_refusal, on_do_not_contact
 from outreach.thread_save import OutsideRun, Snapshot, ThreadChangedError, saving, snapshot
 
 
@@ -257,13 +257,13 @@ def _plan_first_contact(
         raise RefusedError(f"Hand-off {handoff.id} has no Thread {handoff.thread} to draft in")
     if prospect.domain is None:
         raise RefusedError(f"{prospect.business_name} has no email address to draft to")
-    if (business := businesses.get(prospect.domain)) is not None:
+    if (business := business_of(prospect.domain, businesses)) is not None:
         raise RefusedError(
             contact_refusal(business, client.do_not_contact)
             or f"{business.name} is already {business.state}, in Thread {business.thread}: a "
             "Business is never Claimed or Contacted twice"
         )
-    if prospect.domain in client.do_not_contact:
+    if on_do_not_contact(prospect.domain, client.do_not_contact):
         raise RefusedError(f"{prospect.business_name} is on the do-not-contact list")
     return _Plan(
         handoff=handoff,

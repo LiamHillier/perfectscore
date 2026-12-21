@@ -16,6 +16,7 @@ from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
 
+from outreach.addresses import AddressProblem, read_domain
 from outreach.domain import Fact, FactChange, FactSheet, Prospect, Reply
 from outreach.own_files import (
     DO_NOT_CONTACT_FILE,
@@ -189,7 +190,9 @@ def _parse_facts(text: str, path: Path, columns: tuple[str, str]) -> dict[str, s
 
 @dataclass(frozen=True)
 class DoNotContactEntry:
-    """One Business on the do-not-contact list, by its lower-cased email domain."""
+    """One Business on the do-not-contact list, by its lower-cased email domain. The domain
+    stands for its subdomains too, and for the domains it is a subdomain of: they are the same
+    Business."""
 
     domain: str
     #: When it was added, from the list's optional ``added`` column (YYYY-MM-DD). None when the
@@ -203,16 +206,28 @@ def read_do_not_contact(folder: Path) -> frozenset[str]:
 
 
 def read_do_not_contact_list(folder: Path) -> tuple[DoNotContactEntry, ...]:
-    """The Client's do-not-contact list, read fresh, in file order. Raises ClientFolderError
-    naming the problem when it cannot be read as text or has no ``email_domain`` column."""
+    """The Client's do-not-contact list, read fresh, in file order. An entry may be a domain,
+    ``@domain`` or an email address: each counts as its domain, as addresses.py reads one. A
+    blank entry is passed over.
+
+    Raises ClientFolderError naming the problem when it cannot be read as text, has no
+    ``email_domain`` column, or has an entry that names no one domain: one the list could not
+    honour is never passed over."""
     path = folder / DO_NOT_CONTACT_FILE
     domain_column, added_column = DO_NOT_CONTACT_COLUMNS
-    rows = _rows(read_text(path), path, [domain_column], optional=[added_column])
-    return tuple(
-        DoNotContactEntry(domain=domain, added=_date_or_none(row[added_column]))
-        for row in rows
-        if (domain := row[domain_column].lower())
-    )
+    entries = []
+    for row in _rows(read_text(path), path, [domain_column], optional=[added_column]):
+        if not (written := row[domain_column].strip()):
+            continue
+        domain = read_domain(written)
+        if domain is AddressProblem.SEVERAL:
+            raise ClientFolderError(
+                path, f'"{written}" holds more than one email address: give each its own row'
+            )
+        if isinstance(domain, AddressProblem):
+            raise ClientFolderError(path, f'"{written}" is not an email domain or address')
+        entries.append(DoNotContactEntry(domain=domain, added=_date_or_none(row[added_column])))
+    return tuple(entries)
 
 
 def _date_or_none(text: str) -> date | None:

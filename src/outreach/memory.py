@@ -20,6 +20,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
+from outreach.addresses import same_business
 from outreach.checks import without_unsubscribe_line
 from outreach.domain import (
     Alert,
@@ -55,6 +56,7 @@ from outreach.domain import (
     ThreadProspect,
     ThreadSummary,
     shown_fields,
+    thread_key,
 )
 from outreach.model import Role
 
@@ -385,6 +387,7 @@ def open_memory(client_folder: Path) -> Iterator[Memory]:
     path = client_folder / DATABASE_FILE
     with closing(sqlite3.connect(path, autocommit=True, factory=_Connection)) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
+        connection.create_function("same_business", 2, _same_business, deterministic=True)
         connection.executescript(_SCHEMA)
         _migrate(connection)
         yield Memory(connection)
@@ -409,6 +412,21 @@ def _bound(value: object) -> object:
     if isinstance(value, int) and value not in _SQLITE_INTEGERS:
         return math.inf if value > 0 else -math.inf
     return value
+
+
+def _same_business(domain: str | None, other: str | None) -> bool:
+    """addresses.py's ``same_business``, as SQL asks it: a NULL domain is no Business's."""
+    return domain is not None and other is not None and same_business(domain, other)
+
+
+def _thread_at(domain: str | None, threads: dict[str, str]) -> str | None:
+    """The Thread of the Business an email domain is, from Thread by domain: its own, or the one
+    of a domain that is the same Business. None without a domain, or when no Business has one."""
+    if not domain:
+        return None
+    return threads.get(domain) or next(
+        (thread for known, thread in threads.items() if same_business(known, domain)), None
+    )
 
 
 def _migrate(connection: sqlite3.Connection) -> None:
@@ -598,8 +616,10 @@ class Memory:
         ]
 
     def mark_processed(self, run_date: date, kind: ItemKind, item_ids: Iterable[str]) -> None:
+        """Record that a run of the date has finished with these items. An item already marked,
+        such as a list's row repeating an earlier row's id, stays marked once."""
         self._db.executemany(
-            "INSERT INTO processed (run_date, item_kind, item_id) VALUES (?, ?, ?)",
+            "INSERT OR IGNORE INTO processed (run_date, item_kind, item_id) VALUES (?, ?, ?)",
             [(run_date.isoformat(), kind, item_id) for item_id in item_ids],
         )
 
@@ -1103,14 +1123,15 @@ class Memory:
         }
 
     def _thread_prospects(self, domain: str) -> tuple[ThreadProspect, ...]:
-        """Every Prospect of a Business in the order read, each with the last decision on it."""
+        """Every Prospect of a Business in the order read, each with the last decision on it:
+        those at its domain, and at one that is the same Business, such as a subdomain."""
         rows = self._db.execute(
             "SELECT p.run_date, p.fields, dec.item_kind, dec.item_id, dec.subject, dec.outcome,"
             " dec.rule, dec.reason, dec.failures FROM prospects p"
             " JOIN runs r ON r.run_date = p.run_date"
             " JOIN decisions dec ON dec.run_id = r.id AND dec.item_kind = ?"
             " AND dec.item_id = p.prospect_id"
-            " WHERE p.domain = ? ORDER BY p.rowid, dec.id",
+            " WHERE same_business(p.domain, ?) ORDER BY p.rowid, dec.id",
             (ItemKind.PROSPECT, domain),
         )
         found: dict[tuple[str, str], ThreadProspect] = {}
@@ -1162,6 +1183,22 @@ class Memory:
             domain: Business(domain, name, thread, BusinessState(state))
             for domain, name, thread, state in rows
         }
+
+    def named_threads(self) -> dict[str, Business]:
+        """Every Thread memory names, by its id, with its Business: each Business drafted for or
+        contacted, and each new one known only from a Hand-off on a Thread no Business has, open
+        or resolved, as the Threads list shows one. A new Business has no domain when no
+        Hand-off on its Thread gives one, as for a reply naming a Thread that does not exist."""
+        named = {business.thread: business for business in self.businesses().values()}
+        for handoff in self._handoffs(
+            "WHERE h.thread NOT IN (SELECT thread FROM businesses) ORDER BY h.id", ()
+        ):
+            known = named.get(handoff.thread)
+            if known is None or not known.domain:
+                business = self._new_business(handoff)
+                if known is None or business.domain:
+                    named[handoff.thread] = business
+        return named
 
     def queue(self) -> list[Draft]:
         """The queued Drafts, oldest first."""
@@ -1383,12 +1420,20 @@ class Memory:
                 case ItemKind.PROSPECT:
                     prospect = prospects.get(decision.item_id)
                     domain = None if prospect is None else prospect.domain
-                    thread = threads.get(domain or "") or on_handoffs.get(key)
+                    thread = _thread_at(domain, threads) or on_handoffs.get(key)
                     shown = () if prospect is None else shown_fields(prospect)
                     rows.append(RunDecision(decision, thread, fields=shown))
                 case ItemKind.REPLY:
+                    # A reply's identifier starts with the Thread as its file named it, which
+                    # may differ from the Thread's own id in case.
                     thread = next(
-                        (name for name in names if decision.item_id.startswith(f"{name} ")), None
+                        (
+                            name
+                            for name in names
+                            if decision.item_id[len(name) : len(name) + 1] == " "
+                            and thread_key(decision.item_id[: len(name)]) == thread_key(name)
+                        ),
+                        None,
                     )
                     received = None if thread is None else decision.item_id[len(thread) + 1 :]
                     rows.append(RunDecision(decision, thread, received_at=_received_at(received)))

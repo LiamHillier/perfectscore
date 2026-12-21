@@ -1,5 +1,9 @@
-"""Replies, as a run reads them: each is checked for a Stop, read by the Decider, and
-answered from the Fact sheet or passed to a person."""
+"""Replies, as a run reads them: each is matched to its Thread, checked for a Stop, read by the
+Decider, and answered from the Fact sheet or passed to a person.
+
+A reply names its Thread by the Thread's id, which is matched trimmed and ignoring case
+(``thread_key``): ``x-1`` is Thread ``X-1``. A reply naming no Thread matches none. Once matched,
+everything a reply opens is on its Thread as the Thread names itself."""
 
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass, replace
@@ -20,6 +24,7 @@ from outreach.domain import (
     Question,
     Reply,
     Thread,
+    thread_key,
 )
 from outreach.drafting import (
     FAILED_DRAFT_RULE,
@@ -94,12 +99,14 @@ def read_reply(
     """Match a reply to its Thread and read it: the Stop keyword check in code first, then the
     Decider, against ``so_far`` (the Thread's messages before it) and the Fact sheet in force.
 
-    A reply naming no Thread, from a Suppressed Business, that the Decider is unsure about, or
-    that asks nothing, goes to a person. Otherwise each question it asks is answered from the Fact
-    sheet, when the Fact sheet covers it, or goes to a person as a Hand-off of its own. A reply
-    the Decider gives no usable answer about is deferred.
+    The Thread is the one whose id the reply names, trimmed and ignoring case; a reply naming no
+    Thread, or one that does not exist, matches none. Such a reply, one from a Suppressed
+    Business, one the Decider is unsure about, and one that asks nothing go to a person.
+    Otherwise each question it asks is answered from the Fact sheet, when the Fact sheet covers
+    it, or goes to a person as a Hand-off of its own. A reply the Decider gives no usable answer
+    about is deferred.
     """
-    business = next((b for b in businesses.values() if b.thread == reply.thread), None)
+    business = _business_on(businesses, reply.thread)
     if business is None:
         # With no Thread there is no Business to answer or to Suppress.
         return ReadReply(
@@ -253,13 +260,25 @@ def _reply_reason(covered: Sequence[Question], uncovered: Sequence[Question]) ->
     return "; ".join(parts)
 
 
+def _business_on(businesses: Mapping[str, Business], name: str) -> Business | None:
+    """The Business whose Thread a reply names, trimmed and ignoring case. None for a blank
+    name, or one no Business's Thread has."""
+    key = thread_key(name)
+    return next((b for b in businesses.values() if key and thread_key(b.thread) == key), None)
+
+
 def reply_threads(
     memory: Memory, businesses: Mapping[str, Business], names: Set[str]
 ) -> dict[str, Thread]:
-    """The Threads of these names that exist, by name."""
+    """The Threads these names name that exist, trimmed and ignoring case, each by the id it
+    names itself by."""
+    keys = {thread_key(name) for name in names} - {""}
     found = {}
     for business in businesses.values():
-        if business.thread in names and (thread := memory.thread(business.thread)) is not None:
+        if (
+            thread_key(business.thread) in keys
+            and (thread := memory.thread(business.thread)) is not None
+        ):
             found[business.thread] = thread
     return found
 
@@ -267,15 +286,20 @@ def reply_threads(
 def messages_so_far(
     threads: Mapping[str, Thread], reads: Sequence[ReadReply], name: str
 ) -> tuple[Message, ...]:
-    """A Thread's messages so far: those in memory, then the replies this run has read on it."""
-    if name not in threads:
+    """A Thread's messages so far: those in memory, then the replies this run has read on it.
+    ``name`` is matched trimmed and ignoring case; a name no Thread in ``threads`` has gives
+    none."""
+    key = thread_key(name)
+    thread = next((found for own, found in threads.items() if key and thread_key(own) == key), None)
+    if thread is None:
         return ()
+    own = thread.business.thread
     return (
-        *threads[name].messages,
+        *thread.messages,
         *(
             _as_message(read.reply)
             for read in reads
-            if read.business is not None and read.business.thread == name and not read.deferred
+            if read.business is not None and read.business.thread == own and not read.deferred
         ),
     )
 
@@ -433,7 +457,8 @@ def _not_emailed(read: ReadReply) -> ReadReply:
     """A reply on the Thread of a Business whose contact was logged from outside the pipeline:
     the pipeline never emailed it, so there is no email to answer in, and a person reads the
     reply whole."""
-    thread, message = read.reply.thread, " ".join(read.reply.message.split())
+    assert read.business is not None
+    thread, message = read.business.thread, " ".join(read.reply.message.split())
     return replace(
         read,
         decision=replace(
@@ -478,9 +503,10 @@ def remember_reply(
     memory: Memory, run_id: int, run_date: date, read: ReadReply
 ) -> list[HandOffRequest]:
     """Append a reply to its Thread and make what it decided so: a Suppression for a Stop.
-    Returns each Hand-off it opens. A deferred reply changes nothing, so the next run of its
-    date reads it afresh. The run's last step withdraws any Draft waiting for a Business a Stop
-    Suppressed."""
+    Returns each Hand-off it opens, on its Thread as the Thread names itself (as the reply names
+    it, when it names no Thread that exists). A deferred reply changes nothing, so the next run
+    of its date reads it afresh. The run's last step withdraws any Draft waiting for a Business
+    a Stop Suppressed."""
     if read.deferred:
         return []
     if read.business is not None:
@@ -489,7 +515,7 @@ def remember_reply(
         memory.suppress(read.suppresses.domain, run_date, read.reply.id, read.decision.rule)
     return [
         HandOffRequest(
-            thread=read.reply.thread,
+            thread=read.reply.thread if read.business is None else read.business.thread,
             business=read.decision.subject,
             cause=handoff.cause,
             summary=handoff.summary,

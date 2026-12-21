@@ -145,7 +145,8 @@ def run_day(
     as a Hand-off of its own. A Thread never has two Drafts waiting: a reply on a Thread with a
     Draft waiting gets one new Draft answering both, which replaces the waiting one.
 
-    Then each new Prospect is checked against the Field rules and the Guarantees; the Decider
+    Then each new Prospect is checked in code: its id (blank, repeated in the list, or naming
+    another Business's Thread), the Field rules and the Guarantees; the Decider
     judges each one that passes, and the Writer drafts a first email for each it says to.
     A first email that passes the code checks and the Reviewer is queued; one that fails
     either, and a Prospect the Decider is unsure about, goes to a person as a Hand-off.
@@ -188,6 +189,7 @@ def run_day(
         processed_replies = memory.processed(run_date, ItemKind.REPLY)
         processed = memory.processed(run_date, ItemKind.PROSPECT)
         businesses = dict(planned.businesses)
+        named_threads = memory.named_threads()
         fact_changes = [
             change
             for change in fact_sheet.changes
@@ -234,7 +236,7 @@ def run_day(
     replaced = {withdrawal.draft.id for withdrawal in answered.withdrawals}
     waiting = [item for item in waiting if item.draft.id not in replaced]
     decisions = check_prospects(
-        prospects, client.rules.field_rules, client.do_not_contact, businesses
+        prospects, client.rules.field_rules, client.do_not_contact, businesses, named_threads
     )
     queued: list[FirstEmail] = []
     handoffs: list[_NewHandOff] = []
