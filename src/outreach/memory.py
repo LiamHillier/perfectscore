@@ -290,6 +290,16 @@ _SELECT_MESSAGES = (
     " FROM messages m LEFT JOIN drafts d ON d.id = m.draft_id"
 )
 
+#: Each Business's domain with a reply an approved Draft answered: one it answered a question
+#: from, or one whose Hand-off's Guidance it was written from. Takes the approved status twice.
+_SELECT_ANSWERED_REPLIES = (
+    "SELECT d.domain, json_extract(answer.value, '$.reply') FROM drafts d,"
+    " json_each(d.answers) answer WHERE d.status = ?"
+    " UNION SELECT d.domain, json_extract(h.question, '$.reply') FROM drafts d"
+    " JOIN guidance g ON g.draft_id = d.id JOIN handoffs h ON h.id = g.handoff_id"
+    " WHERE d.status = ? AND h.question IS NOT NULL ORDER BY 1, 2"
+)
+
 
 def _question(stored: dict[str, Any]) -> Question:
     """A Question as memory stores it: a JSON object of its fields."""
@@ -946,8 +956,9 @@ class Memory:
 
     def threads(self) -> list[ThreadSummary]:
         """One row per Business with at least one message, a queued Draft or an open Hand-off,
-        in the order the Businesses were first drafted for, each with its open Hand-offs; then
-        one per Thread with an open Hand-off that no Business has yet, in the order opened."""
+        in the order the Businesses were first drafted for, each with its open Hand-offs and the
+        replies an approved email answered; then one per Thread with an open Hand-off that no
+        Business has yet, in the order opened."""
         waiting = {draft.thread: draft for draft in self.queue()}
         handoffs: defaultdict[str, list[HandOff]] = defaultdict(list)
         for handoff in self.handoffs(HandOffStatus.OPEN):
@@ -957,6 +968,10 @@ class Memory:
         for domain, *message in self._db.execute(f"{_SELECT_MESSAGES} ORDER BY m.id"):
             counts[domain] += 1
             latest[domain] = _message(*message)
+        answered: defaultdict[str, list[str]] = defaultdict(list)
+        approved = (DraftStatus.APPROVED, DraftStatus.APPROVED)
+        for domain, reply in self._db.execute(_SELECT_ANSWERED_REPLIES, approved):
+            answered[domain].append(reply)
         rows = self._db.execute(
             "SELECT domain, name, thread, state FROM businesses ORDER BY rowid"
         ).fetchall()
@@ -969,6 +984,7 @@ class Memory:
                     message_count=counts[domain],
                     last_message=latest.get(domain),
                     handoffs=tuple(handoffs[thread]),
+                    answered_replies=tuple(answered[domain]),
                 )
                 for domain, name, thread, state in rows
                 if counts[domain] or thread in waiting or handoffs[thread]

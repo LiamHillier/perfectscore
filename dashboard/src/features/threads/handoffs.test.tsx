@@ -62,6 +62,7 @@ const b14Row: Schemas['ThreadSummary'] = {
   message_count: 2,
   last_message: reply,
   handoffs: [callBack],
+  answered_replies: [],
 }
 
 const b14: Schemas['Thread'] = {
@@ -250,7 +251,7 @@ test('A Draft that failed a check is shown in full above its Hand-off and cannot
   const introduced = { ...firstEmail, id: 2, thread: 'B-03', business: business.name, text: 'Hello' }
   stubApi({
     ...api,
-    [`GET ${CLIENT}/threads`]: json(200, [{ business, waiting_draft: null, message_count: 2, last_message: replyMessage, handoffs: [handOff] }]),
+    [`GET ${CLIENT}/threads`]: json(200, [{ business, waiting_draft: null, message_count: 2, last_message: replyMessage, handoffs: [handOff], answered_replies: [] }]),
     [`GET ${CLIENT}/threads/B-03`]: json(200, {
       business,
       messages: [approvedEmail(introduced, '2026-12-21T09:41:00+10:00'), replyMessage],
@@ -287,7 +288,7 @@ test("A Suppressed Business's Thread shows its Stop after the reply that caused 
   const introduced = { ...firstEmail, id: 2, thread: 'B-02', business: business.name, text: 'Hello' }
   stubApi({
     ...api,
-    [`GET ${CLIENT}/threads`]: json(200, [{ business, waiting_draft: null, message_count: 2, last_message: stopReply, handoffs: [] }]),
+    [`GET ${CLIENT}/threads`]: json(200, [{ business, waiting_draft: null, message_count: 2, last_message: stopReply, handoffs: [], answered_replies: [] }]),
     [`GET ${CLIENT}/threads/B-02`]: json(200, {
       business,
       messages: [approvedEmail(introduced, '2026-12-21T09:41:00+10:00'), stopReply],
@@ -339,7 +340,7 @@ test('A Hand-off for a Prospect the Decider was unsure about drafts a first emai
   }
   stubApi({
     ...api,
-    [`GET ${CLIENT}/threads`]: json(200, [{ business, waiting_draft: null, message_count: 0, last_message: null, handoffs: [unsure] }]),
+    [`GET ${CLIENT}/threads`]: json(200, [{ business, waiting_draft: null, message_count: 0, last_message: null, handoffs: [unsure], answered_replies: [] }]),
     [`GET ${CLIENT}/threads/B-15`]: json(200, {
       business,
       messages: [],
