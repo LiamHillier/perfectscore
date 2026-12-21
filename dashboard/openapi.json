@@ -2414,6 +2414,9 @@
             "type": "string",
             "title": "Business"
           },
+          "kind": {
+            "$ref": "#/components/schemas/DraftKind"
+          },
           "recipient": {
             "type": "string",
             "title": "Recipient"
@@ -2519,6 +2522,7 @@
           "id",
           "thread",
           "business",
+          "kind",
           "recipient",
           "subject",
           "text",
@@ -2542,6 +2546,16 @@
         ],
         "title": "DraftEdit",
         "description": "A person's new body for a waiting Draft: the email without its subject or unsubscribe\nline, which code keeps."
+      },
+      "DraftKind": {
+        "type": "string",
+        "enum": [
+          "first email",
+          "reply",
+          "follow-up"
+        ],
+        "title": "DraftKind",
+        "description": "What a Draft is in its Thread. Decided once, when the Draft enters its Thread, and stored\nwith it: nothing works it out again from the Draft's subject or what it answers."
       },
       "DraftStatus": {
         "type": "string",
@@ -3106,6 +3120,27 @@
               }
             ],
             "title": "Draft Id"
+          },
+          "draft_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reply_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reply Id"
           }
         },
         "type": "object",
@@ -3477,6 +3512,9 @@
             "type": "string",
             "title": "Business"
           },
+          "kind": {
+            "$ref": "#/components/schemas/DraftKind"
+          },
           "recipient": {
             "type": "string",
             "title": "Recipient"
@@ -3500,6 +3538,7 @@
           "draft_id",
           "thread",
           "business",
+          "kind",
           "recipient",
           "subject",
           "text",

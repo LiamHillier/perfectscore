@@ -21,6 +21,12 @@ one transaction, which first compares every Thread with the snapshot. Through th
   on the Hand-off it answers: Guidance it carried over from the Draft waiting stays with that
   Draft, so a Hand-off's latest Draft changes only when a person answers that Hand-off.
 - the first Draft for a Business makes it Claimed, whether it passed or failed.
+- a Draft's kind is decided here, once, and stored with it: a first email is one; any other is
+  a Follow-up when the Thread's latest message is the Client's own approved email (it follows
+  that email up, as when Guidance answers a Hand-off after the reply Draft for the same reply
+  was approved), and a reply otherwise. A run appends the replies it read to their Threads
+  before its Drafts enter, so a reply Draft answering one finds it there. Nothing works the
+  kind out again: an email approved from the Draft, and its Outbox entry, carry the same kind.
 
 A Draft the run withdraws because it no longer holds (its Business Suppressed, a Fact it used
 changed) goes through :meth:`ThreadSave.withdraw`, before any Draft written in its place enters.
@@ -38,9 +44,11 @@ from datetime import date, datetime
 from outreach.domain import (
     Business,
     Draft,
+    DraftKind,
     DraftStatus,
     HandOffRequest,
     ItemKind,
+    MessageKind,
     RoleUsage,
 )
 from outreach.drafting import FirstEmail, ReplyEmail, check_failure
@@ -176,6 +184,7 @@ class ThreadSave:
             facts_used=email.facts_used,
             checks=email.checks,
             status=DraftStatus.FAILED if failed else DraftStatus.QUEUED,
+            kind=self._kind(email),
             answers=email.answers,
             guidance=guidance,
         )
@@ -204,6 +213,15 @@ class ThreadSave:
             replaced=None if replaced is None else self._draft(replaced),
             handoff=handoff,
         )
+
+    def _kind(self, email: FirstEmail | ReplyEmail) -> DraftKind:
+        """What an email is in its Thread, as the module describes."""
+        if isinstance(email, FirstEmail):
+            return DraftKind.FIRST_EMAIL
+        latest = self._memory.latest_message(email.domain)
+        if latest is not None and latest.kind is MessageKind.EMAIL:
+            return DraftKind.FOLLOW_UP
+        return DraftKind.REPLY
 
     def withdraw(self, draft: Draft, reason: str) -> bool:
         """Withdraw a Draft that no longer holds, such as one whose Business was Suppressed or

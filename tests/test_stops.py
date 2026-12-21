@@ -478,7 +478,7 @@ def test_a_replies_file_with_a_time_that_is_not_a_time_stops_the_run(
     assert list_suppressions(perfect_score) == []
 
 
-def test_each_reply_is_appended_to_its_thread_after_the_first_email(
+def test_each_reply_is_appended_to_its_thread_after_the_first_email_with_its_identifier(
     perfect_score: Path, model: FakeModel
 ) -> None:
     add_reply(perfect_score, "B-01", "2026-12-22T12:00+10:00", "Also, are you licensed?")
@@ -496,12 +496,14 @@ def test_each_reply_is_appended_to_its_thread_after_the_first_email(
                 "Interesting. What do you actually do for my customers who get declined, and "
                 "how quickly can they be seen? Also, do you pay referral fees?"
             ),
+            reply_id="B-01 2026-12-21T13:20+10:00",
         ),
         Message(
             kind=MessageKind.REPLY,
             at=datetime(2026, 12, 22, 12, 0, tzinfo=timezone(timedelta(hours=10))),
             subject=None,
             text="Also, are you licensed?",
+            reply_id="B-01 2026-12-22T12:00+10:00",
         ),
     ]
     [b02_reply] = read_thread(perfect_score, "B-02").messages[1:]

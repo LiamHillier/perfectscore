@@ -281,7 +281,13 @@ def messages_so_far(
 
 
 def _as_message(reply: Reply) -> Message:
-    return Message(kind=MessageKind.REPLY, at=reply.received_at, subject=None, text=reply.message)
+    return Message(
+        kind=MessageKind.REPLY,
+        at=reply.received_at,
+        subject=None,
+        text=reply.message,
+        reply_id=reply.id,
+    )
 
 
 @dataclass(frozen=True)

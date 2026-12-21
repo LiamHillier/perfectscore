@@ -24,6 +24,7 @@ from outreach.domain import (
     BusinessState,
     Decision,
     Draft,
+    DraftKind,
     FactChange,
     HandOffCause,
     HandOffRequest,
@@ -47,7 +48,6 @@ from outreach.drafting import (
     first_email,
     follow_up_questions,
     guidance_on,
-    is_reply,
     replacement_reason,
     reply_email,
 )
@@ -476,8 +476,8 @@ def _waiting(
 ) -> list[Waiting]:
     """Every queued Draft, oldest first, with any Guidance it was written from, the changes this
     run applies to Facts it used, and what redrafting it takes when there are any: for a first
-    email, its Prospect; for a reply, its Thread and the questions still with a person from the
-    replies it answers."""
+    email, its Prospect; for a reply or a Follow-up, its Thread and the questions still with a
+    person from the replies it answers."""
     by_thread = {business.thread: business for business in businesses.values()}
     waiting = []
     for draft in planned.waiting.values():
@@ -486,7 +486,7 @@ def _waiting(
         guidance = guidance_on(memory, draft.guidance)
         if not used:
             waiting.append(Waiting(draft, business, used, None, guidance=guidance))
-        elif is_reply(draft):
+        elif draft.kind is not DraftKind.FIRST_EMAIL:
             thread = memory.thread(business.thread)
             follow_up = follow_up_questions(memory, draft.answers, guidance)
             waiting.append(Waiting(draft, business, used, None, thread, follow_up, guidance))
