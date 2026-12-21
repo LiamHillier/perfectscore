@@ -17,11 +17,13 @@ from outreach import (
     approve,
     approve_all,
     draft_from_handoff,
+    edit_draft,
     list_facts_in_force,
     list_handoffs,
     list_queue,
     list_runs,
     list_threads,
+    log_contact,
     read_draft,
     read_handoff,
     read_thread,
@@ -644,6 +646,107 @@ def test_a_later_reply_while_a_draft_from_guidance_waits_follows_up_the_rest_of_
     assert "Whether to meet in person" in blocks["for a person"]
     assert "Asks for someone to call on Tuesday" not in blocks["for a person"]
     assert CALL_ARRANGED in blocks["guidance"]
+
+
+# --- What changed while the Writer was drafting -------------------------------------------------
+
+EDITED_AT = datetime(2026, 12, 22, 14, 0, 30, tzinfo=BRISBANE)
+EDITED = "Hello,\n\nA person's own words for Perfect Score.\n\nThe Perfect Score team"
+
+
+def test_a_draft_edited_while_the_writer_drafts_from_guidance_keeps_the_edit_and_is_refused(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    day_2_answered(perfect_score, model)
+    waiting = queued(perfect_score, "B-01")
+    fees = referral_fees(perfect_score)
+    model.script(
+        Role.WRITER,
+        B01_WITH_FEES,
+        matching=NO_REFERRAL_FEES,
+        doing=lambda: edit_draft(perfect_score, waiting.id, EDITED, EDITED_AT),
+    )
+
+    with pytest.raises(RefusedError) as refused:
+        draft_from_handoff(perfect_score, fees.id, NO_REFERRAL_FEES, DRAFTED_AT, model)
+
+    assert refused.value.reason == (
+        f"Thread B-01 changed while the Writer was drafting (Draft {waiting.id} was edited); "
+        "nothing was saved, so draft from Hand-off again"
+    )
+    still = queued(perfect_score, "B-01")
+    assert (still.id, still.status, still.text.startswith(EDITED)) == (
+        waiting.id,
+        DraftStatus.QUEUED,
+        True,
+    )
+    assert referral_fees(perfect_score) == fees
+    assert usage_outside_runs(perfect_score) == ()
+
+
+def test_a_business_contacted_while_the_writer_drafts_its_first_email_is_refused(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    unsure_about(model, B04_EMAIL)
+    run_day(perfect_score, DAY_1, model)
+    [unsure] = list_handoffs(perfect_score)
+    model.script(
+        Role.WRITER,
+        FIRST_EMAIL,
+        matching=BROKER_NOT_LENDER,
+        doing=lambda: log_contact(
+            perfect_score, B04_EMAIL, "Surf City Property Management", "Phoned", EDITED_AT
+        ),
+    )
+
+    with pytest.raises(RefusedError) as refused:
+        draft_from_handoff(perfect_score, unsure.id, BROKER_NOT_LENDER, DRAFTED_AT, model)
+
+    assert refused.value.reason == (
+        "Thread B-04 changed while the Writer was drafting (Surf City Property Management was "
+        "drafted for or contacted); nothing was saved, so draft from Hand-off again"
+    )
+    assert "B-04" not in [draft.thread for draft in list_queue(perfect_score)]
+    assert read_thread(perfect_score, "surfcitypm.example").drafts == ()
+
+
+def test_a_business_suppressed_while_the_writer_drafts_is_refused_with_the_guarantee(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    day_2_answered(perfect_score, model)
+    fees = referral_fees(perfect_score)
+    add_reply(perfect_score, DAY_3, "B-01", "2026-12-23T09:00+10:00", "Please remove me.")
+    model.script(
+        Role.WRITER,
+        B01_WITH_FEES,
+        matching=NO_REFERRAL_FEES,
+        doing=lambda: run_day(perfect_score, DAY_3, model),
+    )
+
+    with pytest.raises(RefusedError, match="Gold Coast Prestige Cars is Suppressed"):
+        draft_from_handoff(perfect_score, fees.id, NO_REFERRAL_FEES, DRAFTED_AT, model)
+
+    assert "B-01" not in [draft.thread for draft in list_queue(perfect_score)]
+    assert referral_fees(perfect_score) == fees
+
+
+def test_a_handoff_resolved_while_the_writer_drafts_is_refused(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    day_2_answered(perfect_score, model)
+    waiting = queued(perfect_score, "B-01")
+    fees = referral_fees(perfect_score)
+    model.script(
+        Role.WRITER,
+        B01_WITH_FEES,
+        matching=NO_REFERRAL_FEES,
+        doing=lambda: resolve_handoff(perfect_score, fees.id, "Rang them about fees."),
+    )
+
+    with pytest.raises(RefusedError, match=f"Hand-off {fees.id} is already resolved"):
+        draft_from_handoff(perfect_score, fees.id, NO_REFERRAL_FEES, DRAFTED_AT, model)
+
+    assert queued(perfect_score, "B-01") == waiting
 
 
 # --- What it cost -------------------------------------------------------------------------------
