@@ -101,6 +101,65 @@
         }
       }
     },
+    "/api/briefs/propose": {
+      "post": {
+        "summary": "Propose A Setup",
+        "description": "The Brief reader's proposal of a new Client's rules, identity and Skill from a whole\nBrief, with what reading it cost, and every part that fails as Create checks a Client made\nfrom it with the Brief's data. The data is never the model's: it comes from splitting the\nBrief. Nothing is written. A model with no usable answer is 502, and no Brief reader\nsettings 503.",
+        "operationId": "propose_a_setup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WholeBrief"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposedSetup"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/clients/{client}": {
       "get": {
         "summary": "Read Client",
@@ -3190,6 +3249,39 @@
         "title": "Problem",
         "description": "Why a request was refused or found nothing, in one line."
       },
+      "ProposedSetup": {
+        "properties": {
+          "identity": {
+            "$ref": "#/components/schemas/SetupIdentity"
+          },
+          "skill": {
+            "$ref": "#/components/schemas/Skill"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/SetupRules"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Usage"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/NewClientProblem"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "identity",
+          "skill",
+          "rules",
+          "usage",
+          "problems"
+        ],
+        "title": "ProposedSetup",
+        "description": "The Brief reader's proposal for a new Client's rules, identity and Skill, for a person to\ncheck and change before Create, with what reading the Brief cost."
+      },
       "ProspectField": {
         "properties": {
           "name": {
@@ -3257,7 +3349,8 @@
         "enum": [
           "decider",
           "writer",
-          "reviewer"
+          "reviewer",
+          "brief_reader"
         ],
         "title": "Role",
         "description": "Who is asking. Each role has its own model ID, set in the environment."
@@ -4187,6 +4280,35 @@
         "title": "UnplacedText",
         "description": "Data in a Brief that the splitter found but could not place, and why."
       },
+      "Usage": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "title": "Output Tokens"
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "input_tokens",
+          "output_tokens",
+          "cost_usd"
+        ],
+        "title": "Usage",
+        "description": "What one call cost: the model that answered, the tokens in and out, and the price."
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -4226,6 +4348,20 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WholeBrief": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "WholeBrief",
+        "description": "A whole Brief, as a person pasted it into New Client."
       },
       "_Text": {
         "type": "string",

@@ -1,11 +1,15 @@
 """Making a new Client: a whole Client folder written at once from its parts, as New Client on the
-dashboard makes one.
+dashboard makes one; and the Brief reader's proposal of its rules, identity and Skill.
 
 The folder is the same plain files a hand-made Client has, with the same comments. Every part is
 checked with the readers a run uses, in the folder as it will be, and the Client is made only
 when every part passes: otherwise nothing is written, and each failing part is reported with the
 cause a run would stop with. The folder is written into a hidden temporary folder beside where it
 goes and renamed into place, so a Client is never half-made and never overwrites another.
+
+The Brief reader proposes only the rules, the identity and the Skill. The data always comes from
+the Brief's CSV blocks, which code splits from it word for word. A proposal is checked the same
+way as Create checks a Client, with the Brief's data, and writes nothing.
 """
 
 import re
@@ -18,6 +22,7 @@ from enum import StrEnum
 from functools import partial
 from pathlib import Path
 
+from outreach.brief import BlockKind, SplitBrief, split_brief
 from outreach.client import (
     DO_NOT_CONTACT_FILE,
     FACT_SHEET_FILE,
@@ -35,6 +40,8 @@ from outreach.client import (
     read_rules,
 )
 from outreach.client_setup import (
+    SetupColumn,
+    SetupFieldRule,
     SetupIdentity,
     SetupRules,
     checked_identity_text,
@@ -43,6 +50,8 @@ from outreach.client_setup import (
 )
 from outreach.clients_folder import ListedClient, list_clients
 from outreach.data_files import INBOX_FILE_NAMES, InboxFile
+from outreach.model import Model, Usage
+from outreach.roles import BriefReading, read_brief
 from outreach.simulation import changing_files
 
 
@@ -138,6 +147,84 @@ def create_client(clients_dir: Path, new: NewClient) -> ListedClient:
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     return next(listed for listed in list_clients(clients_dir) if listed.client == new.folder)
+
+
+@dataclass(frozen=True)
+class ProposedSetup:
+    """The Brief reader's proposal for a new Client's rules, identity and Skill, for a person to
+    check and change before Create, with what reading the Brief cost."""
+
+    identity: SetupIdentity
+    skill: Skill
+    rules: SetupRules
+    #: What reading the Brief cost: the model that answered, its tokens in and out, and their
+    #: price.
+    usage: Usage
+    #: Every part that fails, checked as Create checks a Client made from the proposal and the
+    #: Brief's data, its folder's name aside: each with the cause a run would stop with.
+    problems: tuple[NewClientProblem, ...]
+
+
+def propose_setup(model: Model, brief: str) -> ProposedSetup:
+    """The Brief reader's proposal of a new Client's rules, identity and Skill from a whole
+    Brief, which it is given in a data block.
+
+    The proposal is checked as Create checks a Client made from it with the Brief's data: its
+    Fact sheet, do-not-contact list and each day's files, split from the Brief by code, word for
+    word, with each day's date as the Brief gives it. Nothing is written. Raises ModelError when
+    the Brief reader gives no usable answer.
+    """
+    reply = read_brief(model, brief)
+    proposal = _proposed(reply.output)
+    identity, skill, rules = proposal
+    with tempfile.TemporaryDirectory(prefix="outreach-proposal-") as folder:
+        problems = _write_checked(Path(folder), _with_data_of(split_brief(brief), *proposal))
+    return ProposedSetup(identity, skill, rules, reply.usage, tuple(problems))
+
+
+def _proposed(reading: BriefReading) -> tuple[SetupIdentity, Skill, SetupRules]:
+    identity = SetupIdentity(**reading.identity.model_dump())
+    skill = Skill(**reading.skill.model_dump())
+    rules = SetupRules(
+        columns=tuple(SetupColumn(mapped.field, mapped.column) for mapped in reading.columns),
+        field_rules=tuple(SetupFieldRule(**rule.model_dump()) for rule in reading.field_rules),
+        judgement_rules=tuple(reading.judgement_rules),
+        first_email_leaves_out=tuple(reading.first_email_leaves_out),
+        handoff_topics=tuple(reading.handoff_topics),
+        stop_keywords=tuple(reading.stop_keywords),
+        promise_wording=tuple(reading.promise_wording),
+    )
+    return identity, skill, rules
+
+
+#: What a Client's Fact sheet and do-not-contact list hold when the Brief has none.
+_EMPTY = {
+    BlockKind.FACT_SHEET: "fact,detail\n",
+    BlockKind.DO_NOT_CONTACT_LIST: "email_domain,added\n",
+}
+
+
+def _with_data_of(
+    split: SplitBrief, identity: SetupIdentity, skill: Skill, rules: SetupRules
+) -> NewClient:
+    """A new Client with the setup given and the data of a split Brief: its Fact sheet and
+    do-not-contact list, or empty ones, and each day's block as an inbox file, in Brief order."""
+    whole = {block.kind: block.text for block in split.blocks if block.day is None}
+    return NewClient(
+        folder="",
+        identity=identity,
+        skill=skill,
+        rules=rules,
+        fact_sheet=whole.get(BlockKind.FACT_SHEET, _EMPTY[BlockKind.FACT_SHEET]),
+        do_not_contact_list=whole.get(
+            BlockKind.DO_NOT_CONTACT_LIST, _EMPTY[BlockKind.DO_NOT_CONTACT_LIST]
+        ),
+        inbox=tuple(
+            NewInboxFile(block.run_date, InboxFile(block.kind), block.text)
+            for block in split.blocks
+            if block.day is not None
+        ),
+    )
 
 
 #: A new Client's folder name.

@@ -90,14 +90,16 @@ from outreach.handoffs import (
     resolve_handoff,
 )
 from outreach.mcp_handoffs import McpHandOffs
-from outreach.model import AnthropicModel, Model, ModelError
+from outreach.model import AnthropicModel, Model, ModelError, Role
 from outreach.new_client import (
     NewClient,
     NewClientPart,
     NewClientProblem,
     NewClientRefusedError,
     NewInboxFile,
+    ProposedSetup,
     create_client,
+    propose_setup,
 )
 from outreach.paths import shown_path
 from outreach.reads import (
@@ -193,11 +195,13 @@ __all__ = [
     "NotFoundError",
     "OutboxEntry",
     "Outcome",
+    "ProposedSetup",
     "Prospect",
     "Question",
     "RefusedError",
     "RefusedWithAlertError",
     "Reply",
+    "Role",
     "RoleUsage",
     "RuleFailure",
     "Run",
@@ -244,6 +248,7 @@ __all__ = [
     "log_contact",
     "now",
     "open_handoff",
+    "propose_setup",
     "read_data_files",
     "read_draft",
     "read_handoff",

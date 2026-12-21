@@ -8,7 +8,7 @@ whether a run opens its Hand-offs through the MCP server.
 """
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -18,7 +18,7 @@ from pydantic import SecretStr
 
 from outreach.handoffs import HandOffOpener
 from outreach.mcp_handoffs import McpHandOffs
-from outreach.model import ModelSettings, Role, RoleSettings
+from outreach.model import RUN_ROLES, ModelSettings, Role, RoleSettings
 from outreach.paths import CLIENTS_DIR, ENV_FILE, PROJECT_ROOT
 
 __all__ = [
@@ -64,27 +64,27 @@ class Settings:
     #: Each setting's value, stripped; None when there is no file.
     values: Mapping[str, str] | None
 
-    def model(self) -> ModelSettings:
-        """The real model's settings: the API key and, for each role, its model and its prices.
-        There are no defaults. Raises SettingsError naming every setting with no value, or the
-        first that is invalid."""
+    def model(self, roles: Sequence[Role] = RUN_ROLES) -> ModelSettings:
+        """The real model's settings for ``roles``, by default the roles a run asks: the API key
+        and, for each role, its model and its prices. There are no defaults. Raises SettingsError
+        naming every setting with no value, or the first that is invalid."""
         if self.values is None:
             raise SettingsError(
                 self.path, "file is missing; copy .env.example to .env and fill it in"
             )
-        names = [API_KEY_SETTING, *(name for role in Role for name in _role_setting_names(role))]
+        names = [API_KEY_SETTING, *(name for role in roles for name in _role_setting_names(role))]
         missing = [name for name in names if not self.values.get(name)]
         if missing:
             raise SettingsError(self.path, f"no value for {', '.join(missing)}")
-        roles = {}
-        for role in Role:
+        settings = {}
+        for role in roles:
             model, input_price, output_price = _role_setting_names(role)
-            roles[role] = RoleSettings(
+            settings[role] = RoleSettings(
                 model=self.values[model],
                 input_usd_per_mtok=self._price(input_price),
                 output_usd_per_mtok=self._price(output_price),
             )
-        return ModelSettings(api_key=SecretStr(self.values[API_KEY_SETTING]), roles=roles)
+        return ModelSettings(api_key=SecretStr(self.values[API_KEY_SETTING]), roles=settings)
 
     def handoff_opener(self) -> HandOffOpener | None:
         """How a run opens its Hand-offs: through the MCP server when HANDOFFS_THROUGH_MCP_SERVER

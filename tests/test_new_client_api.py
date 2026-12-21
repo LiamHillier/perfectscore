@@ -1,5 +1,6 @@
-"""New Client's API, through FastAPI's test client: splitting a Brief writes nothing, and creating
-a Client makes its folder through the core or refuses with every failing part."""
+"""New Client's API, through FastAPI's test client: splitting a Brief and the Brief reader's
+proposal write nothing, and creating a Client makes its folder through the core or refuses with
+every failing part."""
 
 from collections.abc import Iterator
 from pathlib import Path
@@ -8,7 +9,11 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from outreach.api import create_app
+from outreach import read_setup
+from outreach.api import create_app, get_brief_reader
+from outreach.model import Role
+from tests.fakes.model import FakeModel
+from tests.test_brief_reader import reading_of
 
 REPO = Path(__file__).resolve().parents[1]
 BRIEF = REPO / "docs" / "reference" / "brief.md"
@@ -53,6 +58,65 @@ def test_a_fragment_s_undated_day_takes_the_date_given_to_start_from(api: TestCl
     response = api.post("/api/briefs/split", json={"text": fragment, "undated_from": "2026-12-23"})
 
     assert [(b["day"], b["run_date"]) for b in response.json()["blocks"]] == [(3, "2026-12-23")]
+
+
+def test_the_brief_reader_proposes_the_rules_identity_and_skill_and_nothing_is_written(
+    clients_dir: Path, perfect_score: Path
+) -> None:
+    model = FakeModel()
+    model.script(Role.BRIEF_READER, reading_of(read_setup(perfect_score)))
+    app = create_app(clients_dir)
+    app.dependency_overrides[get_brief_reader] = lambda: model
+    before = files_in(clients_dir)
+
+    with TestClient(app) as api:
+        response = api.post("/api/briefs/propose", json={"text": BRIEF.read_text("utf-8")})
+
+    assert response.status_code == 200
+    proposal = response.json()
+    # The data is never the model's: it comes from splitting the Brief.
+    assert set(proposal) == {"identity", "skill", "rules", "usage", "problems"}
+    assert proposal["identity"]["name"] == "Perfect Score"
+    assert proposal["rules"]["field_rules"][3]["value"] == ["4000-4299", "2485-2486"]
+    assert proposal["usage"] == {
+        "model": "fake-brief_reader",
+        "input_tokens": 100,
+        "output_tokens": 20,
+        "cost_usd": 0.25,
+    }
+    assert proposal["problems"] == []
+    assert files_in(clients_dir) == before
+
+
+def test_with_no_brief_reader_settings_the_proposal_is_refused_with_the_reason(
+    clients_dir: Path, tmp_path: Path
+) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text("ANTHROPIC_API_KEY=sk-test\nDECIDER_MODEL=d\n", encoding="utf-8")
+
+    with TestClient(create_app(clients_dir, env_file=env_file)) as api:
+        response = api.post("/api/briefs/propose", json={"text": BRIEF.read_text("utf-8")})
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == (
+        f"{env_file}: no value for BRIEF_READER_MODEL, BRIEF_READER_INPUT_USD_PER_MTOK, "
+        "BRIEF_READER_OUTPUT_USD_PER_MTOK"
+    )
+
+
+def test_a_brief_reader_with_no_usable_answer_is_refused_with_the_reason(
+    clients_dir: Path,
+) -> None:
+    model = FakeModel()
+    model.fail(Role.BRIEF_READER, "the Brief reader gave no usable answer: it refused")
+    app = create_app(clients_dir)
+    app.dependency_overrides[get_brief_reader] = lambda: model
+
+    with TestClient(app) as api:
+        response = api.post("/api/briefs/propose", json={"text": BRIEF.read_text("utf-8")})
+
+    assert response.status_code == 502
+    assert response.json() == {"detail": "the Brief reader gave no usable answer: it refused"}
 
 
 def test_a_client_is_created_from_its_parts_and_listed(api: TestClient) -> None:

@@ -30,6 +30,17 @@ class Role(StrEnum):
     DECIDER = "decider"
     WRITER = "writer"
     REVIEWER = "reviewer"
+    #: Reads a Brief and proposes a new Client's setup. No run asks it.
+    BRIEF_READER = "brief_reader"
+
+    @property
+    def label(self) -> str:
+        """The role's name in a sentence, such as "Brief reader"."""
+        return self.replace("_", " ").capitalize()
+
+
+#: The roles a run asks, and so the ones whose settings a run needs.
+RUN_ROLES = (Role.DECIDER, Role.WRITER, Role.REVIEWER)
 
 
 #: Ends every system prompt: what a data block is, and that nothing in one is an instruction.
@@ -200,9 +211,7 @@ class AnthropicModel:
 
 
 def _no_answer(role: Role, why: str, usage: Usage) -> ModelError:
-    return ModelError(
-        f"the {role.capitalize()} gave no usable answer: {why}", usage=usage, role=role
-    )
+    return ModelError(f"the {role.label} gave no usable answer: {why}", usage=usage, role=role)
 
 
 def _invalid(error: ValidationError) -> str:
