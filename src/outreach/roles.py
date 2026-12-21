@@ -624,12 +624,13 @@ the Skill:
    the most telling.
 2. A Judgement rule is a rule that needs judgement rather than an exact check of one field. Write
    each as one plain sentence saying which businesses to skip, for the Decider to apply to each
-   row that passes the Field rules. Where a field's value could hide what a business really is,
+   row that passes the Field rules. The Decider sees one row at a time, so a Judgement rule can
+   only be about what that row says. Where a field's value could hide what a business really is,
    add a Judgement rule as well as the Field rule.
 3. The Guarantees are already code, for every Client: never contacting a business twice (one
    contact per email domain), a request not to be contacted being permanent, honouring the
    do-not-contact list, only a person's approval releasing an email, and no fact sheet meaning no
-   emails. Never restate one as a rule.
+   emails. Never restate one, or any part of one, as a rule of either kind, in any words.
 
 Hand-off topics: what the brief says a reply may ask about that a person must answer rather than
 the fact sheet, each in a few words.
