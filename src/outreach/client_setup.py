@@ -21,6 +21,7 @@ from outreach.client import (
     ClientFolderError,
     DataFileFormat,
     Identity,
+    InboxFile,
     Rules,
     Skill,
     read_do_not_contact_list,
@@ -154,6 +155,8 @@ class Formats:
 
     #: Each kind of data file: its file name and the header row every Client's has.
     data_files: tuple[DataFileFormat, ...]
+    #: The files an inbox date can have, in the order a date lists them.
+    inbox_files: tuple[InboxFile, ...]
     #: The operators a Field rule can use, in the order a person is shown them.
     operators: tuple[OperatorFormat, ...]
     #: The fields every column mapping must name.
@@ -162,6 +165,7 @@ class Formats:
 
 FORMATS = Formats(
     data_files=DATA_FILES,
+    inbox_files=tuple(InboxFile),
     operators=tuple(OperatorFormat(operator, OPERATOR_TAKES[operator]) for operator in OPERATORS),
     required_fields=REQUIRED_FIELDS,
 )

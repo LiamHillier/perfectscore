@@ -16,6 +16,15 @@ export const clientListQuery = queryOptions({
   queryFn: async () => unwrap(await api.GET('/api/clients')),
 })
 
+/** What every Client's files have in common: each data file's name and header, the inbox files
+ * in a date's order, the operators a Field rule can use, and the fields every mapping names. The
+ * same for the whole session. */
+export const formatsQuery = queryOptions({
+  queryKey: ['formats'] as const,
+  queryFn: async () => unwrap(await api.GET('/api/formats')),
+  staleTime: Infinity,
+})
+
 /** The Client the screen is for, named as the API names it: from the address. */
 export function useClient(): string {
   return useParams({ from: '/clients/$client' }).client
@@ -293,31 +302,19 @@ export function useResolveHandoff(client: string) {
   })
 }
 
-/** Replace the Client's Fact sheet file. The API refuses a file a run would stop on, with why. */
-export function useSaveFactSheet(client: string) {
+/**
+ * Replace the file of one part of the setup with text, word for word: the Fact sheet, the
+ * do-not-contact list, or any file a run would stop on. The API refuses a file a run would stop
+ * on, with the file and the cause.
+ */
+export function useSaveFileText(client: string) {
   const refresh = useRefresh(client)
   return useMutation({
-    mutationFn: async (text: string) => {
+    mutationFn: async (saved: Schemas['FileText']) => {
       unwrap(
-        await api.POST('/api/clients/{client}/setup/fact-sheet', {
+        await api.POST('/api/clients/{client}/setup/text', {
           params: { path: { client } },
-          body: { text },
-        }),
-      )
-    },
-    onSettled: refresh,
-  })
-}
-
-/** Replace the Client's do-not-contact list. The API refuses a file a run would stop on. */
-export function useSaveDoNotContactList(client: string) {
-  const refresh = useRefresh(client)
-  return useMutation({
-    mutationFn: async (text: string) => {
-      unwrap(
-        await api.POST('/api/clients/{client}/setup/do-not-contact-list', {
-          params: { path: { client } },
-          body: { text },
+          body: saved,
         }),
       )
     },
@@ -344,28 +341,67 @@ export function useSaveInboxDate(client: string) {
   })
 }
 
-/**
- * Split a Brief, or a fragment of one, into its CSV blocks, each with its kind and its day's
- * run date. Code only, and nothing is written; it is a POST only because a Brief is long.
- * `undated_from` is where a day the Brief gives no date for starts.
- */
-export function useSplitBrief() {
+/** Add new inbox dates, each file with its date: all of them, or none when any is refused. */
+export function useAddInboxDays(client: string) {
+  const refresh = useRefresh(client)
   return useMutation({
-    mutationFn: async (brief: Schemas['BriefText']) =>
-      unwrap(await api.POST('/api/briefs/split', { body: brief })),
+    mutationFn: async (files: Schemas['NewInboxFile'][]) => {
+      unwrap(
+        await api.POST('/api/clients/{client}/setup/inbox', {
+          params: { path: { client } },
+          body: { files },
+        }),
+      )
+    },
+    onSettled: refresh,
   })
 }
 
 /**
- * Ask the Brief reader (Claude) to propose a new Client's rules, identity and Skill from a whole
- * Brief: the proposal, what reading the Brief cost, and every part that fails as Create checks
- * it. Nothing is written. A model with no usable answer, or no Brief reader settings, is an
- * error carrying its reason.
+ * Place later days pasted in the Brief's shape on dates: each file with its date and kind, what
+ * is not saved from here, and why a file could not be saved where it is placed. Nothing is
+ * written; it is a POST only because the days can be long.
+ */
+export function usePlaceDays(client: string) {
+  return useMutation({
+    mutationFn: async (text: string) =>
+      unwrap(
+        await api.POST('/api/clients/{client}/setup/inbox/place', {
+          params: { path: { client } },
+          body: { text },
+        }),
+      ),
+  })
+}
+
+/**
+ * A new Client from a Brief by code alone: its data split from the Brief word for word, empty
+ * rules, identity and Skill, what could not be placed, and what to notice. An empty Brief is an
+ * empty review. Nothing is written; it is a POST only because a Brief is long.
+ */
+export function useReviewBrief() {
+  return useMutation({
+    mutationFn: async (text: string) => unwrap(await api.POST('/api/briefs/review', { body: { text } })),
+  })
+}
+
+/**
+ * A new Client from a Brief with the Brief reader's (Claude's) proposal of its rules, identity and
+ * Skill, what reading the Brief cost, and every part that fails as Create checks it. Nothing is
+ * written. A model with no usable answer, or no Brief reader settings, is an error carrying its
+ * reason.
  */
 export function useProposeSetup() {
   return useMutation({
-    mutationFn: async (brief: Schemas['WholeBrief']) =>
-      unwrap(await api.POST('/api/briefs/propose', { body: brief })),
+    mutationFn: async (text: string) => unwrap(await api.POST('/api/briefs/propose', { body: { text } })),
+  })
+}
+
+/** Every part of a new Client that Create would refuse, checked as Create checks it; none when
+ * Create would make it. Nothing is written. */
+export function useCheckClient() {
+  return useMutation({
+    mutationFn: async (client: Schemas['NewClient']) => unwrap(await api.POST('/api/clients/check', { body: client })),
   })
 }
 

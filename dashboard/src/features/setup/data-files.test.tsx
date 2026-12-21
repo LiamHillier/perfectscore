@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 
 import type { Schemas } from '@/lib/api/client'
-import { clientList, json, renderApp, stubApi } from '@/test/harness'
+import { clientList, formats, json, renderApp, stubApi } from '@/test/harness'
 
 const CLIENT = '/api/clients/tidewater'
 
@@ -68,6 +68,7 @@ const files: Schemas['DataFiles'] = {
 function answer(extra: Record<string, Response | ((request: Request) => Response)> = {}) {
   return stubApi({
     'GET /api/clients': clientList('tidewater'),
+    'GET /api/formats': formats(),
     [`GET ${CLIENT}`]: json(200, { name: 'Tidewater Home Loans', tagline: null }),
     [`GET ${CLIENT}/threads`]: json(200, []),
     [`GET ${CLIENT}/outbox`]: json(200, []),
@@ -88,7 +89,7 @@ async function bodyOf(requests: Request[], key: string): Promise<unknown> {
 }
 
 test('The Fact sheet is edited in place: its file in a box, saved as typed', async () => {
-  const requests = answer({ [`POST ${CLIENT}/setup/fact-sheet`]: saved() })
+  const requests = answer({ [`POST ${CLIENT}/setup/text`]: saved() })
   renderApp('/clients/tidewater/setup')
 
   const section = await screen.findByRole('region', { name: 'Fact sheet' })
@@ -99,10 +100,14 @@ test('The Fact sheet is edited in place: its file in a box, saved as typed', asy
   expect(box).toHaveValue(FACT_SHEET)
   await userEvent.clear(box)
   await userEvent.type(box, 'fact,detail{enter}Response time,Within a day.{enter}')
+  // Under the box, the rows it holds, read with its header.
+  const rows = within(within(section).getByRole('table', { name: 'Rows of fact-sheet.csv' })).getAllByRole('row')
+  expect(rows.map((row) => row.textContent)).toEqual(['factdetail', 'Response timeWithin a day.'])
   await userEvent.click(within(section).getByRole('button', { name: 'Save' }))
 
   await waitFor(() => expect(within(section).queryByRole('textbox')).not.toBeInTheDocument())
-  expect(await bodyOf(requests, `POST ${CLIENT}/setup/fact-sheet`)).toEqual({
+  expect(await bodyOf(requests, `POST ${CLIENT}/setup/text`)).toEqual({
+    part: 'fact sheet',
     text: 'fact,detail\nResponse time,Within a day.\n',
   })
   // The Fact sheet in force still shows, with its change.
@@ -111,9 +116,11 @@ test('The Fact sheet is edited in place: its file in a box, saved as typed', asy
 
 test('A refused save shows the reason beside the buttons and keeps the text', async () => {
   answer({
-    [`POST ${CLIENT}/setup/fact-sheet`]: json(422, {
+    [`POST ${CLIENT}/setup/text`]: json(422, {
       detail:
         'C:\\work\\clients\\tidewater\\fact-sheet.csv: line 2 has more fields than the header; a detail holding a comma must be in double quotes',
+      path: 'clients/tidewater/fact-sheet.csv',
+      cause: 'line 2 has more fields than the header; a detail holding a comma must be in double quotes',
     }),
   })
   renderApp('/clients/tidewater/setup')
@@ -127,7 +134,7 @@ test('A refused save shows the reason beside the buttons and keeps the text', as
   const refusal = await within(section).findByRole('alert')
   expect(refusal).toHaveTextContent('Not saved · the file is unchanged')
   expect(refusal).toHaveTextContent(
-    'fact-sheet.csv: line 2 has more fields than the header; a detail holding a comma must be in double quotes',
+    'clients/tidewater/fact-sheet.csv: line 2 has more fields than the header; a detail holding a comma must be in double quotes',
   )
   expect(refusal).not.toHaveTextContent('C:\\work')
   expect(box).toHaveValue(`${FACT_SHEET}Cost,Nothing, ever\n`)
@@ -136,12 +143,13 @@ test('A refused save shows the reason beside the buttons and keeps the text', as
   expect(within(section).queryByRole('textbox')).not.toBeInTheDocument()
 })
 
-test('The never-contact list is filled from an uploaded file', async () => {
-  const requests = answer({ [`POST ${CLIENT}/setup/do-not-contact-list`]: saved() })
+test('The do-not-contact list in Never contact is filled from an uploaded file', async () => {
+  const requests = answer({ [`POST ${CLIENT}/setup/text`]: saved() })
   renderApp('/clients/tidewater/setup')
 
   const section = await screen.findByRole('region', { name: 'Never contact' })
   await userEvent.click(within(section).getByRole('button', { name: 'Edit' }))
+  expect(within(section).getByRole('heading', { name: 'Do-not-contact list' })).toBeInTheDocument()
   const uploaded = 'email_domain,added\nrivalhomes.example,2027-01-10\nharbour.example,\n'
   await userEvent.upload(
     within(section).getByLabelText('Upload do-not-contact.csv'),
@@ -153,7 +161,7 @@ test('The never-contact list is filled from an uploaded file', async () => {
   )
   await userEvent.click(within(section).getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(within(section).queryByRole('textbox')).not.toBeInTheDocument())
-  expect(await bodyOf(requests, `POST ${CLIENT}/setup/do-not-contact-list`)).toEqual({ text: uploaded })
+  expect(await bodyOf(requests, `POST ${CLIENT}/setup/text`)).toEqual({ part: 'do-not-contact list', text: uploaded })
 })
 
 test('Inbox days lists every date with its files and whether it has been run', async () => {
@@ -172,7 +180,7 @@ test('Inbox days lists every date with its files and whether it has been run', a
 test('"Add a date" starts the day after the last, saves the files given, and is offered to run next', async () => {
   let added = false
   const requests = answer({
-    [`POST ${CLIENT}/setup/inbox/2027-02-03`]: () => {
+    [`POST ${CLIENT}/setup/inbox`]: () => {
       added = true
       return saved()
     },
@@ -203,8 +211,8 @@ test('"Add a date" starts the day after the last, saves the files given, and is 
   await userEvent.click(within(section).getByRole('button', { name: 'Save' }))
 
   await waitFor(() => expect(within(section).queryByLabelText('Date')).not.toBeInTheDocument())
-  expect(await bodyOf(requests, `POST ${CLIENT}/setup/inbox/2027-02-03`)).toEqual({
-    files: { 'business list': list, 'fact changes': null, replies: null },
+  expect(await bodyOf(requests, `POST ${CLIENT}/setup/inbox`)).toEqual({
+    files: [{ run_date: '2027-02-03', file: 'business list', text: list }],
   })
   // Every screen's data is read again: the simulation offers the new date next.
   expect(await within(simulation).findByRole('button', { name: 'Run 3 Feb 2027' })).toBeInTheDocument()

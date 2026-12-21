@@ -1,9 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
 import { render } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { vi } from 'vitest'
 
 import type { Schemas } from '@/lib/api/client'
+import { formatsQuery } from '@/lib/queries'
 import { createAppRouter } from '@/router'
 
 /**
@@ -29,6 +31,38 @@ export function clientList(...clients: Array<string | Partial<Schemas['ListedCli
     return { name: given.client, tagline: null, problem: null, ...given }
   })
   return json(200, { clients: listed, opens_on: listed[0]?.client ?? null })
+}
+
+/** `GET /api/formats`'s answer, as the API gives it for every Client. */
+export const FORMATS: Schemas['Formats'] = {
+  data_files: [
+    { kind: 'fact sheet', name: 'fact-sheet.csv', header: 'fact,detail' },
+    { kind: 'do-not-contact list', name: 'do-not-contact.csv', header: 'email_domain,added' },
+    { kind: 'business list', name: 'prospects.csv', header: null },
+    { kind: 'fact changes', name: 'fact-changes.csv', header: 'fact,new detail' },
+    { kind: 'replies', name: 'replies.csv', header: 'thread,received_at,message' },
+  ],
+  inbox_files: ['business list', 'fact changes', 'replies'],
+  operators: [
+    { operator: 'is one of', takes: 'list' },
+    { operator: 'is not one of', takes: 'list' },
+    { operator: 'in ranges', takes: 'list' },
+    { operator: 'equals', takes: 'one' },
+    { operator: 'is not empty', takes: 'none' },
+  ],
+  required_fields: ['id', 'business', 'email'],
+}
+
+/** The answer to `GET /api/formats`. */
+export function formats(): Response {
+  return json(200, FORMATS)
+}
+
+/** Render a part of a screen on its own, with the API's formats already read. */
+export function renderWithFormats(ui: ReactNode) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  queryClient.setQueryData(formatsQuery.queryKey, FORMATS)
+  return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>)
 }
 
 type Answer = Response | ((request: Request) => Response | Promise<Response>)

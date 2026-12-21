@@ -5,7 +5,14 @@ import { Scroll } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import { Pill } from '@/components/ui/pill'
 import { longDate, sentence } from '@/lib/format'
-import { clientQueries, useClient, useSaveIdentity, useSaveRules, useSaveSkill } from '@/lib/queries'
+import {
+  clientQueries,
+  useClient,
+  useSaveFileText,
+  useSaveIdentity,
+  useSaveRules,
+  useSaveSkill,
+} from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
 import { DoNotContactEditor, FactSheetEditor, InboxDaysSection } from './data-files'
@@ -17,8 +24,10 @@ import { partName, problemWith, ruleValue, type Setup, type SetupProblem, validi
 /**
  * Setup: what the pipeline works from for this Client, read from its folder each time the screen
  * loads. Every part but the Guarantees is edited in place: the rules, the identity and the Skill in
- * forms, the Fact sheet, the do-not-contact list and the inbox days as their files. Each save
- * writes the Client's file, checked as a run reads it. It scrolls as one page under the top bar.
+ * forms, the Fact sheet, the do-not-contact list and the inbox days as their files. A rules,
+ * identity or Skill file a run would stop on is edited as text until it passes, when its form
+ * returns. Each save writes the Client's file, checked as a run reads it. It scrolls as one page
+ * under the top bar.
  */
 export function SetupScreen() {
   const client = useClient()
@@ -95,6 +104,56 @@ function NotShown({ problem, children }: { problem: SetupProblem; children?: Rea
   )
 }
 
+/** The Edit as text button, in place of Edit, for a part whose file a run would stop on. */
+function EditAsTextButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Button size="sm" variant="secondary" onClick={onClick}>
+      Edit as text
+    </Button>
+  )
+}
+
+/**
+ * A file a run would stop on, as its text in a box, saved word for word through the same checks
+ * as any save: refused with the run's message until a run would read it. Once it passes, the
+ * setup is read again and the part's form returns.
+ */
+function EditAsText({ problem, onDone }: { problem: SetupProblem; onDone: () => void }) {
+  const id = useId()
+  const save = useSaveFileText(useClient())
+  const [text, setText] = useState(problem.text ?? '')
+  const [refusal, setRefusal] = useState<string>()
+  return (
+    <div className="flex flex-col gap-3.5 px-5 pb-5">
+      <p className="m-0 text-13 text-fg-secondary">
+        {sentence(partName(problem.part))} cannot be used: {problem.cause}.
+      </p>
+      <label htmlFor={id} className="font-mono text-12 break-all text-fg-secondary">
+        {problem.path}
+      </label>
+      <textarea
+        id={id}
+        value={text}
+        spellCheck={false}
+        rows={Math.min(Math.max(text.split('\n').length + 1, 6), 24)}
+        onChange={(event) => setText(event.target.value)}
+        className="w-full resize-y rounded-md border border-line-input bg-white px-3 py-2.5 font-mono text-12 leading-5 whitespace-pre text-fg-body"
+      />
+      <SaveBar
+        note="Saved word for word, once a run would read it. Then the form returns."
+        refusal={refusal}
+        pending={save.isPending}
+        onCancel={onDone}
+        onSave={() => {
+          if (save.isPending) return
+          setRefusal(undefined)
+          save.mutate({ part: problem.part, text }, { onSuccess: onDone, onError: (error) => setRefusal(error.message) })
+        }}
+      />
+    </div>
+  )
+}
+
 /** A section's form, opened in place where the section's content stood, with Save and Cancel. */
 function EditForm({
   edit,
@@ -144,15 +203,21 @@ function rulesPart({ columns, field_rules, judgement_rules, first_email_leaves_o
 function RulesSection({ setup }: { setup: Setup }) {
   const problem = problemWith(setup, 'rules')
   const edit = useEditInPlace(useSaveRules(useClient()))
+  const [asText, setAsText] = useState(false)
   const { rules } = setup
   return (
     <Section
       label="Rules"
       note="From the rules file"
-      action={rules && !edit.editing && <EditButton onClick={() => edit.open(rules)} />}
+      action={
+        rules
+          ? !edit.editing && <EditButton onClick={() => edit.open(rules)} />
+          : problem && !asText && <EditAsTextButton onClick={() => setAsText(true)} />
+      }
     >
       {rules === null ? (
-        problem && <NotShown problem={problem} />
+        problem &&
+        (asText ? <EditAsText problem={problem} onDone={() => setAsText(false)} /> : <NotShown problem={problem} />)
       ) : edit.editing ? (
         <EditForm edit={edit} onSave={() => edit.editing && edit.save({ ...rules, ...rulesPart(edit.editing) })}>
           <RulesForm value={edit.editing} onChange={edit.change} factNames={factNames(setup)} />
@@ -422,17 +487,23 @@ function SkillSection({ setup }: { setup: Setup }) {
   const bodyId = useId()
   const problem = problemWith(setup, 'skill')
   const edit = useEditInPlace(useSaveSkill(useClient()))
+  const [asText, setAsText] = useState(false)
   const { skill } = setup
   return (
     <Section
       label="Skill"
       note="SKILL.md"
       mono
-      className={edit.editing ? undefined : 'pb-5'}
-      action={skill && !edit.editing && <EditButton onClick={() => edit.open(skill)} />}
+      className={edit.editing || asText ? undefined : 'pb-5'}
+      action={
+        skill
+          ? !edit.editing && <EditButton onClick={() => edit.open(skill)} />
+          : problem && !asText && <EditAsTextButton onClick={() => setAsText(true)} />
+      }
     >
       {skill === null ? (
-        problem && <NotShown problem={problem} />
+        problem &&
+        (asText ? <EditAsText problem={problem} onDone={() => setAsText(false)} /> : <NotShown problem={problem} />)
       ) : edit.editing ? (
         <EditForm edit={edit} onSave={() => edit.editing && edit.save(edit.editing)}>
           <SkillForm value={edit.editing} onChange={edit.change} />
@@ -474,16 +545,22 @@ function SkillSection({ setup }: { setup: Setup }) {
 function IdentitySection({ setup }: { setup: Setup }) {
   const problem = problemWith(setup, 'identity')
   const edit = useEditInPlace(useSaveIdentity(useClient()))
+  const [asText, setAsText] = useState(false)
   const { identity } = setup
   return (
     <Section
       label="Identity"
       note="From the identity file"
-      className={edit.editing ? undefined : 'pb-5'}
-      action={identity && !edit.editing && <EditButton onClick={() => edit.open(identity)} />}
+      className={edit.editing || asText ? undefined : 'pb-5'}
+      action={
+        identity
+          ? !edit.editing && <EditButton onClick={() => edit.open(identity)} />
+          : problem && !asText && <EditAsTextButton onClick={() => setAsText(true)} />
+      }
     >
       {identity === null ? (
-        problem && <NotShown problem={problem} />
+        problem &&
+        (asText ? <EditAsText problem={problem} onDone={() => setAsText(false)} /> : <NotShown problem={problem} />)
       ) : edit.editing ? (
         <EditForm edit={edit} onSave={() => edit.editing && edit.save(edit.editing)}>
           <IdentityForm value={edit.editing} onChange={edit.change} />

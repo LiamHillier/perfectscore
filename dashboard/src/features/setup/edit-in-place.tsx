@@ -1,12 +1,12 @@
 import { type ReactNode, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
-import { useClient } from '@/lib/queries'
 
 /**
  * Editing a Setup section in place: Edit opens the section's form where it stands; Save and
- * Cancel close it. A refused save shows the API's reason beside the buttons and leaves the form as
- * typed, so it can be fixed and saved again. Nothing changes until Save.
+ * Cancel close it. A refused save shows the API's reason beside the buttons (a file a run would
+ * stop on as "<file>: <cause>") and leaves the form as typed, so it can be fixed and saved again.
+ * Nothing changes until Save.
  */
 
 /** The Edit button in a section's heading. */
@@ -55,16 +55,6 @@ export function SaveBar({
   )
 }
 
-/**
- * A refusal as the form shows it. The API names a file a run would stop on by its full path, as the
- * run's alert does; the form names it from inside the Client's folder ("fact-sheet.csv: …").
- */
-export function refusalText(error: Error, client: string): string {
-  const message = error.message
-  const folder = new RegExp(`^.*?[\\\\/]${client.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\\\/]`)
-  return message.replace(folder, '')
-}
-
 /** A save the API may refuse, with the one-line reason it gives. */
 interface Save<T> {
   mutate: (value: T, options: { onSuccess: () => void; onError: (error: Error) => void }) => void
@@ -77,7 +67,6 @@ interface Save<T> {
  * person's input; a save that works closes the form, and the save itself refreshes every read.
  */
 export function useEditInPlace<T>(save: Save<T>) {
-  const client = useClient()
   const [editing, setEditing] = useState<T | null>(null)
   const [refusal, setRefusal] = useState<string>()
   const close = () => {
@@ -99,7 +88,7 @@ export function useEditInPlace<T>(save: Save<T>) {
       setRefusal(undefined)
       save.mutate(value, {
         onSuccess: close,
-        onError: (error) => setRefusal(refusalText(error, client)),
+        onError: (error) => setRefusal(error.message),
       })
     },
   }

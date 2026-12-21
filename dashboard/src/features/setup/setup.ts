@@ -45,9 +45,27 @@ export function validity(setup: Setup): { valid: boolean; label: string } {
   return { valid: false, label: `${sentence(partName(invalid[0]!))} is not valid` }
 }
 
-/** An inbox date's files, in the order a day lists them, each with the file it is saved as. */
-export const INBOX_FILES: { file: Schemas['InboxFile']; name: string; heading: string }[] = [
-  { file: 'business list', name: 'prospects.csv', heading: 'Business list' },
-  { file: 'fact changes', name: 'fact-changes.csv', heading: 'Fact changes' },
-  { file: 'replies', name: 'replies.csv', heading: 'Replies' },
-]
+export type Formats = Schemas['Formats']
+export type InboxFile = Schemas['InboxFile']
+export type DataFileKind = Schemas['DataFileFormat']['kind']
+
+/** How each inbox file is headed on the screen. */
+export const INBOX_FILE_HEADINGS: Record<InboxFile, string> = {
+  'business list': 'Business list',
+  'fact changes': 'Fact changes',
+  replies: 'Replies',
+}
+
+/** How a data file of the kind is written, as the API gives it: its file name, and the header
+ * row every Client's has (null for a business list, whose columns are the Client's own). */
+export function formatOf(formats: Formats, kind: DataFileKind): Schemas['DataFileFormat'] {
+  const format = formats.data_files.find((each) => each.kind === kind)
+  if (format === undefined) throw new Error(`The API gives no format for ${kind}`)
+  return format
+}
+
+/** A new file of the kind: its header row and nothing under it; empty for a business list. */
+export function emptyFile(formats: Formats, kind: DataFileKind): string {
+  const { header } = formatOf(formats, kind)
+  return header === null ? '' : `${header}\n`
+}

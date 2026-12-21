@@ -1,7 +1,9 @@
+import { useSuspenseQuery } from '@tanstack/react-query'
 import { type ReactNode, useId, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import type { Schemas } from '@/lib/api/client'
+import { formatsQuery } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
 /**
@@ -16,24 +18,18 @@ export type FieldRule = Schemas['SetupFieldRule']
 export type IdentityLines = Schemas['SetupIdentity']
 export type Skill = Schemas['Skill']
 
-/** The Field rule operators, spelt as the rules file writes them. The set is fixed in code. */
-export const OPERATORS = ['is one of', 'is not one of', 'in ranges', 'equals', 'is not empty'] as const
-type Operator = (typeof OPERATORS)[number]
+type Operator = Schemas['Operator']
+type ValueKind = Schemas['ValueKind']
 
-/** Fields the column mapping must name: the pipeline itself needs them. */
-const REQUIRED_FIELDS = ['id', 'business', 'email']
-
-/** What each operator takes as its value. */
-function takes(operator: string): 'list' | 'one' | 'none' {
-  if (operator === 'equals') return 'one'
-  if (operator === 'is not empty') return 'none'
-  return 'list'
+/** What an operator takes as its value, as the API's formats give it. */
+function takes(operators: Schemas['OperatorFormat'][], operator: Operator): ValueKind {
+  return operators.find((each) => each.operator === operator)?.takes ?? 'list'
 }
 
-/** A rule's value carried over to a new operator, as that operator takes it. */
-function valueFor(operator: Operator, value: FieldRule['value']): FieldRule['value'] {
+/** A rule's value carried over to an operator that takes `kind`. */
+function valueFor(kind: ValueKind, value: FieldRule['value']): FieldRule['value'] {
   const list = value === null ? [] : typeof value === 'string' ? (value ? [value] : []) : value
-  switch (takes(operator)) {
+  switch (kind) {
     case 'list':
       return list
     case 'one':
@@ -370,19 +366,14 @@ function FieldRuleEditor({
   onMove: (by: -1 | 1) => void
   onRemove: () => void
 }) {
+  const { operators } = useSuspenseQuery(formatsQuery).data
   const set = (part: Partial<FieldRule>) => onChange({ ...rule, ...part })
   const fieldOptions = (fields.includes(rule.field) ? fields : [rule.field, ...fields]).map((field) => ({
     value: field,
     label: fields.includes(field) ? field : `${field || 'None'} (not mapped)`,
   }))
-  // An operator none of the tests is, as a proposal may give, is shown as it is, to be changed.
-  const operatorOptions = [
-    ...((OPERATORS as readonly string[]).includes(rule.operator)
-      ? []
-      : [{ value: rule.operator, label: `${rule.operator || 'None'} (no such test)` }]),
-    ...OPERATORS.map((operator) => ({ value: operator, label: operator })),
-  ]
-  const kind = takes(rule.operator)
+  const operatorOptions = operators.map(({ operator }) => ({ value: operator, label: operator }))
+  const kind = takes(operators, rule.operator)
   const listed = Array.isArray(rule.value) ? rule.value : []
 
   return (
@@ -428,9 +419,10 @@ function FieldRuleEditor({
           label="Test"
           value={rule.operator}
           options={operatorOptions}
-          onChange={(operator) =>
-            set({ operator, value: valueFor(operator as Operator, rule.value) })
-          }
+          onChange={(picked) => {
+            const operator = operators.find((each) => each.operator === picked)
+            if (operator) set({ operator: operator.operator, value: valueFor(operator.takes, rule.value) })
+          }}
         />
       </div>
       {kind === 'list' && (
@@ -487,6 +479,7 @@ function ColumnsEditor({
   columns: Rules['columns']
   onChange: (columns: Rules['columns']) => void
 }) {
+  const requiredFields = useSuspenseQuery(formatsQuery).data.required_fields
   const set = (index: number, part: Partial<Rules['columns'][number]>) =>
     onChange(columns.map((mapped, at) => (at === index ? { ...mapped, ...part } : mapped)))
   const TH = 'border-b border-line-subtle px-3 py-2.5 text-left text-12 font-medium text-fg-muted'
@@ -510,7 +503,7 @@ function ColumnsEditor({
           </thead>
           <tbody>
             {columns.map((mapped, index) => {
-              const required = REQUIRED_FIELDS.includes(mapped.field)
+              const required = requiredFields.includes(mapped.field)
               const name = mapped.field || `row ${index + 1}`
               return (
                 <tr key={index}>

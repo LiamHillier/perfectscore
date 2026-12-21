@@ -1,7 +1,9 @@
-import { render, screen, within } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { expect, test } from 'vitest'
+
+import { renderWithFormats } from '@/test/harness'
 
 import { type Rules, RulesForm } from './forms'
 
@@ -49,7 +51,7 @@ function Holder({ changes }: { changes: Rules[] }) {
 test('The rules form edits a proposal with no API: a test takes the value its operator takes', async () => {
   const user = userEvent.setup()
   const changes: Rules[] = []
-  render(<Holder changes={changes} />)
+  renderWithFormats(<Holder changes={changes} />)
 
   const rule = screen.getByRole('group', { name: 'Field rule 1' })
   await user.selectOptions(within(rule).getByLabelText('Test'), 'equals')
