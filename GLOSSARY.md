@@ -77,6 +77,10 @@ _Avoid_: Escalation, ticket
 **Hand-off topic**:
 A subject named in a Client's rules file, such as referral fees or call-backs, that is never answered from the Fact sheet: a question on one always becomes a Hand-off.
 
+**Follow-up owed**:
+An open Hand-off on a question from a reply that an approved email answered. That email told the Business a member of the team would follow up on it, so it still needs a person: a Follow-up drafted from Guidance on it, or closing it with a note when they were answered another way, such as by phone.
+_Avoid_: Open (for a Hand-off whose reply has been answered)
+
 **Guidance**:
 What a person types on a Hand-off to tell the Writer what to say. It is the person's own answer, used for that one Draft only; it never becomes a Fact.
 _Avoid_: Context, input, instructions, note (a note closes a Hand-off without an email)
