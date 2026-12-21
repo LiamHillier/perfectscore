@@ -158,3 +158,53 @@ test('A refused save shows the reason beside the buttons and keeps what was type
   expect(within(section).queryByRole('alert')).not.toBeInTheDocument()
   expect(within(section).getByRole('table', { name: 'Field rules' })).toHaveTextContent('Melbourne')
 })
+
+test('The identity and the Skill are edited in place and saved', async () => {
+  const user = userEvent.setup()
+  const identitySaves = saves()
+  const skillSaves = saves()
+  answer({
+    [`POST ${CLIENT}/setup/identity`]: identitySaves.answer,
+    [`POST ${CLIENT}/setup/skill`]: skillSaves.answer,
+  })
+  renderApp('/clients/tidewater/setup')
+
+  const identity = await screen.findByRole('region', { name: 'Identity' })
+  await user.click(within(identity).getByRole('button', { name: 'Edit' }))
+  await user.type(within(identity).getByLabelText('Under the name'), 'Melbourne')
+  await user.clear(within(identity).getByLabelText('Sign-off'))
+  await user.type(within(identity).getByLabelText('Sign-off'), 'Regards,{Enter}Tidewater lending desk')
+  await user.click(within(identity).getByRole('button', { name: 'Save' }))
+
+  const skill = screen.getByRole('region', { name: 'Skill' })
+  await user.click(within(skill).getByRole('button', { name: 'Edit' }))
+  await user.type(within(skill).getByLabelText('Body'), '{Enter}{Enter}Never name a lender.')
+  await user.click(within(skill).getByRole('button', { name: 'Save' }))
+
+  expect(await within(skill).findByRole('button', { name: 'Edit' })).toBeInTheDocument()
+  expect(identitySaves.bodies).toEqual([
+    { ...setup.identity, tagline: 'Melbourne', sign_off: 'Regards,\nTidewater lending desk' },
+  ])
+  expect(skillSaves.bodies).toEqual([
+    { ...setup.skill, body: `${setup.skill!.body}\n\nNever name a lender.` },
+  ])
+})
+
+test('Hand-off topics, Stop keywords and promise wording are saved with the rest of the rules file', async () => {
+  const user = userEvent.setup()
+  const saved = saves()
+  answer({ [`POST ${CLIENT}/setup/rules`]: saved.answer })
+  renderApp('/clients/tidewater/setup')
+
+  const words = await screen.findByRole('region', { name: 'Words and topics' })
+  await user.click(within(words).getByRole('button', { name: 'Edit' }))
+  await user.click(within(words).getByRole('button', { name: 'Add a Hand-off topic' }))
+  await user.type(within(words).getByLabelText('Hand-off topic 3'), 'fees')
+  await user.click(within(words).getByRole('button', { name: 'Remove Stop keyword 1' }))
+  await user.click(within(words).getByRole('button', { name: 'Save' }))
+
+  expect(await within(words).findByRole('button', { name: 'Edit' })).toBeInTheDocument()
+  expect(saved.bodies).toEqual([
+    { ...rules, handoff_topics: ['rates', 'exclusivity', 'fees'], stop_keywords: [] },
+  ])
+})
