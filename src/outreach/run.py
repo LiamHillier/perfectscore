@@ -1,5 +1,6 @@
 """The run: ``run_day`` reads one Client's inbox for one run date, decides each item, drafts
-what it may, and remembers it all, in one transaction.
+what it may, and remembers it all, in one transaction at its end; only a Stop is saved sooner, as
+soon as the run knows it.
 
 Nothing here reads the clock: the run date is passed in, and so is the model.
 """
@@ -52,10 +53,12 @@ from outreach.own_files import ClientFolderError, require_client_folder
 from outreach.replies import (
     ReadReply,
     answer_replies,
+    known_stops,
     messages_so_far,
     read_reply,
     remember_reply,
     reply_threads,
+    save_stops,
 )
 from outreach.roles import decide_prospect
 from outreach.rules import (
@@ -136,8 +139,15 @@ def run_day(
     detail. The Facts in force are kept with the run.
 
     Replies come next, before any Prospect. Each is appended to its Thread and checked for a
-    Stop: the Client's Stop keywords in code, then the Decider. A Stop Suppresses the
-    Business for good; nothing is drafted in answer. A reply naming no Thread, from a
+    Stop: the Client's Stop keywords in code, in the sender's own words, then the Decider. A Stop
+    Suppresses the Business for good; nothing is drafted in answer. Each Stop is saved as soon
+    as the run knows it, in a short write of its own, so that approval refuses the Business's
+    waiting Draft while the models are asked: those the Stop keywords catch before any model is
+    asked, and one the Decider finds as soon as it says so. The run's save at its end takes them
+    as its own: none is saved twice, none counts as a person changing its Thread meanwhile, and
+    the run's decisions and withdrawals are as they would be had the Stop been saved there. When
+    a run does not finish, the Stops it saved stay in force, and the next run of the date reads
+    each such reply as the Stop already saved, asking no model. A reply naming no Thread, from a
     Suppressed Business, that the Decider is unsure about, or that asks nothing, is passed to a
     person.
     Otherwise the Decider reads it against its Thread: each question the Fact sheet covers is
@@ -193,6 +203,9 @@ def run_day(
         changed = {change.fact: change for change in fact_changes if change.detail != change.was}
         waiting = _waiting(memory, planned, changed, businesses)
         replies = [reply for reply in inbox.replies if reply.id not in processed_replies]
+        reply_ids = {reply.id for reply in replies}
+        # The Stops a run that read these replies saved before it failed to finish, by reply.
+        saved = {stop.reply: stop for stop in memory.suppressions() if stop.reply in reply_ids}
         threads = reply_threads(memory, businesses, {reply.thread for reply in replies})
         open_questions = tuple(
             handoff for handoff in memory.handoffs(HandOffStatus.OPEN) if handoff.question
@@ -200,6 +213,15 @@ def run_day(
     prospects = [prospect for prospect in inbox.prospects if prospect.id not in processed]
     if not replies and not prospects and not fact_changes:
         return _nothing_to_decide(client_folder, client.identity.name, run_date, fact_sheet)
+    # A Stop is saved as soon as it is known, so that no Draft to a Business that asked to stop
+    # can be approved while the models are asked. Those code catches are saved first, before any
+    # model is asked.
+    known = known_stops(client, replies, businesses, saved)
+    save_stops(
+        client_folder, run_date, [read for read in known.values() if read.reply.id not in saved]
+    )
+    # The domain of each Business whose Stop is saved: none is saved twice.
+    stopped = {read.suppresses.domain for read in known.values() if read.suppresses is not None}
     meter = Meter(model)
     facts = fact_sheet.details()
     # Replies come first, so that a Stop received overnight is in force before anything
@@ -207,12 +229,14 @@ def run_day(
     read_replies: list[ReadReply] = []
     for reply in replies:
         so_far = messages_so_far(threads, read_replies, reply.thread)
-        read = read_reply(meter, client, facts, reply, businesses, so_far)
+        read = known.get(reply.id) or read_reply(meter, client, facts, reply, businesses, so_far)
         read_replies.append(read)
-        if read.suppresses is not None:
-            businesses[read.suppresses.domain] = replace(
-                read.suppresses, state=BusinessState.SUPPRESSED
-            )
+        if (stopping := read.suppresses) is not None:
+            if stopping.domain not in stopped:
+                # A Stop the Decider found is saved as soon as it says so.
+                save_stops(client_folder, run_date, [read])
+                stopped.add(stopping.domain)
+            businesses[stopping.domain] = replace(stopping, state=BusinessState.SUPPRESSED)
     # As the Businesses stand now, so that the last step withdraws every Draft waiting for a
     # Business a Stop above Suppressed.
     waiting = [replace(item, business=businesses[item.business.domain]) for item in waiting]
@@ -301,7 +325,7 @@ def run_day(
         memory.add_usage(run_id, usage)
         memory.add_facts_in_force(run_id, fact_sheet.facts)
         for read in read_replies:
-            requests += remember_reply(memory, run_id, run_date, read)
+            requests += remember_reply(memory, run_id, read)
         memory.mark_processed(
             run_date, ItemKind.REPLY, [read.reply.id for read in read_replies if not read.deferred]
         )
