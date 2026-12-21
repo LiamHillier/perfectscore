@@ -88,15 +88,3 @@ def _inbox_date(day: Path) -> date | None:
     except ValueError:
         return None
     return dated if dated.isoformat() == day.name else None
-
-
-def replace_file(path: Path, text: str) -> None:
-    """Write ``text`` to ``path`` whole and exactly as given, or leave the file as it was: it is
-    written beside the file first and then renamed over it, so nothing ever reads it
-    half-written."""
-    written = path.with_name(f"{path.name}.saving")
-    try:
-        written.write_text(text, encoding="utf-8", newline="")
-        written.replace(path)
-    finally:
-        written.unlink(missing_ok=True)

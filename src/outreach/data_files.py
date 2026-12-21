@@ -3,7 +3,7 @@ inbox date's business list, Fact changes and replies, each word for word; and la
 the Brief's shape, placed on dates before they are saved.
 
 Reading and placing change nothing. Saving is ``client_files``'s: each save is checked first by
-the readers a run uses.
+the check of a Client folder (``folder_check``).
 """
 
 from dataclasses import dataclass

@@ -1,12 +1,32 @@
 """Safe failure: a Client file a run cannot use stops the run before it does anything else, with
-an alert naming the file and the cause; and Setup shows the same file and cause."""
+an alert naming the file and the cause. One table of broken files of every kind, run against
+everything that checks a Client folder as a run reads it: Setup shows the same file and cause, a
+save that would write the file is refused with them and changes no file, and a new Client with it
+is refused with them."""
 
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
 import pytest
 
-from outreach import RunStatus, list_decisions, list_prospects, list_runs, read_setup, run_day
+from outreach import (
+    FORMATS,
+    ClientFolderError,
+    ClientPart,
+    InboxFile,
+    NewInboxFile,
+    RunStatus,
+    check_new_client,
+    list_decisions,
+    list_prospects,
+    list_runs,
+    read_setup,
+    review_brief,
+    run_day,
+    save_file_text,
+    save_inbox_date,
+)
 from tests.fakes.model import FakeModel
 
 DAY_1 = date(2026, 12, 21)
@@ -139,8 +159,6 @@ BROKEN_FILES: dict[str, tuple[str, bytes | None, str]] = {
         "line 2 has more fields than the header",
     ),
 }
-#: The cases of the files outside the inbox, which every run reads.
-UNDATED = [case for case, (file, _, _) in BROKEN_FILES.items() if not file.startswith("inbox/")]
 
 
 def alerts(client_folder: Path) -> list[str]:
@@ -190,7 +208,7 @@ def test_a_file_that_cannot_be_used_stops_the_run_and_writes_an_alert(
     assert list_prospects(perfect_score, run_date) == []
 
 
-@pytest.mark.parametrize("case", UNDATED)
+@pytest.mark.parametrize("case", BROKEN_FILES)
 def test_setup_shows_a_file_a_run_would_stop_on_with_the_runs_path_and_cause(
     perfect_score: Path, model: FakeModel, case: str
 ) -> None:
@@ -203,6 +221,103 @@ def test_setup_shows_a_file_a_run_would_stop_on_with_the_runs_path_and_cause(
     assert stopped.alert.path == path
     assert (stopped.alert.path, stopped.alert.cause) in [
         (problem.path, problem.cause) for problem in setup.problems
+    ]
+
+
+#: The cases a person could give as text, in a save or a new Client: every one with a file that
+#: is UTF-8 text.
+GIVEN_AS_TEXT = [
+    case
+    for case, (_, content, _) in BROKEN_FILES.items()
+    if content is not None and content.decode("utf-8", errors="replace").encode() == content
+]
+#: The part of the Client each file that is a whole part is, as a save of its text names it.
+PARTS = {
+    "identity.toml": ClientPart.IDENTITY,
+    "SKILL.md": ClientPart.SKILL,
+    "rules.toml": ClientPart.RULES,
+    "fact-sheet.csv": ClientPart.FACT_SHEET,
+    "do-not-contact.csv": ClientPart.DO_NOT_CONTACT_LIST,
+}
+#: Each inbox file's kind, by its name in an inbox date's folder.
+INBOX_FILES = {
+    each.name: each.kind for each in FORMATS.data_files if isinstance(each.kind, InboxFile)
+}
+
+
+def every_file(client_folder: Path) -> dict[str, bytes]:
+    """Every file in the Client's folder, by its path within it, with what it holds."""
+    return {
+        path.relative_to(client_folder).as_posix(): path.read_bytes()
+        for path in sorted(client_folder.rglob("*"))
+        if path.is_file()
+    }
+
+
+def the_run_stops_with(client_folder: Path, model: FakeModel, case: str) -> tuple[Path, str]:
+    """The file and the cause the run that reads the file of ``case`` stops with."""
+    _, run_date = break_file(client_folder, case)
+    stopped = run_day(client_folder, run_date, model)
+    assert stopped.alert is not None
+    return stopped.alert.path, stopped.alert.cause
+
+
+@pytest.mark.parametrize("case", GIVEN_AS_TEXT)
+def test_a_save_of_a_file_a_run_would_stop_on_is_refused_with_the_runs_path_and_cause(
+    perfect_score: Path, model: FakeModel, case: str
+) -> None:
+    file, content, _ = BROKEN_FILES[case]
+    assert content is not None
+    text = content.decode("utf-8")
+    before = every_file(perfect_score)
+
+    with pytest.raises(ClientFolderError) as refused:
+        if file.startswith("inbox/"):
+            _, day, name = file.split("/")
+            save_inbox_date(perfect_score, date.fromisoformat(day), {INBOX_FILES[name]: text})
+        else:
+            save_file_text(perfect_score, PARTS[file], text)
+
+    assert every_file(perfect_score) == before
+    assert (refused.value.path, refused.value.cause) == the_run_stops_with(
+        perfect_score, model, case
+    )
+
+
+@pytest.mark.parametrize(
+    "case", [case for case in GIVEN_AS_TEXT if BROKEN_FILES[case][0].endswith(".csv")]
+)
+def test_a_new_client_with_a_file_a_run_would_stop_on_is_refused_with_the_runs_path_and_cause(
+    clients_dir: Path, perfect_score: Path, model: FakeModel, case: str
+) -> None:
+    break_file(perfect_score, case)
+    setup = read_setup(perfect_score)
+    assert setup.identity is not None
+    assert setup.skill is not None
+    assert setup.rules is not None
+    new = replace(
+        review_brief("").client,
+        folder="broken",
+        identity=setup.identity,
+        skill=setup.skill,
+        rules=setup.rules,
+        fact_sheet=(perfect_score / "fact-sheet.csv").read_text(encoding="utf-8"),
+        do_not_contact_list=(perfect_score / "do-not-contact.csv").read_text(encoding="utf-8"),
+        inbox=tuple(
+            NewInboxFile(
+                date.fromisoformat(path.parent.name),
+                INBOX_FILES[path.name],
+                path.read_text(encoding="utf-8"),
+            )
+            for path in sorted((perfect_score / "inbox").glob("*/*.csv"))
+        ),
+    )
+
+    problems = check_new_client(clients_dir, new)
+
+    path, cause = the_run_stops_with(perfect_score, model, case)
+    assert (path.relative_to(perfect_score).as_posix(), cause) in [
+        (problem.file, problem.cause) for problem in problems
     ]
 
 

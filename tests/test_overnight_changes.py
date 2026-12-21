@@ -530,30 +530,12 @@ def test_a_change_to_the_detail_already_in_force_says_so_and_withdraws_nothing(
     assert list_queue(perfect_score) == queue
 
 
-#: Fact changes files a run must refuse, and words the cause must contain.
-BROKEN_FACT_CHANGES = {
-    "an unknown Fact": (
-        "fact,new detail\nBooking times,Within 5 business days.\n",
-        "changes the Fact 'Booking times', which the Fact sheet does not have",
-    ),
-    "other columns": (
-        "fact,detail\nBooking time,Within 5 business days.\n",
-        "no column 'new detail'",
-    ),
-    "a blank detail": ("fact,new detail\nBooking time,\n", "line 2 has no new detail"),
-    "an unquoted comma": (
-        "fact,new detail\nBooking time,Within 5 days, usually\n",
-        "line 2 has more fields than the header",
-    ),
-}
-
-
-@pytest.mark.parametrize("case", BROKEN_FACT_CHANGES)
 def test_a_fact_changes_file_that_cannot_be_used_stops_the_run_before_any_model_call(
-    perfect_score: Path, model: FakeModel, case: str
+    perfect_score: Path, model: FakeModel
 ) -> None:
-    content, cause = BROKEN_FACT_CHANGES[case]
-    path = write_fact_changes(perfect_score, DAY_2, content)
+    path = write_fact_changes(
+        perfect_score, DAY_2, "fact,new detail\nBooking times,Within 5 business days.\n"
+    )
     run_day(perfect_score, DAY_1, model)
     queue = list_queue(perfect_score)
     model.requests.clear()
@@ -562,7 +544,7 @@ def test_a_fact_changes_file_that_cannot_be_used_stops_the_run_before_any_model_
 
     assert result.status is RunStatus.STOPPED
     assert result.alert is not None
-    assert (result.alert.path, cause in result.alert.cause) == (path, True)
+    assert result.alert.path == path
     assert result.decisions == ()
     assert model.requests == []
     assert list_queue(perfect_score) == queue

@@ -753,6 +753,13 @@ export interface components {
             tagline: string | null;
         };
         /**
+         * ClientPart
+         * @description A part of a Client, as Setup and New Client show it: each read from its own file or files,
+         *     and a new Client's folder name.
+         * @enum {string}
+         */
+        ClientPart: "folder" | "identity" | "skill" | "rules" | "fact sheet" | "do-not-contact list" | "inbox";
+        /**
          * CreateRefusal
          * @description Why a new Client was not made: every part that fails, each with the cause a run would
          *     stop with. Nothing was written.
@@ -915,7 +922,7 @@ export interface components {
          * @description A file's new text for one part of the setup, word for word.
          */
         FileText: {
-            part: components["schemas"]["SetupPart"];
+            part: components["schemas"]["ClientPart"];
             /** Text */
             text: string;
         };
@@ -1137,17 +1144,11 @@ export interface components {
             inbox: components["schemas"]["NewInboxFile"][];
         };
         /**
-         * NewClientPart
-         * @description A part of a new Client, as New Client's review shows it.
-         * @enum {string}
-         */
-        NewClientPart: "folder" | "identity" | "skill" | "rules" | "fact sheet" | "do-not-contact list" | "inbox";
-        /**
          * NewClientProblem
          * @description Why a part of a new Client fails, with the cause a run would stop with.
          */
         NewClientProblem: {
-            part: components["schemas"]["NewClientPart"];
+            part: components["schemas"]["ClientPart"];
             /** Cause */
             cause: string;
             /** File */
@@ -1553,18 +1554,12 @@ export interface components {
             tagline?: string | null;
         };
         /**
-         * SetupPart
-         * @description A part of the setup, each read from its own file or files.
-         * @enum {string}
-         */
-        SetupPart: "identity" | "skill" | "rules" | "fact sheet" | "do-not-contact list";
-        /**
          * SetupProblem
          * @description A Client file a run would stop on: the file and the cause, as the run's alert gives
-         *     them, and the part of the setup it leaves out.
+         *     them, and the part of the Client it is.
          */
         SetupProblem: {
-            part: components["schemas"]["SetupPart"];
+            part: components["schemas"]["ClientPart"];
             /**
              * Path
              * Format: path

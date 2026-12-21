@@ -9,9 +9,9 @@ from typing import Any
 import pytest
 
 from outreach import (
+    ClientPart,
     ModelError,
     NewClient,
-    NewClientPart,
     NewClientProblem,
     NewClientRefusedError,
     NewClientReview,
@@ -107,7 +107,7 @@ def with_column(reading: dict[str, Any], field: str, column: str) -> dict[str, A
         pytest.param(
             lambda reading: with_field_rule(reading, field="region"),
             NewClientProblem(
-                NewClientPart.RULES,
+                ClientPart.RULES,
                 "field rule 'Not a competitor' uses field 'region', which [columns] does not map",
                 file="rules.toml",
             ),
@@ -116,7 +116,7 @@ def with_column(reading: dict[str, Any], field: str, column: str) -> dict[str, A
         pytest.param(
             lambda reading: with_column(reading, "region", "region"),
             NewClientProblem(
-                NewClientPart.RULES, "no column 'region'", file="inbox/2026-12-21/prospects.csv"
+                ClientPart.RULES, "no column 'region'", file="inbox/2026-12-21/prospects.csv"
             ),
             id="a column the business lists lack",
         ),

@@ -40,7 +40,35 @@ def read_skill(folder: Path) -> Skill:
     and the cause: it cannot be read as text, has no frontmatter, or its name, description or
     body is missing or not one the Writer can load."""
     path = folder / SKILL_FILE
-    match = _SKILL_FILE.fullmatch(read_text(path).replace("\r\n", "\n"))
+    return _parse(read_text(path), path)
+
+
+def skill_file_text(skill: Skill) -> str:
+    """The text of a Skill file: its name and description as frontmatter, then its body, each
+    without the space around it. Nothing is checked here: read it with :func:`read_skill` to
+    check it, and see :func:`unwritable_skill`."""
+    return (
+        f"---\nname: {skill.name.strip()}\ndescription: {skill.description.strip()}\n---\n\n"
+        f"{skill.body.strip()}\n"
+    )
+
+
+def unwritable_skill(skill: Skill) -> str | None:
+    """Why ``skill`` cannot be written as given, if it cannot: its file would load as another
+    Skill, the space around each part aside, as one with a name or description over two lines
+    would. None when it can, and when its file would not load at all, which reading it says."""
+    try:
+        written = _parse(skill_file_text(skill), Path(SKILL_FILE))
+    except ClientFolderError:
+        return None
+    if written != Skill(skill.name.strip(), skill.description.strip(), skill.body.strip()):
+        return "the name and the description must each be one line"
+    return None
+
+
+def _parse(text: str, path: Path) -> Skill:
+    """A Skill file's text, read as the Writer loads it; ClientFolderError names ``path``."""
+    match = _SKILL_FILE.fullmatch(text.replace("\r\n", "\n"))
     if match is None:
         raise ClientFolderError(path, "must start with frontmatter between '---' lines")
     frontmatter = {
@@ -59,25 +87,3 @@ def read_skill(folder: Path) -> Skill:
     if not body:
         raise ClientFolderError(path, "there is nothing after the frontmatter")
     return Skill(name=name, description=description, body=body)
-
-
-def skill_file_text(skill: Skill) -> str:
-    """The text of a Skill file: its name and description as frontmatter, then its body, each
-    without the space around it. Nothing is checked here: read it with :func:`read_skill`, then
-    :func:`check_skill`, to check it."""
-    return (
-        f"---\nname: {skill.name.strip()}\ndescription: {skill.description.strip()}\n---\n\n"
-        f"{skill.body.strip()}\n"
-    )
-
-
-def check_skill(folder: Path, given: Skill) -> None:
-    """Check that the Skill file in ``folder``, written from ``given``, is ``given`` as the Writer
-    loads it, the space around each part aside: a name or description over two lines would not
-    be. Raises ClientFolderError naming the file when it is not, or when it cannot be read (see
-    :func:`read_skill`)."""
-    as_written = Skill(given.name.strip(), given.description.strip(), given.body.strip())
-    if read_skill(folder) != as_written:
-        raise ClientFolderError(
-            folder / SKILL_FILE, "the name and the description must each be one line"
-        )

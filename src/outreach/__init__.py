@@ -29,7 +29,6 @@ from outreach.client_setup import (
     OperatorFormat,
     Setup,
     SetupFactSheet,
-    SetupPart,
     SetupProblem,
     read_setup,
 )
@@ -90,6 +89,7 @@ from outreach.domain import (
     ThreadProspect,
     ThreadSummary,
 )
+from outreach.folder_check import ClientPart
 from outreach.guidance import GuidanceDraft, draft_from_handoff
 from outreach.handoffs import (
     HandOffOpener,
@@ -104,7 +104,6 @@ from outreach.mcp_handoffs import McpHandOffs
 from outreach.model import AnthropicModel, Model, ModelError, Role
 from outreach.new_client import (
     NewClient,
-    NewClientPart,
     NewClientProblem,
     NewClientRefusedError,
     NewClientReview,
@@ -175,6 +174,7 @@ __all__ = [
     "CheckResult",
     "ClientFolderError",
     "ClientNameError",
+    "ClientPart",
     "DataFile",
     "DataFileFormat",
     "DataFiles",
@@ -207,7 +207,6 @@ __all__ = [
     "NeverContact",
     "NeverContactSource",
     "NewClient",
-    "NewClientPart",
     "NewClientProblem",
     "NewClientRefusedError",
     "NewClientReview",
@@ -240,7 +239,6 @@ __all__ = [
     "SetupFactSheet",
     "SetupFieldRule",
     "SetupIdentity",
-    "SetupPart",
     "SetupProblem",
     "SetupRules",
     "Simulation",

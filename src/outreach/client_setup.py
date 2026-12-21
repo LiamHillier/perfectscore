@@ -2,9 +2,10 @@
 is asked for, each part in the shape a person edits it in, and changed only by writing the
 Client's files (see ``client_files``).
 
-Each part is read on its own, so a file that fails validation hides only its own part: it is
-reported with the path and cause a run would stop with, and the file's text so it can be fixed
-there, and the rest still shows.
+Each part is read on its own, so a file that fails validation hides only its own part, and the
+rest still shows. What fails is what the check of a Client folder finds (``folder_check``), the
+inbox files a run will still read among them: each with the path and cause a run would stop with,
+and the file's text so it can be fixed there.
 """
 
 from collections.abc import Callable
@@ -22,7 +23,9 @@ from outreach.csv_files import (
     read_fact_sheet_in_force,
 )
 from outreach.domain import Fact
+from outreach.folder_check import ClientPart, check_folder
 from outreach.identity_file import SetupIdentity, read_identity
+from outreach.memory import dates_decided
 from outreach.own_files import ClientFolderError, require_client_folder, shown_text
 from outreach.reads import list_runs, list_suppressions
 from outreach.rules import GUARANTEES, OPERATOR_TAKES, OPERATORS, Operator, ValueKind
@@ -96,23 +99,12 @@ class NeverContact:
     reply: str | None = None
 
 
-class SetupPart(StrEnum):
-    """A part of the setup, each read from its own file or files."""
-
-    IDENTITY = "identity"
-    SKILL = "skill"
-    RULES = "rules"
-    #: The Fact sheet file, and the Fact changes files applied to it.
-    FACT_SHEET = "fact sheet"
-    DO_NOT_CONTACT_LIST = "do-not-contact list"
-
-
 @dataclass(frozen=True)
 class SetupProblem:
     """A Client file a run would stop on: the file and the cause, as the run's alert gives
-    them, and the part of the setup it leaves out."""
+    them, and the part of the Client it is."""
 
-    part: SetupPart
+    part: ClientPart
     path: Path
     cause: str
     #: The file's text as it stands, to fix it as text; None when it is missing or unreadable.
@@ -135,41 +127,45 @@ class Setup:
     #: The do-not-contact list in file order, then the Businesses Suppressed by a Stop, in the
     #: order Suppressed.
     never_contact: tuple[NeverContact, ...]
-    #: Every file a run would stop on, in the order of the parts above.
+    #: Every file a run would stop on, as the check of the Client's folder finds them: by the
+    #: order of the parts, each inbox file after them.
     problems: tuple[SetupProblem, ...]
 
 
 def read_setup(client_folder: Path) -> Setup:
     """The Client's setup, read fresh from its folder: its identity, Skill, rules, the
-    Guarantees, the Fact sheet in force for its latest run, and every Business never to contact.
+    Guarantees, the Fact sheet in force for its latest run, every Business never to contact, and
+    every file a run would stop on, as the check of a Client folder finds them (``folder_check``),
+    with its text. A part whose file fails is None, and the rest still shows.
 
     Raises ClientFolderError only when there is no Client folder.
     """
     folder = require_client_folder(client_folder)
-    problems: list[SetupProblem] = []
-
-    def part[T](name: SetupPart, read: Callable[[], T]) -> T | None:
-        try:
-            return read()
-        except ClientFolderError as error:
-            text = shown_text(error.path)
-            problems.append(SetupProblem(name, error.path, error.cause, text))
-            return None
-
-    identity = part(SetupPart.IDENTITY, lambda: SetupIdentity.of(read_identity(folder)))
-    skill = part(SetupPart.SKILL, lambda: read_skill(folder))
-    rules = part(SetupPart.RULES, lambda: SetupRules.of(read_rules(folder)))
-    fact_sheet = part(SetupPart.FACT_SHEET, lambda: _fact_sheet_in_force(folder))
-    listed = part(SetupPart.DO_NOT_CONTACT_LIST, lambda: _do_not_contact_list(folder))
     return Setup(
-        identity=identity,
-        skill=skill,
-        rules=rules,
+        identity=_shown(lambda: SetupIdentity.of(read_identity(folder))),
+        skill=_shown(lambda: read_skill(folder)),
+        rules=_shown(lambda: SetupRules.of(read_rules(folder))),
         guarantees=GUARANTEES,
-        fact_sheet=fact_sheet,
-        never_contact=(listed or ()) + _stopped(folder),
-        problems=tuple(problems),
+        fact_sheet=_shown(lambda: _fact_sheet_in_force(folder)),
+        never_contact=(_shown(lambda: _do_not_contact_list(folder)) or ()) + _stopped(folder),
+        problems=tuple(
+            SetupProblem(
+                problem.part,
+                folder / problem.file,
+                problem.cause,
+                shown_text(folder / problem.file),
+            )
+            for problem in check_folder(folder, dates_decided(folder))
+        ),
     )
+
+
+def _shown[T](read: Callable[[], T]) -> T | None:
+    """A part as its file gives it, or None when its file fails: the check says why."""
+    try:
+        return read()
+    except ClientFolderError:
+        return None
 
 
 def _fact_sheet_in_force(folder: Path) -> SetupFactSheet:

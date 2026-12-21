@@ -12,12 +12,12 @@ import pytest
 from outreach import (
     FORMATS,
     ClientFolderError,
+    ClientPart,
     InboxFile,
     Outcome,
     RefusedError,
     SetupColumn,
     SetupIdentity,
-    SetupPart,
     Skill,
     approve_all,
     list_run_decisions,
@@ -59,10 +59,10 @@ def save_as_read(folder: Path, file: str) -> None:
             save_skill(folder, setup.skill)
         case ["fact-sheet.csv"]:
             assert data.fact_sheet is not None
-            save_file_text(folder, SetupPart.FACT_SHEET, data.fact_sheet.text)
+            save_file_text(folder, ClientPart.FACT_SHEET, data.fact_sheet.text)
         case ["do-not-contact.csv"]:
             assert data.do_not_contact_list is not None
-            save_file_text(folder, SetupPart.DO_NOT_CONTACT_LIST, data.do_not_contact_list.text)
+            save_file_text(folder, ClientPart.DO_NOT_CONTACT_LIST, data.do_not_contact_list.text)
         case ["inbox", day, name]:
             [inbox_day] = [d for d in data.inbox_days if d.run_date.isoformat() == day]
             [kind] = [f.kind for f in FORMATS.data_files if f.name == name]
@@ -398,12 +398,12 @@ def test_a_file_that_fails_is_shown_as_text_and_saved_as_text_only_once_it_passe
     broken = as_supplied.replace("sign_off", "signoff")
     identity_file.write_text(broken, encoding="utf-8")
     [problem] = read_setup(perfect_score).problems
-    assert (problem.part, problem.text) == (SetupPart.IDENTITY, broken)
+    assert (problem.part, problem.text) == (ClientPart.IDENTITY, broken)
 
     with pytest.raises(ClientFolderError) as refused:
-        save_file_text(perfect_score, SetupPart.IDENTITY, broken.replace("Perfect", ""))
+        save_file_text(perfect_score, ClientPart.IDENTITY, broken.replace("Perfect", ""))
 
     assert (refused.value.path, refused.value.cause) == (problem.path, problem.cause)
     assert identity_file.read_text(encoding="utf-8") == broken
-    save_file_text(perfect_score, SetupPart.IDENTITY, as_supplied)
+    save_file_text(perfect_score, ClientPart.IDENTITY, as_supplied)
     assert read_setup(perfect_score).problems == ()
