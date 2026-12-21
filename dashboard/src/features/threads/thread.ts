@@ -1,9 +1,9 @@
 import type { Confirmation } from '@/components/ui/confirm-dialog'
 import type { Schemas } from '@/lib/api/client'
-import { longDate, plural, sentence, shortDate, time } from '@/lib/format'
+import { isoDay, longDate, plural, sentence, shortDate, time } from '@/lib/format'
 import { describingFields, fieldLabel, fieldValue } from '@/lib/prospect'
 
-import { HAND_OFF_CAUSES, type HandOffSeen } from './lists'
+import { followUpOwed, HAND_OFF_CAUSES, type HandOffSeen } from './lists'
 
 /**
  * A Thread as the screen lays it out, worked out from one read of the Thread. Every line here
@@ -46,10 +46,11 @@ export type TimelineItem =
   | { kind: 'stop'; key: string; stop: Stop }
 
 /**
- * Where a Hand-off stands: open and waiting for an answer, answered by a Draft written from its
- * Guidance that waits for approval, or resolved.
+ * Where a Hand-off stands: open and waiting for an answer; a follow-up owed, when an approved
+ * email told the Business a member of the team would follow up on it; answered by a Draft
+ * written from its Guidance that waits for approval; or resolved.
  */
-export type HandOffState = 'open' | 'answered' | 'resolved'
+export type HandOffState = 'open' | 'follow-up owed' | 'answered' | 'resolved'
 
 /** The Hand-offs a Draft waiting on the Thread was written from. */
 function answeredHandOffs(thread: Thread): Set<number> {
@@ -60,9 +61,62 @@ function answeredHandOffs(thread: Thread): Set<number> {
   )
 }
 
+/**
+ * The replies a Draft answers: each it answers a question from, and each that a Hand-off whose
+ * Guidance it was written from is on. As the core drafts it, it tells the Business a member of
+ * the team will follow up on every other open Hand-off on a question from one of them.
+ */
+function repliesAnswered(thread: Thread, draft: Draft): Set<string> {
+  const onReply = new Map(thread.handoffs.map((handOff) => [handOff.id, handOff.question?.reply]))
+  return new Set([
+    ...draft.answers.map((question) => question.reply),
+    ...draft.guidance.flatMap((given) => onReply.get(given.handoff_id) ?? []),
+  ])
+}
+
+/** Every reply an approved email in the Thread answered, as the list of Threads carries them. */
+export function answeredReplies(thread: Thread): Set<string> {
+  return new Set(
+    thread.drafts
+      .filter((written) => written.draft.status === 'approved')
+      .flatMap((written) => [...repliesAnswered(thread, written.draft)]),
+  )
+}
+
 export function handOffState(thread: Thread, handOff: HandOff): HandOffState {
   if (handOff.status === 'resolved') return 'resolved'
-  return answeredHandOffs(thread).has(handOff.id) ? 'answered' : 'open'
+  if (answeredHandOffs(thread).has(handOff.id)) return 'answered'
+  return followUpOwed(handOff, answeredReplies(thread)) ? 'follow-up owed' : 'open'
+}
+
+/**
+ * The first approved email that told the Business a member of the team would follow up on an
+ * open Hand-off's question: the one a follow-up is owed for.
+ */
+export function promisedIn(thread: Thread, handOff: HandOff): Message | undefined {
+  const reply = handOff.question?.reply
+  if (handOff.status !== 'open' || reply === undefined) return undefined
+  return thread.messages.find((message) => {
+    const draft = thread.drafts.find((written) => written.draft.id === message.draft_id)?.draft
+    return message.kind === 'email' && draft?.status === 'approved' && repliesAnswered(thread, draft).has(reply)
+  })
+}
+
+/**
+ * The open Hand-offs a waiting Draft leaves out: each on a question from a reply it answers, and
+ * not one it was written from. Its email tells the Business a member of the team will follow up
+ * on each, unless the Hand-off is answered first and the Draft rewritten to answer it too.
+ */
+export function leftOut(thread: Thread, draft: Draft): HandOff[] {
+  const replies = repliesAnswered(thread, draft)
+  const guided = new Set(draft.guidance.map((given) => given.handoff_id))
+  return thread.handoffs.filter(
+    (handOff) =>
+      handOff.status === 'open' &&
+      !guided.has(handOff.id) &&
+      handOff.question != null &&
+      replies.has(handOff.question.reply),
+  )
 }
 
 /**
@@ -87,27 +141,43 @@ function markIn(message: Message, handOff: HandOff): string | undefined {
   return quote && message.text.includes(quote) ? quote : undefined
 }
 
+/** The Thread as the screen lays it out: what happened, then what waits for a person. */
+export interface Timeline {
+  /** What happened, in order under date markers. */
+  items: TimelineItem[]
+  /** What waits for a person, under "Waiting for you": the open Hand-offs, then the Draft
+   * waiting for approval. Empty when nothing waits. */
+  waiting: TimelineItem[]
+}
+
 /**
  * The Thread's messages in order under date markers, each reply followed by the Stop it caused
- * and the Hand-offs it opened, a failed Draft above its Hand-off; then any Hand-off not opened by
- * a reply, and the Draft shown. A Draft approved here is shown as the Draft, with its result, not
- * again as an email. Earlier Drafts that never went out (withdrawn, rejected or failed) sit where
- * they were written, folded. Every email but the last thing on the Thread is folded; a reply is
- * never folded. A Hand-off or a Stop is placed after the reply it names by the reply's id; each
- * card says what its email is from the kind its Draft stored.
+ * and the Hand-offs on it that are resolved; then any resolved Hand-off not opened by a reply,
+ * and a Draft decided here, with its result, not again as an email. Earlier Drafts that never
+ * went out (withdrawn, rejected or failed) sit where they were written, folded. Every email but
+ * the last thing on the Thread is folded; a reply is never folded. A Hand-off or a Stop is placed
+ * after the reply it names by the reply's id; each card says what its email is from the kind its
+ * Draft stored.
+ *
+ * What waits for a person is gathered apart, in `waiting`: every open Hand-off, in the order
+ * placed, a failed Draft above its Hand-off; then the Draft waiting for approval. A date marker
+ * is added only when the date moves on, never back: a Hand-off is dated by its run's date, which
+ * the simulation sets, and an email by when it was approved, by the clock.
  */
 export function timeline(
   thread: Thread,
   shown: ThreadDraft | undefined,
   runDates: ReadonlyMap<number, string> = new Map(),
-): TimelineItem[] {
+  decided: ReadonlyMap<number, Decided> = new Map(),
+): Timeline {
   const messages = thread.messages.filter(
     (message) => shown === undefined || message.draft_id !== shown.draft.id,
   )
   const states = new Map(thread.handoffs.map((handOff) => [handOff.id, handOffState(thread, handOff)]))
   const inFull = new Map<number, Draft>()
   for (const handOff of thread.handoffs) {
-    const failed = states.get(handOff.id) === 'open' ? failedDraftOf(handOff) : undefined
+    const state = states.get(handOff.id)
+    const failed = state === 'open' || state === 'follow-up owed' ? failedDraftOf(handOff) : undefined
     if (failed !== undefined) inFull.set(handOff.id, failed)
   }
   const shownInFull = new Set([...inFull.values()].map((draft) => draft.id))
@@ -132,24 +202,30 @@ export function timeline(
   const stopAt = stop === undefined ? -1 : replyIndex(messages, stop.reply)
 
   const items: TimelineItem[] = []
-  let lastDate: string | undefined
+  const waiting: TimelineItem[] = []
+  let latestDay: string | undefined
   const dated = (date: string | null | undefined, key: string) => {
-    const label = date ? longDate(date) : undefined
-    if (label !== undefined && label !== lastDate) items.push({ kind: 'date', key, label })
-    if (label !== undefined) lastDate = label
+    if (!date) return
+    const day = isoDay(date)
+    if (latestDay !== undefined && day <= latestDay) return
+    latestDay = day
+    items.push({ kind: 'date', key, label: longDate(date) })
   }
   const putEarlier = (written: ThreadDraft) => {
     dated(written.run_date ?? written.draft.written_at, `date-earlier-${written.draft.id}`)
     items.push({ kind: 'earlier', key: `earlier-${written.draft.id}`, written })
   }
   const putHandOff = (handOff: HandOff, marked: boolean) => {
-    const runDate = handOff.run_id === null ? undefined : runDates.get(handOff.run_id)
-    dated(runDate, `date-handoff-${handOff.id}`)
+    const into = handOff.status === 'open' ? waiting : items
+    if (into === items) {
+      const runDate = handOff.run_id === null ? undefined : runDates.get(handOff.run_id)
+      dated(runDate, `date-handoff-${handOff.id}`)
+    }
     const failed = inFull.get(handOff.id)
     if (failed !== undefined) {
-      items.push({ kind: 'failed', key: `failed-${failed.id}`, draft: failed })
+      into.push({ kind: 'failed', key: `failed-${failed.id}`, draft: failed })
     }
-    items.push({
+    into.push({
       kind: 'handoff',
       key: `handoff-${handOff.id}`,
       handOff,
@@ -186,10 +262,17 @@ export function timeline(
   earlier.forEach(putEarlier)
   for (const handOff of unplaced) putHandOff(handOff, false)
   if (shown !== undefined) {
-    dated(shown.run_date ?? shown.draft.written_at, 'date-draft')
-    items.push({ kind: 'draft', key: `draft-${shown.draft.id}`, written: shown })
+    const draft = { kind: 'draft', key: `draft-${shown.draft.id}`, written: shown } as const
+    const action = decided.get(shown.draft.id)?.action
+    if (shown.draft.status === 'queued' && action !== 'approved' && action !== 'rejected') {
+      waiting.push(draft)
+    } else {
+      const approvedAt = thread.messages.find((message) => message.draft_id === shown.draft.id)?.at
+      dated(approvedAt ?? shown.run_date ?? shown.draft.written_at, 'date-draft')
+      items.push(draft)
+    }
   }
-  return items
+  return { items, waiting }
 }
 
 /** An email's paragraphs. Code appends the unsubscribe line last, as its own paragraph; a reply
@@ -412,6 +495,14 @@ export function handOffAction(thread: Thread, handOff: HandOff): HandOffAction {
         'Say what to change and a new Draft is written from the Fact sheet, this Thread and your answer. It is checked again and, if it passes, waits here for your approval. Or close this without an email.',
     }
   }
+  if (handOffState(thread, handOff) === 'follow-up owed') {
+    return {
+      label: 'Draft a reply from this',
+      outlined: false,
+      helper:
+        'Answer it and the follow-up they were promised is drafted from the Fact sheet, this Thread and your answer. It is checked like any Draft and waits here for your approval. If they were answered another way, such as by phone, close this without an email.',
+    }
+  }
   // No Draft is written yet, so there is no stored kind to read: as the core decides, a
   // Prospect's Hand-off drafts a first email until an email has been approved in the Thread.
   if (handOff.item_kind === 'prospect' && !thread.messages.some((message) => message.kind === 'email')) {
@@ -435,7 +526,24 @@ function topicOf(handOff: HandOff): string | undefined {
   return handOff.question?.topic ?? undefined
 }
 
-/** Why a Hand-off came to a person, in one sentence, from its cause and what is stored on it. */
+/** How many questions a Draft answers: from the Fact sheet, and from Guidance on a Hand-off on a
+ * question. */
+function questionsAnswered(thread: Thread, draft: Draft): number {
+  const onQuestions = new Set(thread.handoffs.filter((handOff) => handOff.question).map((handOff) => handOff.id))
+  return draft.answers.length + draft.guidance.filter((given) => onQuestions.has(given.handoff_id)).length
+}
+
+/** "a", "a and b", "a, b and c" */
+function listed(names: string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+}
+
+/**
+ * Why a Hand-off came to a person, from its cause and what is stored on it; then what an email
+ * in the Thread said about it. An approved one told the Business a member of the team would
+ * follow up on it, so a follow-up is owed. A waiting Draft that answers the reply's other
+ * questions says the same unless this is answered first, which rewrites it to answer them all.
+ */
 export function handOffExplanation(thread: Thread, handOff: HandOff, seen: HandOffSeen): string {
   const topic = topicOf(handOff)
   const why = topic
@@ -444,21 +552,44 @@ export function handOffExplanation(thread: Thread, handOff: HandOff, seen: HandO
   if (seen.failedAbove || handOff.cause === 'unknown thread' || handOff.cause === 'suppressed sender') {
     return why
   }
-  // A Draft written for the same reply answered its other questions: say so, and say which.
-  const reply = handOff.question?.reply ?? handOff.item_id
-  const answering = thread.drafts
-    .map((written) => written.draft)
-    .filter((draft) => draft.status === 'queued' || draft.status === 'approved')
-    .findLast((draft) => draft.answers.some((question) => question.reply === reply))
-  if (answering !== undefined) {
-    const n = answering.answers.length
-    const others = `the other ${n === 1 ? 'question' : `${n} questions`}`
-    return answering.status === 'queued'
-      ? `${why} The Draft below answers ${others}.`
-      : `${why} The reply approved for it answers ${others}, not this one.`
+  const said = [why]
+  const promised = promisedIn(thread, handOff)
+  if (promised !== undefined) {
+    const email = promised.draft_kind === 'follow-up' ? 'follow-up' : 'reply'
+    said.push(`Your ${email} on ${shortDate(promised.at)} told them a team member will follow up on this.`)
   }
-  if (waitingDraft(thread) !== undefined) return why
-  return `${why} Nothing was drafted, so nothing has been promised.`
+  const waiting = waitingDraft(thread)
+  const left = waiting === undefined ? [] : leftOut(thread, waiting)
+  if (waiting !== undefined && left.some((each) => each.id === handOff.id)) {
+    const n = questionsAnswered(thread, waiting)
+    const others = `the other ${n === 1 ? 'question' : `${n} questions`}`
+    const all = left.length > 1 ? 'this as well' : n === 1 ? 'both' : `all ${n + 1}`
+    said.push(`The Draft below answers ${others}. Answer this and the Draft is rewritten to answer ${all}.`)
+  } else if (promised === undefined && waiting === undefined) {
+    said.push('Nothing was drafted, so nothing has been promised.')
+  }
+  return said.join(' ')
+}
+
+/**
+ * The line on a waiting Draft that leaves out a question on an open Hand-off: answering the
+ * Hand-off first adds its answer to this email, and approving now means following it up apart.
+ * Null when it leaves out none.
+ */
+export function leftOutLine(thread: Thread, draft: Draft): string | null {
+  const left = draft.status === 'queued' ? leftOut(thread, draft) : []
+  const [only] = left
+  if (only === undefined) return null
+  const named = (handOff: HandOff) => topicOf(handOff) ?? lowerFirst(handOff.summary)
+  const onTopic = topicOf(only)
+  const what =
+    left.length > 1
+      ? `${left.length} of their questions: ${listed(left.map(named))}`
+      : onTopic
+        ? `their question on ${onTopic}`
+        : `one of their questions: ${named(only)}`
+  const answer = left.length > 1 ? 'Answer each above' : 'Answer it above'
+  return `This ${draft.kind} doesn't answer ${what}. ${answer} and it will be added to this email, or approve now and follow up separately.`
 }
 
 /** The "Why" beside a Hand-off. */

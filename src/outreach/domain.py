@@ -521,6 +521,11 @@ class ThreadSummary:
     last_message: Message | None
     #: The Thread's open Hand-offs, oldest first.
     handoffs: tuple[HandOff, ...] = ()
+    #: The identifiers of the Business's replies that an approved email in the Thread answered:
+    #: a reply it answered a question from, or one whose Hand-off's Guidance it was written
+    #: from. That email told the Business a member of the team would follow up on each open
+    #: Hand-off on a question from one of them.
+    answered_replies: tuple[str, ...] = ()
 
 
 class NotFoundError(LookupError):

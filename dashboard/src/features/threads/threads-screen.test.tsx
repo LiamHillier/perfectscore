@@ -49,6 +49,7 @@ const threads: Schemas['ThreadSummary'][] = [
     message_count: 0,
     last_message: null,
     handoffs: [],
+    answered_replies: [],
   },
   {
     business: { domain: 'surfcitypm.example', name: 'Surf City Property Management', thread: 'B-04', state: 'contacted' },
@@ -56,6 +57,7 @@ const threads: Schemas['ThreadSummary'][] = [
     message_count: 1,
     last_message: approvedEmail(b04Draft, b04Email.approved_at),
     handoffs: [],
+    answered_replies: [],
   },
 ]
 
@@ -391,6 +393,7 @@ test('A reply the Business sent shows when it was received, not as an approved e
   expect(reply).not.toHaveTextContent('Outbox')
   expect(within(thread).getAllByText(/in the Outbox/)).toHaveLength(1)
   expect(within(thread).getByText('Nothing is waiting for you on this Thread.')).toBeInTheDocument()
+  expect(within(thread).queryByRole('region', { name: 'Waiting for you' })).not.toBeInTheDocument()
 })
 
 test("A Thread shows the Business's fields as its Client's rules file maps them", async () => {
@@ -474,7 +477,7 @@ test('The Outbox and the Thread name each email by the kind its Draft stored', a
   const emails = sent.map((draft, index) => approvedEmail(draft, times[index]!))
   stubApi({
     ...threadsApi,
-    [`GET ${CLIENT}/threads`]: json(200, [{ business: b01Contacted, waiting_draft: null, message_count: 4, last_message: emails[2], handoffs: [] }]),
+    [`GET ${CLIENT}/threads`]: json(200, [{ business: b01Contacted, waiting_draft: null, message_count: 4, last_message: emails[2], handoffs: [], answered_replies: [b01Reply.reply_id!] }]),
     [`GET ${CLIENT}/outbox`]: json(200, sent.map((draft, index) => outboxEntry(draft, times[index]!))),
     [`GET ${CLIENT}/threads/B-01`]: json(200, b01Thread(sent, [emails[0]!, b01Reply, emails[1]!, emails[2]!])),
   })
@@ -497,7 +500,7 @@ test('A follow-up waiting on its Thread is named a follow-up in the list, on its
   const emails = [approvedEmail(b01Sent, '2026-12-21T16:30:00+10:00'), approvedEmail(b01Answer, '2026-12-22T15:00:00+10:00')]
   stubApi({
     ...threadsApi,
-    [`GET ${CLIENT}/threads`]: json(200, [{ business: b01Contacted, waiting_draft: feesFollowUp, message_count: 3, last_message: emails[1], handoffs: [] }]),
+    [`GET ${CLIENT}/threads`]: json(200, [{ business: b01Contacted, waiting_draft: feesFollowUp, message_count: 3, last_message: emails[1], handoffs: [], answered_replies: [b01Reply.reply_id!] }]),
     [`GET ${CLIENT}/threads/B-01`]: json(200, b01Thread([b01Sent, b01Answer, feesFollowUp], [emails[0]!, b01Reply, emails[1]!])),
   })
 
@@ -532,7 +535,7 @@ test('A reply waiting on a Thread whose first email never went out is named a re
   const answer: Schemas['Draft'] = { ...introduced, id: 13, kind: 'reply', subject: 'Re: Introducing Perfect Score', status: 'queued', withdrawn_reason: null }
   stubApi({
     ...threadsApi,
-    [`GET ${CLIENT}/threads`]: json(200, [{ business, waiting_draft: answer, message_count: 1, last_message: asked, handoffs: [] }]),
+    [`GET ${CLIENT}/threads`]: json(200, [{ business, waiting_draft: answer, message_count: 1, last_message: asked, handoffs: [], answered_replies: [] }]),
     [`GET ${CLIENT}/threads/B-03`]: json(200, {
       ...b01,
       business,

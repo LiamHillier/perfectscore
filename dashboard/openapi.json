@@ -4543,6 +4543,14 @@
             "type": "array",
             "title": "Handoffs",
             "default": []
+          },
+          "answered_replies": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Answered Replies",
+            "default": []
           }
         },
         "type": "object",

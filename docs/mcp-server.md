@@ -28,7 +28,7 @@ Eight tools read, as the dashboard and the command line read, and change nothing
 | Tool | Arguments | What it answers |
 |---|---|---|
 | `list_clients` | none | Every Client: the folder name the other tools take as `client`, and the name and short line its identity file gives. |
-| `list_threads` | `client` | One row per Business with a message, or a Draft waiting, in its Thread: where it stands (Claimed, Contacted or Suppressed), the Draft waiting for approval, its message count and latest message, and its open Hand-offs. |
+| `list_threads` | `client` | One row per Business with a message, or a Draft waiting, in its Thread: where it stands (Claimed, Contacted or Suppressed), the Draft waiting for approval, its message count and latest message, its open Hand-offs, and the replies an approved email answered (a follow-up is owed on an open Hand-off on a question from one of them). |
 | `read_thread` | `client`, `thread` | One Thread whole: its messages, every Draft written for it with why, each of the Business's Prospects with what a run decided and why, its Hand-offs open and resolved, and the Stop that Suppressed it, if one did. A logged contact's Thread is its email domain. |
 | `list_approval_queue` | `client` | Every Draft waiting for approval, oldest first, with its text, the Facts it used and every check it was put through. |
 | `list_hand_offs` | `client` | The open Hand-offs, oldest first, each with why it came to a person and any Guidance given on it. |

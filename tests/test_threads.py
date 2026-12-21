@@ -8,20 +8,25 @@ from outreach import (
     DraftStatus,
     MessageKind,
     Outcome,
+    ThreadSummary,
     approve,
     approve_all,
+    draft_from_handoff,
     list_threads,
     read_thread,
     reject,
     run_day,
 )
+from outreach.model import Role
+from tests.answer_key import B01_ID, B14_ID
 from tests.conftest import FIRST_EMAIL
 from tests.fakes.model import FakeModel
-from tests.threads import queued
+from tests.threads import day_2_answered, queued
 
 DAY_1 = date(2026, 12, 21)
 DAY_2 = date(2026, 12, 22)
 APPROVED_AT = datetime(2026, 12, 21, 16, 30, tzinfo=timezone(timedelta(hours=10)))
+APPROVED_LATER = datetime(2026, 12, 22, 15, 0, tzinfo=timezone(timedelta(hours=10)))
 #: The Threads Day 1 drafts a first email for, in the order queued.
 DAY_1_DRAFTED = ["B-01", "B-02", "B-03", "B-04", "B-09", "B-14"]
 
@@ -136,3 +141,48 @@ def test_a_thread_names_each_prospect_of_its_business_and_what_was_decided(
     ]
     fields = {field.name: field.value for field in thread.prospects[0].fields}
     assert (fields["type"], fields["postcode"]) == ("car dealer", "4215")
+
+
+def row(threads: list[ThreadSummary], thread: str) -> ThreadSummary:
+    [found] = [each for each in threads if each.business.thread == thread]
+    return found
+
+
+def test_a_row_names_each_reply_an_approved_email_answered_a_question_from(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    day_2_answered(perfect_score, model)
+    assert row(list_threads(perfect_score), "B-01").answered_replies == ()
+
+    approve(perfect_score, queued(perfect_score, "B-01").id, APPROVED_LATER)
+
+    b01 = row(list_threads(perfect_score), "B-01")
+    assert b01.answered_replies == (B01_ID,)
+    # The approved reply told B-01 a member of the team would follow up on referral fees, which
+    # is still open: a follow-up is owed on it.
+    [fees] = b01.handoffs
+    assert fees.question is not None
+    assert fees.question.reply == B01_ID
+
+
+def test_a_row_names_a_reply_an_approved_email_answered_from_a_handoffs_guidance(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    day_2_answered(perfect_score, model)
+    [call_back] = row(list_threads(perfect_score), "B-14").handoffs
+    arranged = "Sam from our team will ring you this week."
+    model.script(
+        Role.WRITER,
+        {
+            "body": "Hello,\n\nSam will ring you this week.\n\nThe Perfect Score team",
+            "facts_used": [],
+        },
+        matching=arranged,
+    )
+    drafted = draft_from_handoff(perfect_score, call_back.id, arranged, APPROVED_LATER, model)
+    assert drafted.draft.answers == ()
+
+    approve(perfect_score, drafted.draft.id, APPROVED_LATER)
+
+    b14 = row(list_threads(perfect_score), "B-14")
+    assert (b14.answered_replies, b14.handoffs) == ((B14_ID,), ())
