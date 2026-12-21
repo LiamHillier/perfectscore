@@ -206,7 +206,7 @@ On the final code every item matches the expected answers. The first Day 1 found
 | Paste days (Day 3) | 0.06 s | **Paste days**, paste, **Place**, confirm the date, **Save**: about 30 seconds |
 | A run | 26 to 41 s for a Day 1, 16 to 22 s for a Day 2, 17 s for Day 3 | **Run <date>** |
 
-Both rule changes take under a minute, and Day 3's decisions show both.
+The API times were measured. A person's times are estimates: the rehearsal drove the dashboard's API, not its screens, so nobody was timed doing each step. Timing a person on the screens is for the live rehearsal. By these estimates both rule changes take under a minute, and Day 3's decisions show both.
 
 ### What the rehearsal fixed
 
@@ -233,3 +233,5 @@ Nothing about either business is in the code or the instructions.
 | The live Brief reader check after its fix | $0.0451 |
 | Probes: about 36 Decider calls and 5 Reviewer calls | about $0.026 |
 | **In all** | **about $0.59** |
+
+That is over the rehearsal's budget of about $0.50: the unseen Brief's Day 1 was run three times, once before, once between and once after its two fixes.
