@@ -4,7 +4,7 @@ import type { IdentityLines, Rules, Skill } from '@/features/setup/forms'
 /**
  * New Client's review: everything a new Client is made from, as the person checks and edits it
  * before Create. Its data comes from the Brief's CSV blocks, word for word; its rules, identity
- * and Skill from a proposed setup, empty until the Brief reader proposes one.
+ * and Skill from the Brief reader's proposal, or empty when there is none.
  */
 
 export type InboxFile = Schemas['InboxFile']
@@ -30,12 +30,18 @@ export interface ProposedSetup {
   rules: Rules
 }
 
+/** What the Brief reader made of the Brief: its proposal, with what reading the Brief cost and
+ * every part that fails as Create checks it; or why it could not propose. */
+export type Reading = { proposal: Schemas['ProposedSetup'] } | { failure: string }
+
 export interface Review extends ProposedSetup {
   factSheet: string
   doNotContactList: string
   inbox: ReviewInboxFile[]
   /** Data the splitter found in the Brief but could not place. */
   unplaced: Schemas['UnplacedText'][]
+  /** What the Brief reader made of the Brief; null for a review started without one. */
+  reading: Reading | null
   /** The folder name the person typed; null while it follows the identity's name. */
   folder: string | null
 }
@@ -72,15 +78,19 @@ const EMPTY_FACT_SHEET = 'fact,detail\n'
 const EMPTY_DO_NOT_CONTACT_LIST = 'email_domain,added\n'
 
 /**
- * The review of a split Brief (null to start without one), its rules, identity and Skill from
- * `setup`. The Fact sheet and the do-not-contact list are their blocks; every day's block is an
- * inbox file with its date.
+ * The review of a split Brief (null to start without one), with its rules, identity and Skill
+ * from the Brief reader's proposal, if it made one, or else empty. The Fact sheet and the
+ * do-not-contact list are their blocks; every day's block is an inbox file with its date. The
+ * data is never the Brief reader's.
  */
-export function reviewFrom(split: Schemas['SplitBrief'] | null, setup: ProposedSetup = EMPTY_SETUP): Review {
+export function reviewFrom(split: Schemas['SplitBrief'] | null, reading: Reading | null = null): Review {
   const blocks = split?.blocks ?? []
   const whole = (kind: Schemas['BlockKind']) => blocks.find((block) => block.kind === kind)?.text
+  const proposed = reading !== null && 'proposal' in reading ? reading.proposal : EMPTY_SETUP
   return {
-    ...setup,
+    identity: proposed.identity,
+    skill: proposed.skill,
+    rules: proposed.rules,
     factSheet: whole('fact sheet') ?? EMPTY_FACT_SHEET,
     doNotContactList: whole('do-not-contact list') ?? EMPTY_DO_NOT_CONTACT_LIST,
     inbox: blocks.flatMap((block, key) =>
@@ -97,6 +107,7 @@ export function reviewFrom(split: Schemas['SplitBrief'] | null, setup: ProposedS
           ],
     ),
     unplaced: split?.unplaced ?? [],
+    reading,
     folder: null,
   }
 }
