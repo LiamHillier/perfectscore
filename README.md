@@ -225,7 +225,7 @@ Each day starts from everything the days before it recorded. A memory file an ea
 ### Approval, editing and Guidance
 
 - **Approval** is one core function. In one transaction it marks the Draft approved, appends it to its Thread, marks the Business Contacted and records the Outbox entry, then appends the entry to `outbox.jsonl` (one JSON object per line). Nothing else writes to the Outbox. Approval re-checks the Guarantees, so a Draft whose Business was Suppressed after it was queued is refused. So is a Draft that used a Fact which has since changed, until it is redrafted.
-- **Editing** changes a waiting Draft's body only. Every code check runs on the edit, and a failing edit is refused with its reason. The Writer's original is kept and the Draft is marked as edited.
+- **Editing** changes a waiting Draft's body only. Every code check runs on the edit, and a failing edit is refused with its reason. An unsubscribe line typed into the body is kept once, at the end. The Writer's original is kept and the Draft is marked as edited.
 - **Guidance** answers a Hand-off. A person types what to say, the Writer drafts the email from the Fact sheet, the Thread and that Guidance, and the Draft goes through the same checks into the same queue. Approving it resolves the Hand-off. Guidance is used for that one Draft only, never becomes a Fact, and can't switch off a Guarantee or a code check. A Draft from Guidance that fails is recorded on its Hand-off with the reason, and the Draft waiting keeps its own Guidance. If the Thread changed while the Writer was drafting (an approval, an edit, a run's Draft), nothing is saved and the person is asked to draft again, so their action is never overwritten.
 
 ### Safe failure

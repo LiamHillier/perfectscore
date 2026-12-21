@@ -123,6 +123,48 @@ def test_code_appends_the_unsubscribe_line_once_even_when_the_new_body_ends_with
 
 
 @pytest.mark.parametrize(
+    "typed",
+    [
+        pytest.param(UNSUBSCRIBE_LINE, id="word for word"),
+        pytest.param(UNSUBSCRIBE_LINE.removesuffix("."), id="without its full stop"),
+        pytest.param(UNSUBSCRIBE_LINE.replace(".", "!"), id="with other punctuation"),
+        pytest.param(
+            UNSUBSCRIBE_LINE.replace(" reply", "\nreply").replace("we will", "we  will"),
+            id="spaced differently",
+        ),
+        pytest.param(UNSUBSCRIBE_LINE.replace("If you", "if you"), id="in other case"),
+        pytest.param(
+            UNSUBSCRIBE_LINE.replace('"remove me"', "\u201cremove me\u201d"), id="curly quotes"
+        ),
+    ],
+)
+def test_an_unsubscribe_line_typed_into_the_body_appears_once_at_the_end(
+    perfect_score: Path, model: FakeModel, typed: str
+) -> None:
+    run_day(perfect_score, DAY_1, model)
+    b01 = queued(perfect_score, "B-01")
+    body = f"{EDITED_BODY}\n\n{typed}\n\nP.S. Happy to talk any time."
+
+    edited = edit_draft(perfect_score, b01.id, body, EDITED_AT)
+
+    assert edited.text == f"{EDITED_BODY}\n\nP.S. Happy to talk any time.\n\n{UNSUBSCRIBE_LINE}"
+    [shown] = [d for d in read_thread(perfect_score, "B-01").drafts if d.draft.id == b01.id]
+    assert shown.body == f"{EDITED_BODY}\n\nP.S. Happy to talk any time."
+
+
+def test_an_unsubscribe_line_typed_inside_a_paragraph_leaves_the_rest_of_it(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    run_day(perfect_score, DAY_1, model)
+    b01 = queued(perfect_score, "B-01")
+    body = f"{EDITED_BODY} {UNSUBSCRIBE_LINE} Thanks again."
+
+    edited = edit_draft(perfect_score, b01.id, body, EDITED_AT)
+
+    assert edited.text == f"{EDITED_BODY} Thanks again.\n\n{UNSUBSCRIBE_LINE}"
+
+
+@pytest.mark.parametrize(
     ("body", "refusal"),
     [
         pytest.param(

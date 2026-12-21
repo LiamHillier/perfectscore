@@ -41,8 +41,10 @@ class DraftStandard:
 
     def finish(self, body: str) -> tuple[str, tuple[CheckResult, ...]]:
         """A Draft's full text, ``body`` without invisible format characters and with the
-        unsubscribe line appended by code (once: a body that already ends with it keeps it once),
-        and every code check's result on it, passes included, in a fixed order."""
+        unsubscribe line appended by code, and every code check's result on it, passes included,
+        in a fixed order. The line appears once, at the end: a body that already holds it,
+        anywhere and however typed (see :func:`without_unsubscribe_line`), keeps it only there.
+        """
         visible = _visible(body)
         line = self.unsubscribe_line
         text = f"{without_unsubscribe_line(visible, line)}\n\n{line}"
@@ -56,9 +58,38 @@ class DraftStandard:
 
 
 def without_unsubscribe_line(text: str, unsubscribe_line: str) -> str:
-    """A Draft's text without the unsubscribe line code appends to it; the text as it is when it
-    does not end with the line."""
-    return text.rstrip().removesuffix(unsubscribe_line).rstrip() if unsubscribe_line else text
+    """A Draft's text without the unsubscribe line code appends to it, wherever the line is in
+    the text and however it was typed: in other spacing or case, with other closing punctuation,
+    or with curly quotes for straight ones. Where it was, the text keeps one break of the kind
+    around it (a paragraph's, a line's or a space). The text as it is, but for space at its end,
+    when it does not hold the line."""
+    if not unsubscribe_line:
+        return text
+    kept = []
+    end = 0
+    # Straightening quotes changes no position, so a span found in it is the text's own.
+    for found in _line_anywhere(unsubscribe_line).finditer(_straight_quotes(text)):
+        start = len(text[: found.start()].rstrip())
+        stop = len(text) - len(text[found.end() :].lstrip())
+        space = (text[start : found.start()], text[found.end() : stop])
+        kept += [text[end:start], "" if start == 0 or stop == len(text) else _break(*space)]
+        end = stop
+    return "".join([*kept, text[end:]]).rstrip()
+
+
+def _line_anywhere(line: str) -> re.Pattern[str]:
+    """The unsubscribe line, once or several times running, in a text with straight quotes: its
+    words in order, however spaced and in any case, and any closing punctuation for its own."""
+    core = re.sub(r"\W+$", "", _straight_quotes(line)) or line
+    words = r"\s+".join(re.escape(word) for word in core.split())
+    once = rf"(?<!\w){words}[^\w\s]*(?!\w)"
+    return re.compile(rf"{once}(?:\s*{once})*", re.IGNORECASE)
+
+
+def _break(before: str, after: str) -> str:
+    """The largest break in the space either side of where the unsubscribe line was: a
+    paragraph's, a line's or a space."""
+    return "\n" * min(max(before.count("\n"), after.count("\n")), 2) or " "
 
 
 def _client_name(text: str, name: str) -> CheckResult:
@@ -160,7 +191,7 @@ def _as_shown(text: str) -> str:
 
 
 def _straight_quotes(text: str) -> str:
-    """The text with curly quotes and apostrophes made straight."""
+    """The text with curly quotes and apostrophes made straight, one character for one."""
     return text.translate(_STRAIGHT)
 
 
