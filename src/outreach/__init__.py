@@ -91,6 +91,14 @@ from outreach.handoffs import (
 )
 from outreach.mcp_handoffs import McpHandOffs
 from outreach.model import AnthropicModel, Model, ModelError
+from outreach.new_client import (
+    NewClient,
+    NewClientPart,
+    NewClientProblem,
+    NewClientRefusedError,
+    NewInboxFile,
+    create_client,
+)
 from outreach.paths import shown_path
 from outreach.reads import (
     list_decisions,
@@ -177,6 +185,11 @@ __all__ = [
     "ModelError",
     "NeverContact",
     "NeverContactSource",
+    "NewClient",
+    "NewClientPart",
+    "NewClientProblem",
+    "NewClientRefusedError",
+    "NewInboxFile",
     "NotFoundError",
     "OutboxEntry",
     "Outcome",
@@ -213,6 +226,7 @@ __all__ = [
     "UnplacedText",
     "approve",
     "approve_all",
+    "create_client",
     "draft_from_handoff",
     "edit_draft",
     "find_client",

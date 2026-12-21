@@ -53,7 +53,7 @@ class InboxFile(StrEnum):
 
 
 #: The file in an inbox folder that holds each.
-_INBOX_FILE_NAMES = {
+INBOX_FILE_NAMES = {
     InboxFile.BUSINESS_LIST: PROSPECTS_FILE,
     InboxFile.FACT_CHANGES: FACT_CHANGES_FILE,
     InboxFile.REPLIES: REPLIES_FILE,
@@ -114,7 +114,7 @@ def read_data_files(client_folder: Path) -> DataFiles:
                 already_run=day in run,
                 files={
                     file: data
-                    for file, name in _INBOX_FILE_NAMES.items()
+                    for file, name in INBOX_FILE_NAMES.items()
                     if (data := _data_file(client_folder / INBOX_DIR / day.isoformat() / name))
                 },
             )
@@ -165,7 +165,7 @@ def save_inbox_date(
     first"), when a new date is given no file, and while a run of the Client is going.
     """
     day = Path(INBOX_DIR) / run_date.isoformat()
-    changes = {day / _INBOX_FILE_NAMES[file]: text for file, text in files.items()}
+    changes = {day / INBOX_FILE_NAMES[file]: text for file, text in files.items()}
 
     def check(staged: Path) -> None:
         read_inbox_files(staged, read_rules(staged).columns, run_date)

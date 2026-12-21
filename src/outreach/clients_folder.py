@@ -33,14 +33,15 @@ class ListedClient:
 
 def list_clients(clients_dir: Path) -> list[ListedClient]:
     """Every Client in the clients folder, by folder name. One whose identity file fails
-    validation is still listed, under its folder's name, with why. Raises ClientFolderError when
-    there is no clients folder."""
+    validation is still listed, under its folder's name, with why. A hidden folder, such as the
+    one a new Client is made in, is not a Client. Raises ClientFolderError when there is no
+    clients folder."""
     if not clients_dir.is_dir():
         raise ClientFolderError(clients_dir, "there is no clients folder here")
     return [
         _listed(folder)
         for folder in sorted(clients_dir.iterdir(), key=lambda folder: folder.name)
-        if (folder / IDENTITY_FILE).is_file()
+        if (folder / IDENTITY_FILE).is_file() and not folder.name.startswith(".")
     ]
 
 

@@ -1,0 +1,239 @@
+"""Making a new Client: the core writes a Client folder from its rules, identity, Skill and data
+files, after checking every part with the readers a run uses. Through the core's public
+interface, with the fake model, in a temporary copy of the clients folder."""
+
+from dataclasses import replace
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from outreach import (
+    BlockKind,
+    InboxFile,
+    ListedClient,
+    NewClient,
+    NewClientPart,
+    NewClientProblem,
+    NewClientRefusedError,
+    NewInboxFile,
+    SetupFieldRule,
+    SetupIdentity,
+    approve_all,
+    create_client,
+    list_clients,
+    list_handoffs,
+    list_queue,
+    read_setup,
+    run_day,
+    split_brief,
+)
+from tests.answer_key import answer_day_2
+from tests.conftest import day_1_model
+
+REPO = Path(__file__).resolve().parents[1]
+BRIEF = REPO / "docs" / "reference" / "brief.md"
+DAY_1 = date(2026, 12, 21)
+DAY_2 = date(2026, 12, 22)
+#: Day 1's Drafts are approved the afternoon they are drafted, Brisbane time.
+APPROVED_AT = datetime(2026, 12, 21, 16, 30, tzinfo=timezone(timedelta(hours=10)))
+
+
+def from_the_brief(folder: str, perfect_score: Path) -> NewClient:
+    """A new Client made from the split brief, with Perfect Score's rules, identity and Skill."""
+    split = split_brief(BRIEF.read_text(encoding="utf-8"))
+    setup = read_setup(perfect_score)
+    assert setup.identity is not None
+    assert setup.skill is not None
+    assert setup.rules is not None
+    whole = {block.kind: block.text for block in split.blocks if block.day is None}
+    return NewClient(
+        folder=folder,
+        identity=SetupIdentity(**setup.identity.model_dump()),
+        skill=setup.skill,
+        rules=setup.rules,
+        fact_sheet=whole[BlockKind.FACT_SHEET],
+        do_not_contact_list=whole[BlockKind.DO_NOT_CONTACT_LIST],
+        inbox=tuple(
+            NewInboxFile(block.run_date, InboxFile(block.kind), block.text)
+            for block in split.blocks
+            if block.day is not None
+        ),
+    )
+
+
+def both_days(folder: Path) -> list[tuple[object, ...]]:
+    """What Day 1 and Day 2 decide for the Client, with Day 1's Drafts approved before Day 2,
+    and the queue and Hand-offs Day 2 leaves."""
+    model = day_1_model()
+    day_1 = run_day(folder, DAY_1, model)
+    approve_all(folder, APPROVED_AT)
+    answer_day_2(model)
+    day_2 = run_day(folder, DAY_2, model)
+    return [
+        *((d.item_kind, d.item_id, d.outcome, d.rule, d.reason) for d in day_1.decisions),
+        *((d.item_kind, d.item_id, d.outcome, d.rule, d.reason) for d in day_2.decisions),
+        *((draft.thread, draft.subject, draft.text) for draft in list_queue(folder)),
+        *((h.thread, h.question and h.question.topic) for h in list_handoffs(folder)),
+    ]
+
+
+def test_a_client_made_from_the_split_brief_runs_both_days_as_the_hand_made_one_does(
+    clients_dir: Path, perfect_score: Path
+) -> None:
+    created = create_client(clients_dir, from_the_brief("from-the-brief", perfect_score))
+
+    assert created == ListedClient(
+        client="from-the-brief", name="Perfect Score", tagline="ACL 562270", problem=None
+    )
+    made = clients_dir / "from-the-brief"
+    assert texts_in(made) == texts_in(perfect_score)
+    assert both_days(made) == both_days(perfect_score)
+
+
+def texts_in(folder: Path) -> dict[str, str]:
+    """Every file of a Client's own under its folder, by its path within it, with its text, line
+    endings aside. Memory, which reading the setup makes, is not the Client's own file."""
+    return {
+        path.relative_to(folder).as_posix(): path.read_text(encoding="utf-8").replace("\r\n", "\n")
+        for path in sorted(folder.rglob("*"))
+        if path.is_file() and not path.name.startswith("memory.sqlite3")
+    }
+
+
+def test_every_part_that_fails_is_refused_with_its_cause_and_nothing_is_written(
+    clients_dir: Path, perfect_score: Path
+) -> None:
+    good = from_the_brief("broken", perfect_score)
+    unmapped = SetupFieldRule("Region", "region", "equals", "north", "Region is {value}")
+    day_1_list, fact_sheet, *rest = good.inbox
+    broken = replace(
+        good,
+        identity=replace(good.identity, sender_name="  "),
+        rules=replace(good.rules, field_rules=(*good.rules.field_rules, unmapped)),
+        fact_sheet=good.fact_sheet.replace("fact,detail", "fact,words"),
+        inbox=(
+            replace(day_1_list, run_date=None),
+            replace(fact_sheet, text="fact,new detail\nOpening hours,Nine to five.\n"),
+            *rest,
+            NewInboxFile(DAY_2, InboxFile.BUSINESS_LIST, "biz_id,business\nB-99,Nobody\n"),
+        ),
+    )
+    before = files_in(clients_dir)
+
+    with pytest.raises(NewClientRefusedError) as refused:
+        create_client(clients_dir, broken)
+
+    assert files_in(clients_dir) == before
+    assert refused.value.problems == (
+        NewClientProblem(
+            NewClientPart.IDENTITY,
+            "sender_name: String should have at least 1 character",
+            file="identity.toml",
+        ),
+        NewClientProblem(
+            NewClientPart.RULES,
+            "field rule 'Region' uses field 'region', which [columns] does not map",
+            file="rules.toml",
+        ),
+        NewClientProblem(NewClientPart.FACT_SHEET, "no column 'detail'", file="fact-sheet.csv"),
+        NewClientProblem(
+            NewClientPart.INBOX, "It has no date: give the date it arrives on", inbox_file=0
+        ),
+        NewClientProblem(
+            NewClientPart.INBOX,
+            "2026-12-22 has two business lists: change the date of one",
+            inbox_file=4,
+        ),
+    )
+    assert str(refused.value) == (
+        "Not created: identity.toml: sender_name: String should have at least 1 character "
+        "(and 4 more)"
+    )
+
+
+def test_an_inbox_file_a_run_would_stop_on_is_refused_with_the_runs_cause(
+    clients_dir: Path, perfect_score: Path
+) -> None:
+    good = from_the_brief("broken", perfect_score)
+    day_1_list, *rest = good.inbox
+    no_email = day_1_list.text.replace(",email,", ",mail,", 1)
+    broken = replace(
+        good,
+        inbox=(
+            replace(day_1_list, text=no_email),
+            *(
+                replace(given, text="fact,new detail\nOpening hours,Nine to five.\n")
+                if given.file is InboxFile.FACT_CHANGES
+                else given
+                for given in rest
+            ),
+        ),
+    )
+
+    with pytest.raises(NewClientRefusedError) as refused:
+        create_client(clients_dir, broken)
+
+    assert refused.value.problems == (
+        NewClientProblem(
+            NewClientPart.INBOX,
+            "changes the Fact 'Opening hours', which the Fact sheet does not have",
+            file="inbox/2026-12-22/fact-changes.csv",
+            inbox_file=2,
+        ),
+        NewClientProblem(
+            NewClientPart.INBOX,
+            "no column 'email'",
+            file="inbox/2026-12-21/prospects.csv",
+            inbox_file=0,
+        ),
+    )
+
+
+def test_a_folder_name_the_clients_folder_has_is_refused_and_nothing_is_written(
+    clients_dir: Path, perfect_score: Path
+) -> None:
+    taken = from_the_brief("perfect-score", perfect_score)
+    before = files_in(clients_dir)
+
+    with pytest.raises(NewClientRefusedError) as refused:
+        create_client(clients_dir, taken)
+
+    assert files_in(clients_dir) == before
+    assert refused.value.problems == (
+        NewClientProblem(
+            NewClientPart.FOLDER,
+            "The clients folder already has perfect-score: give the new Client another name",
+        ),
+    )
+
+
+@pytest.mark.parametrize("folder", ["", "Perfect Score", "../elsewhere", "-dash", ".hidden"])
+def test_a_folder_name_that_is_not_one_is_refused(
+    clients_dir: Path, perfect_score: Path, folder: str
+) -> None:
+    with pytest.raises(NewClientRefusedError) as refused:
+        create_client(clients_dir, from_the_brief(folder, perfect_score))
+
+    [problem] = refused.value.problems
+    assert problem.part is NewClientPart.FOLDER
+    assert [listed.client for listed in list_clients(clients_dir)] == ["perfect-score"]
+
+
+def test_the_hidden_folder_a_client_is_made_in_is_never_listed(
+    clients_dir: Path, perfect_score: Path
+) -> None:
+    hidden = clients_dir / ".new-client-abc"
+    hidden.mkdir()
+    (hidden / "identity.toml").write_bytes((perfect_score / "identity.toml").read_bytes())
+
+    assert [listed.client for listed in list_clients(clients_dir)] == ["perfect-score"]
+
+
+def files_in(folder: Path) -> dict[str, bytes]:
+    """Every file under a folder, by its path within it, with what it holds."""
+    return {
+        path.relative_to(folder).as_posix(): path.read_bytes()
+        for path in sorted(folder.rglob("*"))
+        if path.is_file()
+    }
