@@ -1,0 +1,19 @@
+# The image holds only what `outreach serve` needs (see Dockerfile): everything else is left out
+# of the build context, including .env, tests, docs and the dashboard's source.
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!src/
+!dashboard/dist/
+!clients/
+
+# What Python, or a run, writes into those folders. Git ignores the same; a Client's own files
+# are all that is copied, so the clients volume starts with no memory, Outbox, alerts or reports.
+**/__pycache__
+**/*.py[cod]
+clients/*/memory.sqlite3*
+clients/*/alerts/
+clients/*/reports/
+clients/*/outbox.jsonl
+clients/**/.*

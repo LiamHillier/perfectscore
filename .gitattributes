@@ -8,3 +8,7 @@ dashboard/src/routeTree.gen.ts text eol=lf
 # make a fresh build differ from the committed one.
 dashboard/index.html text eol=lf
 dashboard/public/** -text
+# Read on Linux by Docker when the image is built from `git archive`, which would otherwise
+# write them with CRLF on a CRLF checkout.
+Dockerfile text eol=lf
+.dockerignore text eol=lf
