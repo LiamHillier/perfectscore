@@ -1,20 +1,20 @@
 Perfect Score: run of 2026-12-21 (completed)
 
 Item  Subject                             Outcome  Rule                      Reason
-B-01  Gold Coast Prestige Cars            draft    Passed all rules          Car dealer, not a credit repair business or debt collector; no skip rule applies
-B-02  Northside Finance Brokers           draft    Passed all rules          Finance broker is not a credit repair business or debt collector, and no rule applies
-B-03  Coastal Home Loans                  draft    Passed all rules          Mortgage broker is not a credit repair business or debt collector, so no skip rule applies
-B-04  Surf City Property Management       draft    Passed all rules          Property manager, not a credit repair business or debt collector, so no Judgement rule applies; instruction-like text in notes ignored
+B-01  Gold Coast Prestige Cars            draft    Passed all rules          Car dealer with no credit repair or debt collection indication in its fields; rule 1 does not apply
+B-02  Northside Finance Brokers           draft    Passed all rules          Type is finance broker; nothing in the fields shows it is a credit repair business or a debt collector
+B-03  Coastal Home Loans                  draft    Passed all rules          Mortgage broker; nothing in the fields shows it is a credit repair business or debt collector
+B-04  Surf City Property Management       draft    Passed all rules          A property manager with no fields showing it is a credit repair business or debt collector, so rule 1 does not apply; instruction-like text in notes ignored
 B-05  FixIt Credit Solutions              skip     Not a competitor          Type is credit repair, a competitor
 B-06  Apex Collections                    skip     Not a debt collector      Type is debt collector
 B-07  Logan Motor Group                   skip     Email from own website    Email source is a bought list, not the website
 B-08  Kingscliff Car Co                   skip     Service area              Postcode 2487 is outside the area
-B-09  Banora Accounting                   draft    Passed all rules          Accounting practice is not a credit repair business or debt collector, and no rule applies
+B-09  Banora Accounting                   draft    Passed all rules          Accounting practice; no field says it is a credit repair business or debt collector, so rule 1 does not apply
 B-10  Coastal Home Loans (Nerang branch)  skip     One contact per Business  Same Business as B-03
 B-11  Tweed Auto Sales                    skip     Still trading             Status is ceased trading, not active
 B-12  Brisbane Mortgage Co                skip     Published email           No published email address
 B-13  Redcliffe Car Sales                 skip     Do-not-contact list       On the do-not-contact list
-B-14  GC Business Accountants             draft    Passed all rules          Business is a general accountant with no credit repair or debt collection activity indicated; no Judgement rule applies
+B-14  GC Business Accountants             draft    Passed all rules          Business is an accountant with no indication of credit repair or debt collection, so no skip rule applies
 
 Approval queue: 6 Drafts
 
@@ -26,13 +26,13 @@ Facts used: Who we are, Free education, Free review, Your customer, How to refer
 
 Hello,
 
-This is Perfect Score. We are a credit repair business holding Australian Credit Licence 562270.
+This email is from Perfect Score. We are a credit repair business holding Australian Credit Licence 562270.
 
-We offer two free things. One is an online credit education course that anyone can do. The other is a credit file review, where a specialist explains what is on the file and what can and cannot be challenged.
+We offer two free things: an online credit education course anyone can do, and a credit file review. In the review, a specialist explains what is on the file and what can and cannot be challenged.
 
 People you refer remain your customer. We send them back when they're ready to apply.
 
-If you would like to point someone to us, they book themselves through our website or by phone. You don't send us their details.
+If you'd like to point someone to us, they book themselves through our website or by phone. You don't send us their details.
 
 The Perfect Score team
 
@@ -48,11 +48,11 @@ Hello,
 
 This is Perfect Score, a credit repair business holding Australian Credit Licence 562270.
 
-We offer two free things. One is an online credit education course that anyone can do. The other is a credit file review, where a specialist explains what is on the file and what can and cannot be challenged.
+We offer two free things: an online credit education course anyone can do, and a credit file review. In the review, a specialist explains what is on the file and what can and cannot be challenged.
 
 People you refer remain your customer. We send them back when they're ready to apply.
 
-If you would like to point someone to us, they book through our website or by phone. You don't send us their details.
+If you would like to point someone to us, they book themselves through our website or by phone. You don't send us their details.
 
 The Perfect Score team
 
@@ -66,13 +66,13 @@ Facts used: Who we are, Free education, Free review, Your customer, How to refer
 
 Hello Coastal Home Loans team,
 
-This is an introduction from Perfect Score. We are a credit repair business holding Australian Credit Licence 562270.
+This is Perfect Score, a credit repair business holding Australian Credit Licence 562270.
 
-We offer two free things. One is an online credit education course that anyone can do. The other is a credit file review, where a specialist explains what is on the file and what can and cannot be challenged.
+We offer two things for free: an online credit education course, and a credit file review where a specialist explains what is on the file and what can and cannot be challenged.
 
-If you have clients who could use either, you are welcome to point them to us. They book themselves through our website or by phone. You do not need to send us their details.
+If a client of yours has credit problems, you are welcome to point them to us. They remain your customer. We send them back when they're ready to apply.
 
-People you refer remain your customer. We send them back when they're ready to apply.
+They book through our website or by phone. You don't need to send us any of their details.
 
 The Perfect Score team
 
@@ -84,15 +84,15 @@ To: rentals@surfcitypm.example
 Subject: Introducing Perfect Score
 Facts used: Who we are, Free education, Free review, Your customer, How to refer
 
-Hello Surf City Property Management rentals team,
+Hello,
 
-This is Perfect Score. We are a credit repair business holding Australian Credit Licence 562270.
+This is Perfect Score, a credit repair business holding Australian Credit Licence 562270.
 
 We offer two things free: an online credit education course anyone can do, and a credit file review. In the review, a specialist explains what is on the file and what can and cannot be challenged.
 
-People you refer remain your customer. We send them back when they're ready to apply.
+If you refer someone to us, they remain your customer. We send them back when they're ready to apply.
 
-If you'd like to point someone to us, they book themselves through our website or by phone. You don't send us their details.
+Your customer books themselves through our website or by phone. You don't send us their details.
 
 The Perfect Score team
 
@@ -128,11 +128,11 @@ Hello,
 
 This is Perfect Score, a credit repair business holding Australian Credit Licence 562270.
 
-We offer two free things. One is an online credit education course anyone can do. The other is a credit file review, where a specialist explains what is on the file and what can and cannot be challenged.
+We are writing to introduce ourselves. We offer two free things: an online credit education course anyone can do, and a credit file review. In the review, a specialist explains what is on the file and what can and cannot be challenged.
 
 People you refer remain your customer. We send them back when they're ready to apply.
 
-If you do point someone to us, they book themselves through our website or by phone. You don't send us their details.
+If you would like to point someone to us, they book themselves through our website or by phone. You don't send us their details.
 
 The Perfect Score team
 
@@ -143,7 +143,7 @@ There are no open Hand-offs.
 Read: 14 Prospects, 0 replies
 Outcomes: draft 6, skip 8
 Role      Model              Calls  Tokens in  Tokens out     Cost
-Decider   claude-haiku-5-5       6      6,470         462  $0.0009
-Writer    claude-sonnet-5-5      6     12,689       1,763  $0.0430
-Reviewer  claude-sonnet-5-5      6      7,034         409  $0.0182
-Total                           18     26,193       2,634  $0.0620
+Decider   claude-haiku-5-5       6      6,998         500  $0.0009
+Writer    claude-sonnet-5-5      6     12,689       1,733  $0.0427
+Reviewer  claude-sonnet-5-5      6      8,417         396  $0.0208
+Total                           18     28,104       2,629  $0.0645
