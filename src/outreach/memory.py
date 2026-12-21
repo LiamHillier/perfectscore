@@ -8,7 +8,7 @@ file, and filled in, the first time it opens (``_migrate``).
 import json
 import sqlite3
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import asdict
 from datetime import date, datetime
@@ -26,6 +26,7 @@ from outreach.domain import (
     DraftKind,
     DraftStatus,
     Fact,
+    FactsNoLongerInForce,
     Guidance,
     HandOff,
     HandOffCause,
@@ -196,7 +197,8 @@ BEGIN
     SELECT RAISE(ABORT, 'a Thread has at most one Draft waiting');
 END;
 
--- The Fact sheet in force at each completed run: every Fact, in Fact sheet order (position).
+-- The Facts in force each completed run worked from, so every Draft it wrote was written from:
+-- every Fact, in Fact sheet order (position).
 CREATE TABLE IF NOT EXISTS facts_in_force (
     run_id INTEGER NOT NULL REFERENCES runs (id),
     position INTEGER NOT NULL,
@@ -245,6 +247,16 @@ CREATE TABLE IF NOT EXISTS drafts_outside_runs (
     facts_as_at TEXT NOT NULL,  -- ISO date
     usage TEXT NOT NULL         -- JSON list of {"role", "model", "calls", "input_tokens",
                                 -- "output_tokens", "cost_usd"}, in role order
+);
+
+-- The Facts in force a Draft written outside a run was written from, as facts_in_force keeps a
+-- run's: every Fact, in Fact sheet order (position). None for one written before they were kept.
+CREATE TABLE IF NOT EXISTS facts_outside_runs (
+    draft_id INTEGER NOT NULL REFERENCES drafts (id),
+    position INTEGER NOT NULL,
+    fact TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    PRIMARY KEY (draft_id, position)
 );
 
 -- For each item a run deferred, the role whose call gave no usable answer.
@@ -653,10 +665,15 @@ class Memory:
         return draft_id
 
     def written_outside_run(
-        self, draft_id: int, written_at: datetime, facts_as_at: date, usage: Sequence[RoleUsage]
+        self,
+        draft_id: int,
+        written_at: datetime,
+        facts_as_at: date,
+        usage: Sequence[RoleUsage],
+        facts: Sequence[Fact],
     ) -> None:
         """Record when a Draft written outside a run was written, the run date its Fact sheet was
-        read as at, and what its calls cost."""
+        read as at, what its calls cost, and the Facts in force it was written from."""
         self._db.execute(
             "INSERT INTO drafts_outside_runs (draft_id, written_at, facts_as_at, usage)"
             " VALUES (?, ?, ?, ?)",
@@ -666,6 +683,10 @@ class Memory:
                 facts_as_at.isoformat(),
                 json.dumps([asdict(role) for role in usage]),
             ),
+        )
+        self._db.executemany(
+            "INSERT INTO facts_outside_runs (draft_id, position, fact, detail) VALUES (?, ?, ?, ?)",
+            [(draft_id, position, fact.name, fact.detail) for position, fact in enumerate(facts)],
         )
 
     def guidance_failed(self, draft_id: int, handoff_id: int, reason: str) -> None:
@@ -726,26 +747,48 @@ class Memory:
         found = self._drafts("WHERE d.id = ?", (draft_id,))
         return found[0] if found else None
 
-    def facts_changed_since_written(self, draft_id: int) -> list[str]:
-        """The Facts a Draft used whose detail in force at the latest run date differs from the
-        one in force at the run that wrote it, in the order it named them. For a Draft written
-        outside a run, that is the latest run on or before the run date its Fact sheet was read
-        as at."""
-        rows = self._db.execute(
-            "SELECT used.value FROM drafts d"
-            " LEFT JOIN drafts_outside_runs o ON o.draft_id = d.id, json_each(d.facts_used) used"
-            " JOIN facts_in_force written ON written.fact = used.value AND written.run_id ="
-            "  COALESCE(d.run_id, (SELECT r.id FROM runs r WHERE r.run_date <= o.facts_as_at"
-            "  AND EXISTS (SELECT 1 FROM facts_in_force f WHERE f.run_id = r.id)"
-            "  ORDER BY r.run_date DESC, r.id DESC LIMIT 1))"
-            " JOIN facts_in_force latest ON latest.fact = used.value AND latest.run_id = ("
-            "  SELECT r.id FROM runs r WHERE EXISTS"
-            "  (SELECT 1 FROM facts_in_force f WHERE f.run_id = r.id)"
-            "  ORDER BY r.run_date DESC, r.id DESC LIMIT 1)"
-            " WHERE d.id = ? AND written.detail != latest.detail ORDER BY used.key",
+    def facts_no_longer_in_force(
+        self, draft_id: int, in_force: Mapping[str, str]
+    ) -> FactsNoLongerInForce:
+        """The Facts a Draft used that are no longer in force with the detail it was written
+        from, given the Facts in force now (``in_force``, Fact name -> detail): each that
+        ``in_force`` gives another detail, and each it no longer has. Empty for no such Draft.
+
+        A Draft a run wrote was written from the Facts in force kept with that run; one written
+        outside a run, from those kept with it, or, for one written before they were kept, from
+        those kept with the latest run on or before the run date its Fact sheet was read as at.
+        A Fact it used that the Facts it was written from lack is left out (a name that was never
+        on the Fact sheet): nothing says what it said."""
+        row = self._db.execute(
+            "SELECT d.run_id, d.facts_used, o.facts_as_at FROM drafts d"
+            " LEFT JOIN drafts_outside_runs o ON o.draft_id = d.id WHERE d.id = ?",
             (draft_id,),
+        ).fetchone()
+        if row is None:
+            return FactsNoLongerInForce()
+        run_id, facts_used, facts_as_at = row
+        if run_id is not None:
+            rows = self._db.execute(
+                "SELECT fact, detail FROM facts_in_force WHERE run_id = ?", (run_id,)
+            )
+        else:
+            rows = self._db.execute(
+                "SELECT fact, detail FROM facts_outside_runs WHERE draft_id = ?1"
+                " UNION ALL SELECT fact, detail FROM facts_in_force WHERE NOT EXISTS"
+                "  (SELECT 1 FROM facts_outside_runs WHERE draft_id = ?1) AND run_id ="
+                "  (SELECT r.id FROM runs r WHERE r.run_date <= ?2"
+                "  AND EXISTS (SELECT 1 FROM facts_in_force f WHERE f.run_id = r.id)"
+                "  ORDER BY r.run_date DESC, r.id DESC LIMIT 1)",
+                (draft_id, facts_as_at),
+            )
+        written: dict[str, str] = dict(rows.fetchall())
+        used = [name for name in dict.fromkeys(json.loads(facts_used)) if name in written]
+        return FactsNoLongerInForce(
+            changed=tuple(
+                name for name in used if name in in_force and in_force[name] != written[name]
+            ),
+            removed=tuple(name for name in used if name not in in_force),
         )
-        return [fact for (fact,) in rows]
 
     def first_prospect(self, business: Business) -> Prospect:
         """The Prospect a Business was first drafted for: the one its Thread is named by."""

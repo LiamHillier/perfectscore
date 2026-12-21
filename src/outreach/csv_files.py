@@ -121,6 +121,12 @@ def read_fact_sheet_in_force(folder: Path, run_date: date) -> FactSheet:
     applied in date order, and in file order within a date. The Fact sheet file is never
     rewritten.
 
+    The Facts in force are this as at the Client's latest run date: what approval checks a Draft
+    against, what drafting from Guidance writes from, and what Setup shows. A run reads it as at
+    the later of its own run date and the Client's latest run date, so a Fact change a run has
+    applied stays applied: a missed earlier date run after a later one works from the newest
+    Facts already in force, never from a detail a Fact change has replaced.
+
     Raises ClientFolderError as :func:`read_fact_sheet` does, and when a Fact changes file
     cannot be used: one that cannot be read as text, does not parse, or changes a Fact the Fact
     sheet does not have.

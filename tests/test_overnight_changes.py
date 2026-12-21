@@ -318,7 +318,7 @@ def test_a_redraft_the_model_gives_no_answer_for_is_deferred_unapprovable_and_ta
         approve(perfect_score, old.id, APPROVED_AT)
     assert approving.value.reason == (
         f"Draft {old.id} used Booking time, which has changed since it was written; "
-        "a run of the date of the change redrafts it"
+        "the next run withdraws it and redrafts it from the Facts in force"
     )
 
     model.script(Role.WRITER, quoting(5), matching="sales@gcprestige.example")

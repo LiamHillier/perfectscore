@@ -17,6 +17,7 @@ from outreach import (
     Draft,
     DraftKind,
     DraftStatus,
+    Fact,
     Guidance,
     HandOffCause,
     HandOffRequest,
@@ -55,6 +56,7 @@ REVIEWER_FAILED = (
 )
 IS_IT_FREE = Question(reply="P-1 2026-03-02T09:00+10:00", summary="Whether it is free", quote="?")
 USAGE = (RoleUsage(Role.WRITER, "a-writer", 1, 100, 20, 0.25),)
+FACTS = (Fact("Who we are", "Acme Lending, a lender."), Fact("Free review", "It is free."))
 
 
 @pytest.fixture
@@ -169,7 +171,7 @@ def test_a_draft_written_outside_a_run_records_when_and_what_it_cost(
 
     with saving(memory, snapshot(memory)) as save:
         entered = save.enter(
-            reply(acme(memory), guidance=(given,)), OutsideRun(handoff, AT, RUN_DATE, USAGE)
+            reply(acme(memory), guidance=(given,)), OutsideRun(handoff, AT, RUN_DATE, USAGE, FACTS)
         )
 
     assert (entered.draft.status, entered.draft.written_at, entered.draft.usage) == (
@@ -214,7 +216,7 @@ def test_a_reply_written_from_guidance_alone_enters_as_a_reply(memory: Memory, r
     alone = replace(reply(acme(memory), guidance=(Guidance(handoff, "No fees."),)), answers=())
 
     with saving(memory, snapshot(memory)) as save:
-        entered = save.enter(alone, OutsideRun(handoff, AT, RUN_DATE, USAGE))
+        entered = save.enter(alone, OutsideRun(handoff, AT, RUN_DATE, USAGE, FACTS))
 
     assert (entered.draft.answers, entered.draft.kind) == ((), DraftKind.REPLY)
 
@@ -234,7 +236,7 @@ def test_a_draft_after_the_clients_own_approved_email_enters_as_a_follow_up(
     alone = replace(reply(acme(memory), guidance=(Guidance(handoff, "No fees."),)), answers=())
 
     with saving(memory, snapshot(memory)) as save:
-        entered = save.enter(alone, OutsideRun(handoff, AT, RUN_DATE, USAGE))
+        entered = save.enter(alone, OutsideRun(handoff, AT, RUN_DATE, USAGE, FACTS))
 
     assert entered.draft.kind is DraftKind.FOLLOW_UP
 
@@ -309,7 +311,7 @@ def test_a_failed_draft_from_guidance_is_recorded_only_on_the_handoff_it_answers
     with saving(memory, snapshot(memory)) as save:
         entered = save.enter(
             reply(acme(memory), REVIEWER_FAILED, guidance=(kept, given)),
-            OutsideRun(answered, AT, RUN_DATE, USAGE),
+            OutsideRun(answered, AT, RUN_DATE, USAGE, FACTS),
             replacing="Answered in one new Draft",
         )
 

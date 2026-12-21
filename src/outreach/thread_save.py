@@ -29,7 +29,8 @@ one transaction, which first compares every Thread with the snapshot. Through th
   kind out again: an email approved from the Draft, and its Outbox entry, carry the same kind.
 
 A Draft the run withdraws because it no longer holds (its Business Suppressed, a Fact it used
-changed) goes through :meth:`ThreadSave.withdraw`, before any Draft written in its place enters.
+no longer in force with the detail it was written from) goes through :meth:`ThreadSave.withdraw`,
+before any Draft written in its place enters.
 
 The interface is :func:`snapshot` before the model calls, :func:`saving` after, and the
 ``change``, ``enter`` and ``withdraw`` of the :class:`ThreadSave` it yields. It is internal to
@@ -46,6 +47,7 @@ from outreach.domain import (
     Draft,
     DraftKind,
     DraftStatus,
+    Fact,
     HandOffRequest,
     ItemKind,
     MessageKind,
@@ -105,13 +107,16 @@ class RunItem:
 @dataclass(frozen=True)
 class OutsideRun:
     """A Draft written outside a run, from the Guidance a person gave on a Hand-off: when, the run
-    date its Fact sheet was read as at, and what writing and checking it cost. A failed one is
-    recorded on that Hand-off."""
+    date its Fact sheet was read as at, what writing and checking it cost, and the Facts in force
+    it was written from, which say whether it still holds. A failed one is recorded on that
+    Hand-off."""
 
     handoff_id: int
     written_at: datetime
     facts_as_at: date
     usage: tuple[RoleUsage, ...]
+    #: In Fact sheet order.
+    facts: tuple[Fact, ...]
 
 
 @dataclass(frozen=True)
@@ -191,7 +196,11 @@ class ThreadSave:
         handoff = None
         if isinstance(written_for, OutsideRun):
             self._memory.written_outside_run(
-                draft_id, written_for.written_at, written_for.facts_as_at, written_for.usage
+                draft_id,
+                written_for.written_at,
+                written_for.facts_as_at,
+                written_for.usage,
+                written_for.facts,
             )
             if failed:
                 reason = check_failure(email.checks)[1]
@@ -225,8 +234,9 @@ class ThreadSave:
 
     def withdraw(self, draft: Draft, reason: str) -> bool:
         """Withdraw a Draft that no longer holds, such as one whose Business was Suppressed or
-        that used a Fact that changed, whatever a person did to it meanwhile. Returns whether it
-        was still waiting: one that is not is left as it is."""
+        that used a Fact no longer in force with the detail it was written from, whatever a
+        person did to it meanwhile. Returns whether it was still waiting: one that is not is left
+        as it is."""
         return self._memory.withdraw_draft(draft.id, reason)
 
     def _draft(self, draft_id: int) -> Draft:

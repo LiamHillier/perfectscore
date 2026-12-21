@@ -79,7 +79,9 @@ def draft_from_handoff(
     fails is kept as failed: it opens no second Hand-off and replaces nothing, and it is linked
     to this Hand-off alone, which records why it failed, so the person can try again with
     different Guidance; the Draft waiting keeps its own Guidance. The calls, tokens and cost are
-    recorded on the Draft. The Draft enters its Thread as thread_save.py says, as a run's do.
+    recorded on the Draft, and so are the Facts in force it was written from, as a run's are, so
+    approval and the next run can tell whether it still holds. The Draft enters its Thread as
+    thread_save.py says, as a run's do.
 
     Raises RefusedError, changing nothing, for Guidance with nothing in it, a Hand-off that does
     not exist, is not open or already has a Draft from its Guidance waiting, whose Business the
@@ -135,7 +137,7 @@ def draft_from_handoff(
             f"Guidance on Hand-off {handoff.id} is answered in one new Draft, which answers "
             "everything this one did as well",
         )
-    written = OutsideRun(handoff.id, drafted_at, as_at, meter.usage())
+    written = OutsideRun(handoff.id, drafted_at, as_at, meter.usage(), fact_sheet.facts)
     with open_memory(client_folder) as memory, saving(memory, planned) as save:
         _still_answerable(memory, client, handoff)
         try:

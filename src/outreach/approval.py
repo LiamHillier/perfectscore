@@ -3,11 +3,11 @@ contact made outside the pipeline. The caller reads the clock and passes the tim
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from outreach.client import append_to_outbox_file, load_client
-from outreach.csv_files import read_do_not_contact
+from outreach.csv_files import read_do_not_contact, read_fact_sheet, read_fact_sheet_in_force
 from outreach.domain import (
     Business,
     Draft,
@@ -37,21 +37,30 @@ def approve(client_folder: Path, draft_id: int, approved_at: datetime) -> Outbox
     Guidance it was written from resolved, with that Guidance as the note; the entry is then
     appended to the Client's Outbox file.
 
+    A Draft holds only while every Fact it used is still in force with the detail it was written
+    from. The Facts in force are read fresh, as a run reads them: the Fact sheet file with every
+    Fact change dated on or before the Client's latest run date applied (see
+    ``read_fact_sheet_in_force``). A Fact whose detail changed, by a Fact change or an edit of
+    the Fact sheet, or that is no longer on the Fact sheet, no longer holds; every run withdraws
+    a queued Draft that used one and redrafts it from the Facts in force.
+
     Raises NotFoundError when there is no such Draft, and RefusedError, changing nothing,
     when the Draft is not queued, the Guarantees, checked again now, forbid contacting its
-    Business, or a Fact it used has changed since it was written (a run withdraws and
-    redrafts such a Draft; one still queued is waiting for its redraft).
+    Business, or it no longer holds (the refusal names each Fact, and says the next run
+    redrafts it). Raises ClientFolderError, changing nothing, when the do-not-contact list or
+    the Facts in force cannot be read.
     """
-    do_not_contact = read_do_not_contact(require_client_folder(client_folder))
-    with open_memory(client_folder) as memory, memory.transaction():
+    folder = require_client_folder(client_folder)
+    do_not_contact = read_do_not_contact(folder)
+    with open_memory(folder) as memory, memory.transaction():
         business = _require_queued(memory, draft_id, "approved")
         if (refusal := contact_refusal(business, do_not_contact)) is not None:
             raise RefusedError(refusal)
-        if changed := memory.facts_changed_since_written(draft_id):
+        in_force = _facts_in_force(folder, memory.latest_run_date())
+        if no_longer := memory.facts_no_longer_in_force(draft_id, in_force):
             raise RefusedError(
-                f"Draft {draft_id} used {', '.join(changed)}, which "
-                f"{'has' if len(changed) == 1 else 'have'} changed since it was written; "
-                "a run of the date of the change redrafts it"
+                f"Draft {draft_id} used {no_longer.said()}; the next run withdraws it and "
+                "redrafts it from the Facts in force"
             )
         entry = memory.approve(draft_id, approved_at)
         approved = memory.draft(draft_id)
@@ -168,6 +177,14 @@ def log_contact(
             raise RefusedError(refusal)
         logged = memory.add_contact(domain, name, summary, contacted_at)
     return LoggedContact(business=logged, summary=summary, contacted_at=contacted_at)
+
+
+def _facts_in_force(folder: Path, latest_run_date: date | None) -> dict[str, str]:
+    """The Facts in force, read fresh: as at the Client's latest run date; before its first run,
+    the Fact sheet file alone."""
+    if latest_run_date is None:
+        return read_fact_sheet(folder)
+    return read_fact_sheet_in_force(folder, latest_run_date).details()
 
 
 def _require_queued(memory: Memory, draft_id: int, action: str) -> Business:

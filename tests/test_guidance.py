@@ -8,6 +8,7 @@ import pytest
 
 from outreach import (
     BusinessState,
+    ClientPart,
     DraftKind,
     DraftStatus,
     Guidance,
@@ -31,6 +32,7 @@ from outreach import (
     reject,
     resolve_handoff,
     run_day,
+    save_file_text,
     usage_outside_runs,
 )
 from outreach.model import ModelError, Role
@@ -589,6 +591,25 @@ def test_a_draft_from_guidance_whose_fact_changed_is_not_approvable_until_it_is_
 
     with pytest.raises(RefusedError, match="used Booking time, which has changed"):
         approve(perfect_score, guided.id, APPROVED_LATER)
+
+
+def test_a_draft_from_guidance_written_after_the_fact_sheet_was_edited_holds(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    """It was written from the Fact sheet as edited, not from the Facts the last run kept."""
+    day_2_answered(perfect_score, model)
+    fees = referral_fees(perfect_score)
+    edited = FACT_SHEET.replace("We dispute listings", "We review listings with you and dispute")
+    save_file_text(perfect_score, ClientPart.FACT_SHEET, edited)
+    model.script(Role.WRITER, B01_WITH_FEES, matching=NO_REFERRAL_FEES)
+    guided = draft_from_handoff(perfect_score, fees.id, NO_REFERRAL_FEES, DRAFTED_AT, model).draft
+    assert "What we do" in guided.facts_used
+
+    again = run_day(perfect_score, DAY_2, model)
+    entry = approve(perfect_score, guided.id, APPROVED_LATER)
+
+    assert again.nothing_new
+    assert entry.draft_id == guided.id
 
 
 def test_no_later_draft_is_given_the_guidance_once_its_draft_is_approved(
