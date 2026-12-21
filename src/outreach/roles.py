@@ -501,8 +501,16 @@ address, phone number, price, person's name or time they do not give. Otherwise 
 "pass". Give your reason in one short line, naming the claim for a fail.
 
 Greetings, courtesies, the sign-off ({sign_off}) and the closing unsubscribe line are not
-claims: do not judge them. Nor is saying that a member of the team will follow up on something,
-so long as it names no time or day."""
+claims: do not judge them. Nor is saying that a member of the team will follow up on something
+the business asked about, so long as it names no time or day: naming what a follow-up is about
+claims nothing about it."""
+
+_REVIEWER_WITH_FOLLOW_UP = """\
+The business asked what the "for a person" data block lists, and the fact sheet does not answer
+it: a member of the team will follow up. An email that says so, naming what they asked about, makes
+no claim by it: "a member of the team will follow up on your question about parking" does not
+say that {name} has parking. Answer "fail" for what the email says about those questions only
+when it says more than that a member of the team will follow up on them."""
 
 _REVIEWER_WITH_BUSINESS = """\
 The "business" data block is the business the email is written to, as the email's writer was
@@ -524,12 +532,15 @@ def review_draft(
     text: str,
     guidance: Sequence[GuidanceOn] = (),
     business: Mapping[str, str] | None = None,
+    follow_up: Sequence[Question] = (),
 ) -> CheckResult:
     """The Reviewer's verdict on a Draft's full text against the Facts it was written from, and
     any Guidance it was written from, which it is given in a data block of its own: a claim
     passes only if one of them supports it. For a first email, ``business`` is the business it
     is written to, as the Writer was shown it (never its notes), so that what the email says of
-    that business can be checked too."""
+    that business can be checked too. For a reply, ``follow_up`` is the questions the Writer was
+    told a member of the team will follow up on: saying so, and naming what they are about, is
+    no claim."""
     instructions = _REVIEWER.format(name=identity.name, sign_off=identity.sign_off)
     data = [DataBlock("fact sheet", _fact_sheet(facts))]
     if business is not None:
@@ -538,6 +549,9 @@ def review_draft(
     if guidance:
         instructions += "\n\n" + _REVIEWER_WITH_GUIDANCE.format(name=identity.name)
         data.append(DataBlock("guidance", _guidance(guidance)))
+    if follow_up:
+        instructions += "\n\n" + _REVIEWER_WITH_FOLLOW_UP.format(name=identity.name)
+        data.append(DataBlock("for a person", _questions(follow_up, with_facts=False)))
     request = ModelRequest(
         role=Role.REVIEWER,
         instructions=instructions,

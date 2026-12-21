@@ -2,7 +2,7 @@
 waits on a Thread. Saving it into its Thread is thread_save.py's."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from pydantic import BaseModel
 
@@ -13,6 +13,7 @@ from outreach.domain import (
     Decision,
     Draft,
     FactChange,
+    FactsNoLongerInForce,
     Guidance,
     HandOff,
     HandOffCause,
@@ -150,7 +151,7 @@ def reply_email(
     written = write_reply(
         model, client.skill.body, client.identity, facts, so_far, answer, follow_up, guidance
     )
-    text, checks = _checked(model, client, facts, written.body, guidance)
+    text, checks = _checked(model, client, facts, written.body, guidance, follow_up=follow_up)
     return ReplyEmail(
         business=thread.business,
         recipient=first.recipient,
@@ -204,15 +205,19 @@ def _checked(
     body: str,
     guidance: Sequence[GuidanceOn] = (),
     business: Mapping[str, str] | None = None,
+    follow_up: Sequence[Question] = (),
 ) -> tuple[str, tuple[CheckResult, ...]]:
     """A Draft's full text, the Writer's body with the unsubscribe line appended by code, and
     every check's result: the code checks, which Guidance cannot switch off, then the
-    Reviewer's verdict against the Facts, any Guidance it was written from and, for a first
-    email, the business it is written to as the Writer saw it. The Reviewer is not asked about a
-    Draft a code check failed."""
+    Reviewer's verdict against the Facts, any Guidance it was written from, the questions a
+    reply says a member of the team will follow up on and, for a first email, the business it
+    is written to as the Writer saw it. The Reviewer is not asked about a Draft a code check
+    failed."""
     text, checks = client.draft_standard.finish(body)
     if all(check.passed for check in checks):
-        review = review_draft(model, client.identity, facts, text, guidance, business)
+        review = review_draft(
+            model, client.identity, facts, text, guidance, business, follow_up=follow_up
+        )
         checks = (*checks, review)
     return text, checks
 
@@ -256,7 +261,8 @@ class Waiting:
 
     draft: Draft
     business: Business
-    #: The changes this run applies to Facts it used. It is redrafted when there are any.
+    #: The changes this run applies to Facts it used that are no longer in force with the detail
+    #: it was written from.
     changes_used: list[FactChange]
     #: The Prospect its first email was written to, to redraft it for, when it must be.
     prospect: Prospect | None
@@ -266,6 +272,10 @@ class Waiting:
     follow_up: tuple[Question, ...] = ()
     #: Every Guidance it was written from, with its Hand-off: a Draft that replaces it keeps it.
     guidance: tuple[GuidanceOn, ...] = ()
+    #: The Facts it used that are no longer in force with the detail it was written from, by a
+    #: change this run applies or otherwise (the Fact sheet edited, say). It is redrafted when
+    #: there are any.
+    no_longer_in_force: FactsNoLongerInForce = field(default_factory=FactsNoLongerInForce)
 
 
 @dataclass(frozen=True)
@@ -325,9 +335,9 @@ def replacement_reason(draft: Draft, reason: str) -> str:
     """The reason a waiting Draft is withdrawn with when a new Draft replaces it.
 
     The new Draft is the Writer's own: a person's edits are never carried over to it, so the
-    reason for a Draft a person edited says so. Every path that replaces a waiting Draft (a
-    changed Fact, a new reply on its Thread, Guidance on its Thread's Hand-off) withdraws it
-    with this reason."""
+    reason for a Draft a person edited says so. Every path that replaces a waiting Draft (a Fact
+    it used no longer in force with the detail it was written from, a new reply on its Thread,
+    Guidance on its Thread's Hand-off) withdraws it with this reason."""
     if draft.edited_at is None:
         return reason
     return f"{reason}; the edits a person made to it were not carried over"

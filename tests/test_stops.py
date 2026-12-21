@@ -1,5 +1,6 @@
 """Stops: a reply asking not to be contacted, in any wording, Suppresses its Business for good."""
 
+from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -31,6 +32,8 @@ from outreach import (
     run_day,
 )
 from outreach.model import Role
+from tests.answer_key import B01_REPLY
+from tests.conftest import ELIGIBLE, NOT_A_STOP
 from tests.fakes.model import FakeModel
 from tests.threads import queued
 
@@ -43,6 +46,15 @@ RATHER_NOT = "We'd rather not hear from you again, thanks."
 DAY_1_DRAFTED = ["B-01", "B-02", "B-03", "B-04", "B-09", "B-14"]
 #: A later reply from a Business that has already stopped.
 CHANGED_MIND = "We've changed our minds. Please do get in touch again."
+#: The Client's own first email, quoted below a reply as Gmail quotes it: its unsubscribe line
+#: holds the Stop keyword "remove me".
+GMAIL_QUOTE = (
+    "On Mon, 21 Dec 2026 at 16:30, Perfect Score <hello@perfectscore.example> wrote:\n"
+    "> Hello,\n"
+    "> I'm writing from Perfect Score, a credit repair business.\n"
+    '> If you would rather not hear from us, reply "remove me" and we will not contact you '
+    "again."
+)
 
 
 def add_reply(
@@ -54,7 +66,8 @@ def add_reply(
     if not replies.exists():
         replies.write_text("thread,received_at,message\n", encoding="utf-8")
     quoted = message.replace('"', '""')
-    with replies.open("a", encoding="utf-8") as file:
+    # Each line ending as given, so a message of several lines is read as written here.
+    with replies.open("a", encoding="utf-8", newline="\n") as file:
         file.write(f'{thread},{received_at},"{quoted}"\n')
 
 
@@ -290,6 +303,185 @@ def test_no_command_lifts_a_stop(perfect_score: Path, model: FakeModel) -> None:
     assert "B-02" not in [entry.thread for entry in list_outbox(perfect_score)]
 
 
+# --- A Stop is in force as soon as the run knows it ------------------------------------------
+
+#: Day 2's second Prospect, whose Decider call comes after every reply has been read.
+B15 = "dp@nerangmotors.example"
+#: Why approving a Draft to B-02 is refused once its Stop is saved.
+B02_SUPPRESSED = "Northside Finance Brokers is Suppressed: it asked not to be contacted"
+B04_SUPPRESSED = "Surf City Property Management is Suppressed: it asked not to be contacted"
+B02_STOP = 'Matched the Stop keyword "remove me"; Business Suppressed for good, no Draft'
+DECIDER_STOP = {"outcome": "stop", "reason": "Asks to stop", "questions": []}
+
+
+def approving(client_folder: Path, draft_id: int, attempts: list[str]) -> Callable[[], None]:
+    """A person approving a Draft while the run asks a model, and what came of it."""
+
+    def approve_now() -> None:
+        try:
+            approve(client_folder, draft_id, APPROVED_AT)
+        except RefusedError as refused:
+            attempts.append(refused.reason)
+        else:
+            attempts.append("approved")
+
+    return approve_now
+
+
+def the_run_dies() -> None:
+    """The run's process ends mid-run, as a crash or a lost connection ends it."""
+    raise RuntimeError("the run's process died")
+
+
+def decided(result: RunResult, item_id: str) -> tuple[Outcome, str, str]:
+    [decision] = [d for d in result.decisions if d.item_id == item_id]
+    return decision.outcome, decision.rule, decision.reason
+
+
+def test_a_stop_the_keywords_catch_is_saved_before_any_model_is_asked_so_approving_is_refused(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    run_day(perfect_score, DAY_1, model)
+    b02 = queued(perfect_score, "B-02")
+    attempts: list[str] = []
+    # B-01's reply comes before B-02's in the file: reading it is the run's first model call.
+    model.script(
+        Role.DECIDER,
+        NOT_A_STOP,
+        matching=B01_REPLY,
+        doing=approving(perfect_score, b02.id, attempts),
+    )
+    model.requests.clear()
+
+    result = run_day(perfect_score, DAY_2, model)
+
+    assert B01_REPLY in model.requests[0].user
+    assert attempts == [B02_SUPPRESSED]
+    assert "B-02" not in [entry.thread for entry in list_outbox(perfect_score)]
+    # The run takes the Stop it saved as its own: its decisions are as they always were.
+    assert result.status is RunStatus.COMPLETED
+    assert decided(result, "B-02 2026-12-21T15:45+10:00") == (
+        Outcome.STOP,
+        "Stop keyword",
+        B02_STOP,
+    )
+    assert decided(result, str(b02.id)) == (Outcome.WITHDRAWN, "Withdrawn", B02_SUPPRESSED)
+    assert read_draft(perfect_score, b02.id).status is DraftStatus.WITHDRAWN
+    [stop] = list_suppressions(perfect_score)
+    assert (stop.thread, stop.suppressed_on, stop.rule, stop.reason) == (
+        "B-02",
+        DAY_2,
+        "Stop keyword",
+        B02_STOP,
+    )
+
+
+def test_a_stop_the_decider_finds_is_saved_as_soon_as_it_says_so_so_approving_is_refused(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    add_reply(perfect_score, "B-04", "2026-12-22T08:10+10:00", RATHER_NOT)
+    model.script(Role.DECIDER, DECIDER_STOP, matching=RATHER_NOT)
+    run_day(perfect_score, DAY_1, model)
+    b04 = queued(perfect_score, "B-04")
+    attempts: list[str] = []
+    model.script(
+        Role.DECIDER, ELIGIBLE, matching=B15, doing=approving(perfect_score, b04.id, attempts)
+    )
+
+    result = run_day(perfect_score, DAY_2, model)
+
+    assert attempts == [B04_SUPPRESSED]
+    assert "B-04" not in [entry.thread for entry in list_outbox(perfect_score)]
+    assert result.status is RunStatus.COMPLETED
+    assert decided(result, "B-04 2026-12-22T08:10+10:00") == (
+        Outcome.STOP,
+        "Stop (Decider)",
+        "Caught by the Decider: Asks to stop; Business Suppressed for good, no Draft",
+    )
+    assert decided(result, str(b04.id)) == (Outcome.WITHDRAWN, "Withdrawn", B04_SUPPRESSED)
+    assert [(s.thread, s.rule) for s in list_suppressions(perfect_score)] == [
+        ("B-02", "Stop keyword"),
+        ("B-04", "Stop (Decider)"),
+    ]
+
+
+def test_a_stop_is_saved_once_when_the_decider_and_then_the_keywords_both_catch_one(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    add_reply(perfect_score, "B-04", "2026-12-22T08:10+10:00", RATHER_NOT)
+    add_reply(perfect_score, "B-04", "2026-12-22T08:20+10:00", "Remove me.")
+    model.script(Role.DECIDER, DECIDER_STOP, matching=RATHER_NOT)
+
+    result = run_day_1_approve_all_then_day_2(perfect_score, model)
+
+    # The keywords caught the later one before any model was asked, so its Stop is the one saved.
+    assert [d.rule for d in result.decisions if d.item_id.startswith("B-04 ")] == [
+        "Stop (Decider)",
+        "Stop keyword",
+    ]
+    [_, b04] = list_suppressions(perfect_score)
+    assert (b04.reply, b04.rule) == ("B-04 2026-12-22T08:20+10:00", "Stop keyword")
+
+
+def test_a_stop_saved_by_a_run_that_did_not_finish_stays_and_the_next_run_reads_it_again(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    run_day(perfect_score, DAY_1, model)
+    b02 = queued(perfect_score, "B-02")
+    model.script(Role.DECIDER, ELIGIBLE, matching=B15, doing=the_run_dies)
+
+    with pytest.raises(RuntimeError):
+        run_day(perfect_score, DAY_2, model)
+
+    assert read_thread(perfect_score, "B-02").business.state is BusinessState.SUPPRESSED
+    with pytest.raises(RefusedError, match=B02_SUPPRESSED):
+        approve(perfect_score, b02.id, APPROVED_AT)
+
+    model.script(Role.DECIDER, ELIGIBLE, matching=B15)
+    result = run_day(perfect_score, DAY_2, model)
+
+    assert result.status is RunStatus.COMPLETED
+    assert decided(result, "B-02 2026-12-21T15:45+10:00") == (
+        Outcome.STOP,
+        "Stop keyword",
+        B02_STOP,
+    )
+    assert decided(result, str(b02.id)) == (Outcome.WITHDRAWN, "Withdrawn", B02_SUPPRESSED)
+    assert [(s.thread, s.suppressed_on, s.reason) for s in list_suppressions(perfect_score)] == [
+        ("B-02", DAY_2, B02_STOP)
+    ]
+    assert [m.text for m in read_thread(perfect_score, "B-02").messages] == [
+        "Remove me from your list."
+    ]
+
+
+def test_a_stop_the_decider_found_in_a_run_that_did_not_finish_is_read_again_asking_no_model(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    add_reply(perfect_score, "B-04", "2026-12-22T08:10+10:00", RATHER_NOT)
+    model.script(Role.DECIDER, DECIDER_STOP, matching=RATHER_NOT)
+    model.script(Role.DECIDER, ELIGIBLE, matching=B15, doing=the_run_dies)
+    with pytest.raises(RuntimeError):
+        run_day_1_approve_all_then_day_2(perfect_score, model)
+    model.script(Role.DECIDER, ELIGIBLE, matching=B15)
+    model.requests.clear()
+
+    result = run_day(perfect_score, DAY_2, model)
+
+    assert decided(result, "B-04 2026-12-22T08:10+10:00") == (
+        Outcome.STOP,
+        "Stop (Decider)",
+        "Stop (Decider), saved by a run of 2026-12-22 that did not finish; Business Suppressed "
+        "for good, no Draft",
+    )
+    assert not any(RATHER_NOT in request.user for request in model.requests)
+    assert [(s.thread, s.rule) for s in list_suppressions(perfect_score)] == [
+        ("B-02", "Stop keyword"),
+        ("B-04", "Stop (Decider)"),
+    ]
+    assert read_thread(perfect_score, "B-04").messages[-1].text == RATHER_NOT
+
+
 @pytest.mark.parametrize(
     ("message", "keyword"),
     [
@@ -302,6 +494,9 @@ def test_no_command_lifts_a_stop(perfect_score: Path, model: FakeModel) -> None:
         ("Please remove members' details", None),
         ("I unsubscribed last week", None),
         ("Happy to chat. Can someone call me Tuesday?", None),
+        (f"Yes please, we DO want to hear more.\n\n{GMAIL_QUOTE}", None),
+        (f"Please remove me.\n\n{GMAIL_QUOTE}", "remove me"),
+        (f"{GMAIL_QUOTE}\n\nUnsubscribe us, thanks.", "unsubscribe"),
     ],
 )
 def test_a_stop_keyword_matches_whole_words_ignoring_case_spacing_and_curly_apostrophes(
@@ -508,6 +703,30 @@ def test_each_reply_is_appended_to_its_thread_after_the_first_email_with_its_ide
     ]
     [b02_reply] = read_thread(perfect_score, "B-02").messages[1:]
     assert (b02_reply.kind, b02_reply.text) == (MessageKind.REPLY, "Remove me from your list.")
+
+
+def test_a_reply_an_export_left_unquoted_is_read_whole_so_a_stop_after_a_comma_is_caught(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    run_day(perfect_score, DAY_1, model)
+    approve_all(perfect_score, APPROVED_AT)
+    (perfect_score / "inbox" / "2026-12-22" / "replies.csv").write_text(
+        "thread,received_at,message\n"
+        "B-02,2026-12-22T09:00+10:00,Thanks for reaching out, but please remove me from the list.\n"
+        "B-04,2026-12-22T09:10+10:00,Hi, thanks,  we might, maybe, be interested\n",
+        encoding="utf-8",
+    )
+
+    result = run_day(perfect_score, DAY_2, model)
+
+    b02 = reply_decision(result, "B-02")
+    assert (b02.outcome, b02.rule) == (Outcome.STOP, "Stop keyword")
+    assert [m.text for m in read_thread(perfect_score, "B-02").messages[1:]] == [
+        "Thanks for reaching out, but please remove me from the list."
+    ]
+    assert [m.text for m in read_thread(perfect_score, "B-04").messages[1:]] == [
+        "Hi, thanks,  we might, maybe, be interested"
+    ]
 
 
 def test_a_keyword_stop_is_caught_in_code_and_never_reaches_the_decider(

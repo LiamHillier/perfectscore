@@ -1,5 +1,6 @@
 """The run: ``run_day`` reads one Client's inbox for one run date, decides each item, drafts
-what it may, and remembers it all, in one transaction.
+what it may, and remembers it all, in one transaction at its end; only a Stop is saved sooner, as
+soon as the run knows it.
 
 Nothing here reads the clock: the run date is passed in, and so is the model.
 """
@@ -19,6 +20,7 @@ from outreach.domain import (
     Draft,
     DraftKind,
     FactChange,
+    FactSheet,
     HandOffCause,
     HandOffRequest,
     HandOffStatus,
@@ -51,10 +53,12 @@ from outreach.own_files import ClientFolderError, require_client_folder
 from outreach.replies import (
     ReadReply,
     answer_replies,
+    known_stops,
     messages_so_far,
     read_reply,
     remember_reply,
     reply_threads,
+    save_stops,
 )
 from outreach.roles import decide_prospect
 from outreach.rules import (
@@ -77,7 +81,8 @@ from outreach.thread_save import (
 class RunResult:
     """What one run of a day decided."""
 
-    #: None when the date had nothing new, so nothing was run or logged.
+    #: None when a run of the date had completed before, the date had nothing new since and no
+    #: queued Draft needed redrafting, so nothing was run or logged.
     run_id: int | None
     #: The name in the identity file. A stopped run may never read it, so it gives the
     #: Client folder's name instead.
@@ -92,7 +97,8 @@ class RunResult:
 
     @property
     def nothing_new(self) -> bool:
-        """Every item for the date was already processed, so nothing changed."""
+        """A run of the date had completed, every item for the date was already processed and
+        every queued Draft still held, so nothing changed or was logged."""
         return self.run_id is None
 
 
@@ -114,22 +120,38 @@ def run_day(
 ) -> RunResult:
     """Run the pipeline for one Client and one run date, and remember what it decided.
 
-    The Fact sheet is checked first, before anything else. A Fact sheet that is missing,
+    The Fact sheet is checked first, before anything else but the Client's latest run date,
+    which says which Fact changes are in force. A Fact sheet that is missing,
     empty or unparseable, or a Client file that fails validation, stops the run: an alert
     is written, the run is logged as stopped, and nothing else in memory changes. Raises
     ClientFolderError only when there is no Client folder to stop in.
 
-    Every item is processed once per run date. When every item for the date already has
-    been, the run reports nothing new: nothing is decided, changed or logged.
+    Every Prospect is processed once per run date, every Fact change once, and every reply
+    once, whichever date's file gives it: a reply a later file repeats (the same Thread and time
+    received) is not read, appended or answered again. A date with nothing to decide (no file,
+    or a business list holding only its header) is logged as a completed run with no decisions
+    until a run of it has completed, so it counts as run and the walk-through moves past it.
+    Once one has, a run finding every item for the date already processed, and every queued
+    Draft still holding, reports nothing new: nothing is decided, changed or logged.
 
-    The run works from the effective Fact sheet: the Fact sheet file with every Fact change
-    dated on or before the run date applied. Each Fact change not yet recorded is recorded
-    as a decision, naming the queued Drafts and the approved emails that used the old
-    detail. The Facts in force are kept with the run.
+    The run works from the Facts in force: the Fact sheet file with every Fact change dated on
+    or before the run date applied, or on or before the Client's latest run date when that is
+    later. So a missed earlier date run after a later one writes from the newest Facts already
+    in force, never from a detail a Fact change has replaced. Each Fact change not yet recorded
+    is recorded as a decision, naming the queued Drafts and the approved emails that used the
+    old detail. The Facts in force are kept with the run, as what every Draft it writes was
+    written from.
 
     Replies come next, before any Prospect. Each is appended to its Thread and checked for a
-    Stop: the Client's Stop keywords in code, then the Decider. A Stop Suppresses the
-    Business for good; nothing is drafted in answer. A reply naming no Thread, from a
+    Stop: the Client's Stop keywords in code, in the sender's own words, then the Decider. A Stop
+    Suppresses the Business for good; nothing is drafted in answer. Each Stop is saved as soon
+    as the run knows it, in a short write of its own, so that approval refuses the Business's
+    waiting Draft while the models are asked: those the Stop keywords catch before any model is
+    asked, and one the Decider finds as soon as it says so. The run's save at its end takes them
+    as its own: none is saved twice, none counts as a person changing its Thread meanwhile, and
+    each is decided, and its Business's waiting Draft withdrawn, as any Stop is. When a run does
+    not finish, the Stops it saved stay in force, and the next run of the date reads each such
+    reply as the Stop already saved, asking no model. A reply naming no Thread, from a
     Suppressed Business, that the Decider is unsure about, or that asks nothing, is passed to a
     person.
     Otherwise the Decider reads it against its Thread: each question the Fact sheet covers is
@@ -138,7 +160,8 @@ def run_day(
     as a Hand-off of its own. A Thread never has two Drafts waiting: a reply on a Thread with a
     Draft waiting gets one new Draft answering both, which replaces the waiting one.
 
-    Then each new Prospect is checked against the Field rules and the Guarantees; the Decider
+    Then each new Prospect is checked in code: its id (blank, repeated in the list, or naming
+    another Business's Thread), the Field rules and the Guarantees; the Decider
     judges each one that passes, and the Writer drafts a first email for each it says to.
     A first email that passes the code checks and the Reviewer is queued; one that fails
     either, and a Prospect the Decider is unsure about, goes to a person as a Hand-off.
@@ -150,29 +173,40 @@ def run_day(
     Last, every Draft queued before the run that no longer holds is withdrawn with a reason:
     its Business is Suppressed by a Stop (this run's or an earlier one) or on the
     do-not-contact list, or a row of this run's list says it no
-    longer holds (by a Field rule marked as withdrawing a queued Draft), or it used a Fact
-    this run changes. The last is redrafted from the current Facts, through the same checks
-    as any Draft: a first email to the same Prospect, a reply answering the same questions.
-    When the model gives no usable answer for a redraft, the Fact change is deferred and its
-    Draft stays queued, unapprovable, for a later run of the date.
+    longer holds (by a Field rule marked as withdrawing a queued Draft), or a Fact it used is
+    no longer in force with the detail it was written from: a Fact change this run applies
+    changed it, its detail on the Fact sheet changed otherwise (the file edited on Setup, say),
+    or it is no longer on the Fact sheet. Every run checks every queued Draft for this, whatever
+    its date brings. The last is redrafted from the Facts in force, through the same checks as
+    any Draft: a first email to the same Prospect, a reply answering the same questions; a Fact
+    no longer on the Fact sheet is not there for it. When the model gives no usable answer for
+    a redraft, its Draft stays queued, unapprovable, and is deferred for the next run: the Fact
+    change it used is, or, when it used none this run applies, a decision of its own on the
+    Draft says so.
 
     Without ``handoff_opener``, the run opens its Hand-offs itself, in the same transaction as
     everything else it saves. With one, such as the MCP server's, it hands them to it once the
     rest is saved, and the opener opens them; any it cannot open, the run opens directly.
     """
     require_client_folder(client_folder)
+    with open_memory(client_folder) as memory:
+        latest = memory.latest_run_date()
     try:
-        fact_sheet = read_fact_sheet_in_force(client_folder, run_date)
+        fact_sheet = read_fact_sheet_in_force(client_folder, max(run_date, latest or run_date))
         client = load_client(client_folder)
         inbox = read_inbox(client, run_date)
     except ClientFolderError as error:
         return _stop(client_folder, run_date, error)
+    facts = fact_sheet.details()
     with open_memory(client_folder) as memory:
         # What the run plans against: every Thread as it read it, before any model is asked.
         planned = snapshot(memory)
-        processed_replies = memory.processed(run_date, ItemKind.REPLY)
+        # A reply is read once, whichever date's file gives it: an export that overlaps the
+        # one before repeats replies already read.
+        processed_replies = memory.processed(None, ItemKind.REPLY)
         processed = memory.processed(run_date, ItemKind.PROSPECT)
         businesses = dict(planned.businesses)
+        named_threads = memory.named_threads()
         fact_changes = [
             change
             for change in fact_sheet.changes
@@ -181,34 +215,42 @@ def run_day(
         quoted = {change.fact: memory.outbox(using_fact=change.fact) for change in fact_changes}
         # Fact name -> the change this run applies to it, when the detail really changed.
         changed = {change.fact: change for change in fact_changes if change.detail != change.was}
-        waiting = _waiting(memory, planned, changed, businesses)
+        waiting = _waiting(memory, planned, facts, changed, businesses)
         replies = [reply for reply in inbox.replies if reply.id not in processed_replies]
+        reply_ids = {reply.id for reply in replies}
+        # The Stops a run that read these replies saved before it failed to finish, by reply.
+        saved = {stop.reply: stop for stop in memory.suppressions() if stop.reply in reply_ids}
         threads = reply_threads(memory, businesses, {reply.thread for reply in replies})
         open_questions = tuple(
             handoff for handoff in memory.handoffs(HandOffStatus.OPEN) if handoff.question
         )
     prospects = [prospect for prospect in inbox.prospects if prospect.id not in processed]
-    if not replies and not prospects and not fact_changes:
-        return RunResult(
-            run_id=None,
-            client_name=client.identity.name,
-            run_date=run_date,
-            status=RunStatus.COMPLETED,
-            decisions=(),
-        )
+    no_longer_hold = any(item.no_longer_in_force for item in waiting)
+    if not replies and not prospects and not fact_changes and not no_longer_hold:
+        return _nothing_to_decide(client_folder, client.identity.name, run_date, fact_sheet)
+    # A Stop is saved as soon as it is known, so that no Draft to a Business that asked to stop
+    # can be approved while the models are asked. Those code catches are saved first, before any
+    # model is asked.
+    known = known_stops(client, replies, businesses, saved)
+    save_stops(
+        client_folder, run_date, [read for read in known.values() if read.reply.id not in saved]
+    )
+    # The domain of each Business whose Stop is saved: none is saved twice.
+    stopped = {read.suppresses.domain for read in known.values() if read.suppresses is not None}
     meter = Meter(model)
-    facts = fact_sheet.details()
     # Replies come first, so that a Stop received overnight is in force before anything
     # is drafted.
     read_replies: list[ReadReply] = []
     for reply in replies:
         so_far = messages_so_far(threads, read_replies, reply.thread)
-        read = read_reply(meter, client, facts, reply, businesses, so_far)
+        read = known.get(reply.id) or read_reply(meter, client, facts, reply, businesses, so_far)
         read_replies.append(read)
-        if read.suppresses is not None:
-            businesses[read.suppresses.domain] = replace(
-                read.suppresses, state=BusinessState.SUPPRESSED
-            )
+        if (stopping := read.suppresses) is not None:
+            if stopping.domain not in stopped:
+                # A Stop the Decider found is saved as soon as it says so.
+                save_stops(client_folder, run_date, [read])
+                stopped.add(stopping.domain)
+            businesses[stopping.domain] = replace(stopping, state=BusinessState.SUPPRESSED)
     # As the Businesses stand now, so that the last step withdraws every Draft waiting for a
     # Business a Stop above Suppressed.
     waiting = [replace(item, business=businesses[item.business.domain]) for item in waiting]
@@ -219,7 +261,7 @@ def run_day(
     replaced = {withdrawal.draft.id for withdrawal in answered.withdrawals}
     waiting = [item for item in waiting if item.draft.id not in replaced]
     decisions = check_prospects(
-        prospects, client.rules.field_rules, client.do_not_contact, businesses
+        prospects, client.rules.field_rules, client.do_not_contact, businesses, named_threads
     )
     queued: list[FirstEmail] = []
     handoffs: list[_NewHandOff] = []
@@ -290,14 +332,15 @@ def run_day(
             *(read.decision for read in read_replies),
             *decisions,
             *(_withdrawal_decision(w) for w in withdrawals),
+            *_left_queued(waiting, not_redrafted, held.changed),
         ]
-        deferred = {d.item_id for d in decisions if d.outcome is Outcome.DEFERRED}
+        deferred = {(d.item_kind, d.item_id) for d in decisions if d.outcome is Outcome.DEFERRED}
         status = RunStatus.COMPLETED_WITH_DEFERRED if deferred else RunStatus.COMPLETED
         run_id = memory.add_run(run_date, status)
         memory.add_usage(run_id, usage)
         memory.add_facts_in_force(run_id, fact_sheet.facts)
         for read in read_replies:
-            requests += remember_reply(memory, run_id, run_date, read)
+            requests += remember_reply(memory, run_id, read)
         memory.mark_processed(
             run_date, ItemKind.REPLY, [read.reply.id for read in read_replies if not read.deferred]
         )
@@ -330,10 +373,12 @@ def run_day(
                 item = RunItem(run_id, ItemKind.DRAFT, str(withdrawal.draft.id))
                 requests += _enter(save, withdrawal.redraft, item)
         memory.mark_processed(
-            run_date, ItemKind.PROSPECT, [p.id for p in prospects if p.id not in deferred]
+            run_date,
+            ItemKind.PROSPECT,
+            [p.id for p in prospects if (ItemKind.PROSPECT, p.id) not in deferred],
         )
         for change in fact_changes:
-            if change.id not in deferred:
+            if (ItemKind.FACT_CHANGE, change.id) not in deferred:
                 memory.mark_processed(change.dated, ItemKind.FACT_CHANGE, [change.id])
         requests = [completed(request) for request in requests]
         if handoff_opener is None:
@@ -465,28 +510,33 @@ def _handed_off(decision: Decision, handoff: _NewHandOff) -> Decision:
 def _waiting(
     memory: Memory,
     planned: Snapshot,
+    facts: Mapping[str, str],
     changed: Mapping[str, FactChange],
     businesses: Mapping[str, Business],
 ) -> list[Waiting]:
-    """Every queued Draft, oldest first, with any Guidance it was written from, the changes this
-    run applies to Facts it used, and what redrafting it takes when there are any: for a first
-    email, its Prospect; for a reply or a Follow-up, its Thread and the questions still with a
-    person from the replies it answers."""
+    """Every queued Draft, oldest first, with any Guidance it was written from, the Facts it
+    used that are no longer in force with the detail it was written from (``facts`` are the
+    Facts in force), the changes this run applies to them, and what redrafting it takes when
+    there are any: for a first email, its Prospect; for a reply or a Follow-up, its Thread and
+    the questions still with a person from the replies it answers."""
     by_thread = {business.thread: business for business in businesses.values()}
     waiting = []
     for draft in planned.waiting.values():
         business = by_thread[draft.thread]
-        used = [changed[name] for name in draft.facts_used if name in changed]
+        no_longer = memory.facts_no_longer_in_force(draft.id, facts)
+        used = [changed[name] for name in no_longer.changed if name in changed]
         guidance = guidance_on(memory, draft.guidance)
-        if not used:
+        if not no_longer:
             waiting.append(Waiting(draft, business, used, None, guidance=guidance))
         elif draft.kind is not DraftKind.FIRST_EMAIL:
             thread = memory.thread(business.thread)
             follow_up = follow_up_questions(memory, draft.answers, guidance)
-            waiting.append(Waiting(draft, business, used, None, thread, follow_up, guidance))
+            waiting.append(
+                Waiting(draft, business, used, None, thread, follow_up, guidance, no_longer)
+            )
         else:
             prospect = memory.first_prospect(business)
-            waiting.append(Waiting(draft, business, used, prospect, guidance=guidance))
+            waiting.append(Waiting(draft, business, used, prospect, None, (), guidance, no_longer))
     return waiting
 
 
@@ -499,14 +549,15 @@ def _withdrawals(
     run_date: date,
 ) -> tuple[list[Withdrawal], dict[int, ModelError]]:
     """Every waiting Draft that no longer holds, in queue order, and the model error for each
-    that used a changed Fact but could not be redrafted.
+    that used a Fact no longer in force but could not be redrafted.
 
     One whose Business is on the do-not-contact list, or that a row of this run's list says
-    no longer holds, is withdrawn. One that used a changed Fact is withdrawn and redrafted
-    from the current Facts (a reply by the reply Writer, answering the same questions), through
-    the same checks as any Draft. When the model gives
-    no usable answer for its redraft it is left queued for a later run of the date to
-    redraft; approval refuses it meanwhile, since a Fact it used has changed.
+    no longer holds, is withdrawn. One that used a Fact no longer in force with the detail it
+    was written from is withdrawn and redrafted from the Facts in force (a reply by the reply
+    Writer, answering the same questions), through the same checks as any Draft; a Fact no
+    longer on the Fact sheet is not there for the redraft. When the model gives no usable answer
+    for its redraft it is left queued for a later run to redraft; approval refuses it
+    meanwhile, since a Fact it used no longer holds.
     """
     withdrawals = []
     not_redrafted = {}
@@ -519,17 +570,14 @@ def _withdrawals(
                 Withdrawal(item.draft, item.business, reason, changes_used=item.changes_used)
             )
             continue
-        if not item.changes_used:
+        if not item.no_longer_in_force:
             continue
         try:
             redraft = _redraft(model, client, facts, item)
         except ModelError as error:
             not_redrafted[item.draft.id] = error
             continue
-        used = "; ".join(
-            f"Used {change.fact}, which changed on {change.dated.isoformat()}"
-            for change in item.changes_used
-        )
+        used = _no_longer_held(item)
         outcome = (
             "the redraft failed its checks and went to a person: "
             f"{check_failure(redraft.checks)[1]}"
@@ -546,6 +594,58 @@ def _withdrawals(
             )
         )
     return withdrawals, not_redrafted
+
+
+def _no_longer_held(item: Waiting) -> str:
+    """Why a waiting Draft no longer holds, Fact by Fact: one a Fact change of this run changed,
+    with the change's date; one whose detail has changed since otherwise, such as by an edit of
+    the Fact sheet; and one no longer on the Fact sheet."""
+    on = {change.fact: change.dated for change in item.changes_used}
+    no_longer = item.no_longer_in_force
+    return "; ".join(
+        [
+            *(
+                f"Used {name}, which changed on {on[name].isoformat()}"
+                if name in on
+                else f"Used {name}, which has changed since it was written"
+                for name in no_longer.changed
+            ),
+            *(f"Used {name}, which is no longer on the Fact sheet" for name in no_longer.removed),
+        ]
+    )
+
+
+def _left_queued(
+    waiting: Sequence[Waiting], not_redrafted: Mapping[int, ModelError], moved: Mapping[int, str]
+) -> list[Decision]:
+    """The decision on each waiting Draft that no longer holds and is left queued, unapprovable,
+    for the next run to redraft, in queue order: its model error (``not_redrafted``), or what
+    changed on its Thread during the run (``moved``), by Draft id. A Draft that used a Fact a
+    change of this run changed has none: the change's decision names it, and is deferred."""
+    decisions = []
+    for item in waiting:
+        if not item.no_longer_in_force or item.changes_used:
+            continue
+        if (error := not_redrafted.get(item.draft.id)) is not None:
+            rule = SystemRule.MODEL_ERROR
+            why = f"not yet redrafted, so not approvable: {' '.join(str(error).split())}"
+        elif (what := moved.get(item.draft.id)) is not None:
+            rule = SystemRule.THREAD_CHANGED
+            why = f"its Thread changed during the run ({what}), so it is left for the next run"
+        else:
+            continue
+        decisions.append(
+            Decision(
+                item_kind=ItemKind.DRAFT,
+                item_id=str(item.draft.id),
+                subject=item.draft.business,
+                outcome=Outcome.DEFERRED,
+                rule=rule,
+                reason=f"{_no_longer_held(item)}; {why}",
+                role=None if error is None else error.role,
+            )
+        )
+    return decisions
 
 
 def _redraft(
@@ -649,6 +749,29 @@ def _fact_change_decision(
         rule=rule,
         reason=reason,
         role=next((error.role for _, error in not_redrafted), None),
+    )
+
+
+def _nothing_to_decide(
+    client_folder: Path, client_name: str, run_date: date, fact_sheet: FactSheet
+) -> RunResult:
+    """A run of a date with nothing to decide. Until a run of the date has completed, it is
+    logged as a completed run with no decisions, keeping the Facts in force, so the date counts
+    as run; once one has, nothing is logged and the run reports nothing new."""
+    with open_memory(client_folder) as memory, memory.transaction():
+        if any(
+            run.run_date == run_date and run.status is RunStatus.COMPLETED for run in memory.runs()
+        ):
+            run_id = None
+        else:
+            run_id = memory.add_run(run_date, RunStatus.COMPLETED)
+            memory.add_facts_in_force(run_id, fact_sheet.facts)
+    return RunResult(
+        run_id=run_id,
+        client_name=client_name,
+        run_date=run_date,
+        status=RunStatus.COMPLETED,
+        decisions=(),
     )
 
 

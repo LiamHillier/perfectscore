@@ -11,15 +11,15 @@ The business the outreach is run for, such as Perfect Score. Each Client has its
 _Avoid_: Tenant, customer, the business
 
 **Prospect**:
-One row in an incoming list: a named contact at a business, with its type, postcode, email and email source.
+One row in an incoming list: a named contact at a business, with its id, type, postcode, email and email source. Its email cell must give exactly one address, and its id must be one that no earlier row of the list and no other Business's Thread has.
 _Avoid_: Lead, contact, row
 
 **Business**:
-An organisation that could refer people, identified by its email domain. Several Prospects can belong to one Business; only one is ever contacted.
+An organisation that could refer people, identified by its email domain. A domain and its subdomains are the same Business, such as `x.example` and `mail.x.example`. Several Prospects can belong to one Business; only one is ever contacted.
 _Avoid_: Company, partner, account
 
 **Thread**:
-The whole email conversation with one Business, from the first email onward. A Thread has at most one Draft waiting at a time.
+The whole email conversation with one Business, from the first email onward, named by the id of the Prospect first drafted for. A file naming a Thread names it ignoring case and surrounding space, and one id names one Business's Thread. A Thread has at most one Draft waiting at a time.
 _Avoid_: Conversation, chain
 
 **Claimed**:
@@ -63,6 +63,9 @@ The only source of answers about the credit repair business. Anything it does no
 **Fact**:
 One named entry in the Fact sheet, such as the booking time.
 
+**Facts in force**:
+The Fact sheet as the pipeline works from it: the Fact sheet file with every dated Fact change up to the latest date run applied, so a missed earlier date run late never goes back to a detail a change replaced. A Draft holds only while every Fact it used is still in force with the detail it was written from.
+
 **Draft**:
 A proposed email in a Thread, awaiting a person's approval. It is a first email, a reply or a Follow-up, decided once when it enters its Thread. It records which Facts it used, any Guidance it was written from, and whether a person edited its text (keeping the Writer's original).
 _Avoid_: Message, email (for something not yet approved)
@@ -76,6 +79,10 @@ _Avoid_: Escalation, ticket
 
 **Hand-off topic**:
 A subject named in a Client's rules file, such as referral fees or call-backs, that is never answered from the Fact sheet: a question on one always becomes a Hand-off.
+
+**Follow-up owed**:
+An open Hand-off on a question from a reply that an approved email answered. That email told the Business a member of the team would follow up on it, so it still needs a person: a Follow-up drafted from Guidance on it, or closing it with a note when they were answered another way, such as by phone.
+_Avoid_: Open (for a Hand-off whose reply has been answered)
 
 **Guidance**:
 What a person types on a Hand-off to tell the Writer what to say. It is the person's own answer, used for that one Draft only; it never becomes a Fact.

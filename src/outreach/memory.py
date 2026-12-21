@@ -3,18 +3,24 @@
 The schema is created on open. There is no migrations tool: a table a later version
 adds is created with ``IF NOT EXISTS``, and a column a later version adds is added to an older
 file, and filled in, the first time it opens (``_migrate``).
+
+An id reaches memory as a person or an agent gave it, so it may be too large for SQLite to store
+(past its 64-bit integers): memory finds nothing by such an id, as by any other id it does not
+hold, so a lookup of it says there is no such Draft, Hand-off or run.
 """
 
 import json
+import math
 import sqlite3
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import asdict
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
+from outreach.addresses import same_business
 from outreach.checks import without_unsubscribe_line
 from outreach.domain import (
     Alert,
@@ -26,6 +32,7 @@ from outreach.domain import (
     DraftKind,
     DraftStatus,
     Fact,
+    FactsNoLongerInForce,
     Guidance,
     HandOff,
     HandOffCause,
@@ -49,6 +56,7 @@ from outreach.domain import (
     ThreadProspect,
     ThreadSummary,
     shown_fields,
+    thread_key,
 )
 from outreach.model import Role
 
@@ -144,8 +152,9 @@ CREATE TABLE IF NOT EXISTS handoffs (
     question TEXT               -- JSON: the uncovered Question it carries; NULL if none
 );
 
--- The key of every item a run has finished with. An item is processed once per run date.
--- A deferred item is not here, so the next run of its date takes it up again.
+-- The key of every item a run has finished with, under the date of that run. A Prospect is
+-- processed once per run date; a reply once, whichever date's file gives it. A deferred item is
+-- not here, so the next run of its date takes it up again.
 CREATE TABLE IF NOT EXISTS processed (
     run_date TEXT NOT NULL,
     item_kind TEXT NOT NULL,    -- an ItemKind
@@ -196,7 +205,8 @@ BEGIN
     SELECT RAISE(ABORT, 'a Thread has at most one Draft waiting');
 END;
 
--- The Fact sheet in force at each completed run: every Fact, in Fact sheet order (position).
+-- The Facts in force each completed run worked from, so every Draft it wrote was written from:
+-- every Fact, in Fact sheet order (position).
 CREATE TABLE IF NOT EXISTS facts_in_force (
     run_id INTEGER NOT NULL REFERENCES runs (id),
     position INTEGER NOT NULL,
@@ -247,6 +257,16 @@ CREATE TABLE IF NOT EXISTS drafts_outside_runs (
                                 -- "output_tokens", "cost_usd"}, in role order
 );
 
+-- The Facts in force a Draft written outside a run was written from, as facts_in_force keeps a
+-- run's: every Fact, in Fact sheet order (position). None for one written before they were kept.
+CREATE TABLE IF NOT EXISTS facts_outside_runs (
+    draft_id INTEGER NOT NULL REFERENCES drafts (id),
+    position INTEGER NOT NULL,
+    fact TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    PRIMARY KEY (draft_id, position)
+);
+
 -- For each item a run deferred, the role whose call gave no usable answer.
 CREATE TABLE IF NOT EXISTS deferred_roles (
     run_id INTEGER NOT NULL REFERENCES runs (id),
@@ -288,6 +308,16 @@ _SELECT_HANDOFFS = (
 _SELECT_MESSAGES = (
     "SELECT m.domain, m.kind, m.at, m.subject, m.text, m.draft_id, d.kind, m.reply_id"
     " FROM messages m LEFT JOIN drafts d ON d.id = m.draft_id"
+)
+
+#: Each Business's domain with a reply an approved Draft answered: one it answered a question
+#: from, or one whose Hand-off's Guidance it was written from. Takes the approved status twice.
+_SELECT_ANSWERED_REPLIES = (
+    "SELECT d.domain, json_extract(answer.value, '$.reply') FROM drafts d,"
+    " json_each(d.answers) answer WHERE d.status = ?"
+    " UNION SELECT d.domain, json_extract(h.question, '$.reply') FROM drafts d"
+    " JOIN guidance g ON g.draft_id = d.id JOIN handoffs h ON h.id = g.handoff_id"
+    " WHERE d.status = ? AND h.question IS NOT NULL ORDER BY 1, 2"
 )
 
 
@@ -356,11 +386,48 @@ def dates_decided(client_folder: Path) -> frozenset[date]:
 def open_memory(client_folder: Path) -> Iterator[Memory]:
     """Open the Client's memory, creating it on first use. Closed on leaving the block."""
     path = client_folder / DATABASE_FILE
-    with closing(sqlite3.connect(path, autocommit=True)) as connection:
+    with closing(sqlite3.connect(path, autocommit=True, factory=_Connection)) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
+        connection.create_function("same_business", 2, _same_business, deterministic=True)
         connection.executescript(_SCHEMA)
         _migrate(connection)
         yield Memory(connection)
+
+
+#: The integers SQLite stores: 64-bit, signed.
+_SQLITE_INTEGERS = range(-(2**63), 2**63)
+
+
+class _Connection(sqlite3.Connection):
+    """A connection to memory that binds an integer SQLite cannot store as infinity of the same
+    sign, instead of raising OverflowError. No integer memory holds equals it, so a lookup by an
+    id out of range finds nothing, and a row that would refer to it breaks its foreign key."""
+
+    def execute(self, sql: str, parameters: Any = (), /) -> sqlite3.Cursor:
+        if isinstance(parameters, Mapping):
+            return super().execute(sql, {name: _bound(v) for name, v in parameters.items()})
+        return super().execute(sql, [_bound(value) for value in parameters])
+
+
+def _bound(value: object) -> object:
+    if isinstance(value, int) and value not in _SQLITE_INTEGERS:
+        return math.inf if value > 0 else -math.inf
+    return value
+
+
+def _same_business(domain: str | None, other: str | None) -> bool:
+    """addresses.py's ``same_business``, as SQL asks it: a NULL domain is no Business's."""
+    return domain is not None and other is not None and same_business(domain, other)
+
+
+def _thread_at(domain: str | None, threads: dict[str, str]) -> str | None:
+    """The Thread of the Business an email domain is, from Thread by domain: its own, or the one
+    of a domain that is the same Business. None without a domain, or when no Business has one."""
+    if not domain:
+        return None
+    return threads.get(domain) or next(
+        (thread for known, thread in threads.items() if same_business(known, domain)), None
+    )
 
 
 def _migrate(connection: sqlite3.Connection) -> None:
@@ -550,16 +617,19 @@ class Memory:
         ]
 
     def mark_processed(self, run_date: date, kind: ItemKind, item_ids: Iterable[str]) -> None:
+        """Record that a run of the date has finished with these items. An item already marked,
+        such as a list's row repeating an earlier row's id, stays marked once."""
         self._db.executemany(
-            "INSERT INTO processed (run_date, item_kind, item_id) VALUES (?, ?, ?)",
+            "INSERT OR IGNORE INTO processed (run_date, item_kind, item_id) VALUES (?, ?, ?)",
             [(run_date.isoformat(), kind, item_id) for item_id in item_ids],
         )
 
-    def processed(self, run_date: date, kind: ItemKind) -> set[str]:
-        """The identifiers of the items of a kind a run of the date has finished with."""
+    def processed(self, run_date: date | None, kind: ItemKind) -> set[str]:
+        """The identifiers of the items of a kind a run of the date has finished with; with no
+        date, a run of any date."""
         rows = self._db.execute(
-            "SELECT item_id FROM processed WHERE run_date = ? AND item_kind = ?",
-            (run_date.isoformat(), kind),
+            "SELECT item_id FROM processed WHERE (?1 IS NULL OR run_date = ?1) AND item_kind = ?2",
+            (None if run_date is None else run_date.isoformat(), kind),
         )
         return {item_id for (item_id,) in rows}
 
@@ -653,10 +723,15 @@ class Memory:
         return draft_id
 
     def written_outside_run(
-        self, draft_id: int, written_at: datetime, facts_as_at: date, usage: Sequence[RoleUsage]
+        self,
+        draft_id: int,
+        written_at: datetime,
+        facts_as_at: date,
+        usage: Sequence[RoleUsage],
+        facts: Sequence[Fact],
     ) -> None:
         """Record when a Draft written outside a run was written, the run date its Fact sheet was
-        read as at, and what its calls cost."""
+        read as at, what its calls cost, and the Facts in force it was written from."""
         self._db.execute(
             "INSERT INTO drafts_outside_runs (draft_id, written_at, facts_as_at, usage)"
             " VALUES (?, ?, ?, ?)",
@@ -666,6 +741,10 @@ class Memory:
                 facts_as_at.isoformat(),
                 json.dumps([asdict(role) for role in usage]),
             ),
+        )
+        self._db.executemany(
+            "INSERT INTO facts_outside_runs (draft_id, position, fact, detail) VALUES (?, ?, ?, ?)",
+            [(draft_id, position, fact.name, fact.detail) for position, fact in enumerate(facts)],
         )
 
     def guidance_failed(self, draft_id: int, handoff_id: int, reason: str) -> None:
@@ -696,7 +775,8 @@ class Memory:
         return sorted(totals.values(), key=lambda usage: list(Role).index(usage.role))
 
     def latest_run_date(self) -> date | None:
-        """The date of the latest run, whatever its status. None before the first run."""
+        """The date of the latest run, whatever its status: the date the Facts in force are read
+        as at between runs (see ``read_fact_sheet_in_force``). None before the first run."""
         (latest,) = self._db.execute("SELECT MAX(run_date) FROM runs").fetchone()
         return None if latest is None else date.fromisoformat(latest)
 
@@ -725,26 +805,48 @@ class Memory:
         found = self._drafts("WHERE d.id = ?", (draft_id,))
         return found[0] if found else None
 
-    def facts_changed_since_written(self, draft_id: int) -> list[str]:
-        """The Facts a Draft used whose detail in force at the latest run date differs from the
-        one in force at the run that wrote it, in the order it named them. For a Draft written
-        outside a run, that is the latest run on or before the run date its Fact sheet was read
-        as at."""
-        rows = self._db.execute(
-            "SELECT used.value FROM drafts d"
-            " LEFT JOIN drafts_outside_runs o ON o.draft_id = d.id, json_each(d.facts_used) used"
-            " JOIN facts_in_force written ON written.fact = used.value AND written.run_id ="
-            "  COALESCE(d.run_id, (SELECT r.id FROM runs r WHERE r.run_date <= o.facts_as_at"
-            "  AND EXISTS (SELECT 1 FROM facts_in_force f WHERE f.run_id = r.id)"
-            "  ORDER BY r.run_date DESC, r.id DESC LIMIT 1))"
-            " JOIN facts_in_force latest ON latest.fact = used.value AND latest.run_id = ("
-            "  SELECT r.id FROM runs r WHERE EXISTS"
-            "  (SELECT 1 FROM facts_in_force f WHERE f.run_id = r.id)"
-            "  ORDER BY r.run_date DESC, r.id DESC LIMIT 1)"
-            " WHERE d.id = ? AND written.detail != latest.detail ORDER BY used.key",
+    def facts_no_longer_in_force(
+        self, draft_id: int, in_force: Mapping[str, str]
+    ) -> FactsNoLongerInForce:
+        """The Facts a Draft used that are no longer in force with the detail it was written
+        from, given the Facts in force now (``in_force``, Fact name -> detail): each that
+        ``in_force`` gives another detail, and each it no longer has. Empty for no such Draft.
+
+        A Draft a run wrote was written from the Facts in force kept with that run; one written
+        outside a run, from those kept with it, or, for one written before they were kept, from
+        those kept with the latest run on or before the run date its Fact sheet was read as at.
+        A Fact it used that the Facts it was written from lack is left out (a name that was never
+        on the Fact sheet): nothing says what it said."""
+        row = self._db.execute(
+            "SELECT d.run_id, d.facts_used, o.facts_as_at FROM drafts d"
+            " LEFT JOIN drafts_outside_runs o ON o.draft_id = d.id WHERE d.id = ?",
             (draft_id,),
+        ).fetchone()
+        if row is None:
+            return FactsNoLongerInForce()
+        run_id, facts_used, facts_as_at = row
+        if run_id is not None:
+            rows = self._db.execute(
+                "SELECT fact, detail FROM facts_in_force WHERE run_id = ?", (run_id,)
+            )
+        else:
+            rows = self._db.execute(
+                "SELECT fact, detail FROM facts_outside_runs WHERE draft_id = ?1"
+                " UNION ALL SELECT fact, detail FROM facts_in_force WHERE NOT EXISTS"
+                "  (SELECT 1 FROM facts_outside_runs WHERE draft_id = ?1) AND run_id ="
+                "  (SELECT r.id FROM runs r WHERE r.run_date <= ?2"
+                "  AND EXISTS (SELECT 1 FROM facts_in_force f WHERE f.run_id = r.id)"
+                "  ORDER BY r.run_date DESC, r.id DESC LIMIT 1)",
+                (draft_id, facts_as_at),
+            )
+        written: dict[str, str] = dict(rows.fetchall())
+        used = [name for name in dict.fromkeys(json.loads(facts_used)) if name in written]
+        return FactsNoLongerInForce(
+            changed=tuple(
+                name for name in used if name in in_force and in_force[name] != written[name]
+            ),
+            removed=tuple(name for name in used if name not in in_force),
         )
-        return [fact for (fact,) in rows]
 
     def first_prospect(self, business: Business) -> Prospect:
         """The Prospect a Business was first drafted for: the one its Thread is named by."""
@@ -946,8 +1048,9 @@ class Memory:
 
     def threads(self) -> list[ThreadSummary]:
         """One row per Business with at least one message, a queued Draft or an open Hand-off,
-        in the order the Businesses were first drafted for, each with its open Hand-offs; then
-        one per Thread with an open Hand-off that no Business has yet, in the order opened."""
+        in the order the Businesses were first drafted for, each with its open Hand-offs and the
+        replies an approved email answered; then one per Thread with an open Hand-off that no
+        Business has yet, in the order opened."""
         waiting = {draft.thread: draft for draft in self.queue()}
         handoffs: defaultdict[str, list[HandOff]] = defaultdict(list)
         for handoff in self.handoffs(HandOffStatus.OPEN):
@@ -957,6 +1060,10 @@ class Memory:
         for domain, *message in self._db.execute(f"{_SELECT_MESSAGES} ORDER BY m.id"):
             counts[domain] += 1
             latest[domain] = _message(*message)
+        answered: defaultdict[str, list[str]] = defaultdict(list)
+        approved = (DraftStatus.APPROVED, DraftStatus.APPROVED)
+        for domain, reply in self._db.execute(_SELECT_ANSWERED_REPLIES, approved):
+            answered[domain].append(reply)
         rows = self._db.execute(
             "SELECT domain, name, thread, state FROM businesses ORDER BY rowid"
         ).fetchall()
@@ -969,6 +1076,7 @@ class Memory:
                     message_count=counts[domain],
                     last_message=latest.get(domain),
                     handoffs=tuple(handoffs[thread]),
+                    answered_replies=tuple(answered[domain]),
                 )
                 for domain, name, thread, state in rows
                 if counts[domain] or thread in waiting or handoffs[thread]
@@ -1017,14 +1125,15 @@ class Memory:
         }
 
     def _thread_prospects(self, domain: str) -> tuple[ThreadProspect, ...]:
-        """Every Prospect of a Business in the order read, each with the last decision on it."""
+        """Every Prospect of a Business in the order read, each with the last decision on it:
+        those at its domain, and at one that is the same Business, such as a subdomain."""
         rows = self._db.execute(
             "SELECT p.run_date, p.fields, dec.item_kind, dec.item_id, dec.subject, dec.outcome,"
             " dec.rule, dec.reason, dec.failures FROM prospects p"
             " JOIN runs r ON r.run_date = p.run_date"
             " JOIN decisions dec ON dec.run_id = r.id AND dec.item_kind = ?"
             " AND dec.item_id = p.prospect_id"
-            " WHERE p.domain = ? ORDER BY p.rowid, dec.id",
+            " WHERE same_business(p.domain, ?) ORDER BY p.rowid, dec.id",
             (ItemKind.PROSPECT, domain),
         )
         found: dict[tuple[str, str], ThreadProspect] = {}
@@ -1076,6 +1185,22 @@ class Memory:
             domain: Business(domain, name, thread, BusinessState(state))
             for domain, name, thread, state in rows
         }
+
+    def named_threads(self) -> dict[str, Business]:
+        """Every Thread memory names, by its id, with its Business: each Business drafted for or
+        contacted, and each new one known only from a Hand-off on a Thread no Business has, open
+        or resolved, as the Threads list shows one. A new Business has no domain when no
+        Hand-off on its Thread gives one, as for a reply naming a Thread that does not exist."""
+        named = {business.thread: business for business in self.businesses().values()}
+        for handoff in self._handoffs(
+            "WHERE h.thread NOT IN (SELECT thread FROM businesses) ORDER BY h.id", ()
+        ):
+            known = named.get(handoff.thread)
+            if known is None or not known.domain:
+                business = self._new_business(handoff)
+                if known is None or business.domain:
+                    named[handoff.thread] = business
+        return named
 
     def queue(self) -> list[Draft]:
         """The queued Drafts, oldest first."""
@@ -1297,12 +1422,20 @@ class Memory:
                 case ItemKind.PROSPECT:
                     prospect = prospects.get(decision.item_id)
                     domain = None if prospect is None else prospect.domain
-                    thread = threads.get(domain or "") or on_handoffs.get(key)
+                    thread = _thread_at(domain, threads) or on_handoffs.get(key)
                     shown = () if prospect is None else shown_fields(prospect)
                     rows.append(RunDecision(decision, thread, fields=shown))
                 case ItemKind.REPLY:
+                    # A reply's identifier starts with the Thread as its file named it, which
+                    # may differ from the Thread's own id in case.
                     thread = next(
-                        (name for name in names if decision.item_id.startswith(f"{name} ")), None
+                        (
+                            name
+                            for name in names
+                            if decision.item_id[len(name) : len(name) + 1] == " "
+                            and thread_key(decision.item_id[: len(name)]) == thread_key(name)
+                        ),
+                        None,
                     )
                     received = None if thread is None else decision.item_id[len(thread) + 1 :]
                     rows.append(RunDecision(decision, thread, received_at=_received_at(received)))

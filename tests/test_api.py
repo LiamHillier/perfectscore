@@ -380,6 +380,23 @@ def test_an_edit_that_fails_a_code_check_is_refused_with_its_reason_and_changes_
     assert (written["draft"]["text"], written["draft"]["edited_at"]) == (b01.text, None)
 
 
+def test_an_edit_too_long_to_be_a_drafts_body_is_refused_with_its_reason_and_changes_nothing(
+    api: TestClient, day_1: list[Draft]
+) -> None:
+    b01 = draft_for(day_1, "B-01")
+    huge = f"{EDITED_BODY}\n\n{'x' * 5_000_000}"
+
+    response = api.post(f"{CLIENT}/drafts/{b01.id}/edit", json={"body": huge})
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": f"The new body is {len(huge):,} characters long; a Draft's body can be at most "
+        "10,000"
+    }
+    [written] = api.get(f"{CLIENT}/threads/B-01").json()["drafts"]
+    assert (written["draft"]["text"], written["draft"]["edited_at"]) == (b01.text, None)
+
+
 def test_editing_a_draft_that_is_no_longer_waiting_is_refused(
     api: TestClient, day_1: list[Draft], perfect_score: Path
 ) -> None:

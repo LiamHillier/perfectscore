@@ -28,7 +28,7 @@ Eight tools read, as the dashboard and the command line read, and change nothing
 | Tool | Arguments | What it answers |
 |---|---|---|
 | `list_clients` | none | Every Client: the folder name the other tools take as `client`, and the name and short line its identity file gives. |
-| `list_threads` | `client` | One row per Business with a message, or a Draft waiting, in its Thread: where it stands (Claimed, Contacted or Suppressed), the Draft waiting for approval, its message count and latest message, and its open Hand-offs. |
+| `list_threads` | `client` | One row per Business with a message, or a Draft waiting, in its Thread: where it stands (Claimed, Contacted or Suppressed), the Draft waiting for approval, its message count and latest message, its open Hand-offs, and the replies an approved email answered (a follow-up is owed on an open Hand-off on a question from one of them). |
 | `read_thread` | `client`, `thread` | One Thread whole: its messages, every Draft written for it with why, each of the Business's Prospects with what a run decided and why, its Hand-offs open and resolved, and the Stop that Suppressed it, if one did. A logged contact's Thread is its email domain. |
 | `list_approval_queue` | `client` | Every Draft waiting for approval, oldest first, with its text, the Facts it used and every check it was put through. |
 | `list_hand_offs` | `client` | The open Hand-offs, oldest first, each with why it came to a person and any Guidance given on it. |
@@ -42,7 +42,7 @@ Two tools record:
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `log_contact` | `client`, `email` (an address or just its domain), `business`, `summary` (one line) | Records a contact with a Business made outside the pipeline. The Business becomes Contacted, so no run ever drafts for it. Refused, with the reason, for a Business that is Suppressed, on the do-not-contact list, or already Claimed or Contacted. |
+| `log_contact` | `client`, `email` (an address, a bare domain or `@domain`), `business`, `summary` (one line) | Records a contact with a Business made outside the pipeline. The Business becomes Contacted, so no run ever drafts for it; a domain and its subdomains are one Business. Refused, with the reason, for a Business that is Suppressed, on the do-not-contact list, or already Claimed or Contacted, and for a cell holding two addresses. |
 | `create_hand_off` | `client`, `thread`, `summary` (one line); `business` only when no Business has that Thread yet | Opens a Hand-off on a Thread for a person to act on. It shows on the dashboard's Threads screen and in `outreach handoffs`. The other optional arguments (`cause`, `run_id`, `item_kind`, `item_id`, `draft_id`, `question`) are for the pipeline's own Hand-offs; an agent leaves them out. |
 
 Every tool goes through the core's public interface, so the Guarantees hold. No tool approves a Draft or writes to the Outbox: approving stays with a person, on the dashboard or the command line.

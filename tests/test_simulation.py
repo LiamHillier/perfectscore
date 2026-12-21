@@ -132,6 +132,47 @@ def test_a_date_whose_run_deferred_an_item_stays_next_until_a_run_takes_it_up(
     assert read_simulation(perfect_score).next_date == DAY_2
 
 
+def test_a_date_with_nothing_in_it_is_run_once_and_the_walk_through_moves_past_it(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    header = "biz_id,business,type,suburb,postcode,contact_role,email,email_source,status,notes"
+    day_3, day_4 = date(2026, 12, 23), date(2026, 12, 24)
+    # An export of an empty day: a business list holding only its header.
+    (perfect_score / "inbox" / "2026-12-23").mkdir()
+    (perfect_score / "inbox" / "2026-12-23" / "prospects.csv").write_text(
+        f"{header}\n", encoding="utf-8"
+    )
+    (perfect_score / "inbox" / "2026-12-24").mkdir()
+    (perfect_score / "inbox" / "2026-12-24" / "prospects.csv").write_text(
+        f"{header}\nZ-01,Zeta Motors,car dealer,Southport,4215,manager,sales@zeta.example,"
+        "website,active,\n",
+        encoding="utf-8",
+    )
+    run_next_date(perfect_score, model)
+    run_next_date(perfect_score, model)
+    model.requests.clear()
+
+    empty = run_next_date(perfect_score, model)
+
+    assert (empty.run_date, empty.status, empty.decisions) == (day_3, RunStatus.COMPLETED, ())
+    assert not empty.nothing_new
+    assert model.requests == []
+    assert (list_runs(perfect_score)[-1].run_date, list_runs(perfect_score)[-1].status) == (
+        day_3,
+        RunStatus.COMPLETED,
+    )
+    assert read_simulation(perfect_score).next_date == day_4
+
+    runs = list_runs(perfect_score)
+    assert run_day(perfect_score, day_3, model).nothing_new
+    assert list_runs(perfect_score) == runs
+
+    later = run_next_date(perfect_score, model)
+
+    assert (later.run_date, [d.item_id for d in later.decisions]) == (day_4, ["Z-01"])
+    assert read_simulation(perfect_score).next_date is None
+
+
 # --- Run 3: the last date again without the Fact sheet ---------------------------------------
 
 

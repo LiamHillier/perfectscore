@@ -16,6 +16,7 @@ from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
 
+from outreach.addresses import AddressProblem, read_domain
 from outreach.domain import Fact, FactChange, FactSheet, Prospect, Reply
 from outreach.own_files import (
     DO_NOT_CONTACT_FILE,
@@ -121,6 +122,12 @@ def read_fact_sheet_in_force(folder: Path, run_date: date) -> FactSheet:
     applied in date order, and in file order within a date. The Fact sheet file is never
     rewritten.
 
+    The Facts in force are this as at the Client's latest run date: what approval checks a Draft
+    against, what drafting from Guidance writes from, and what Setup shows. A run reads it as at
+    the later of its own run date and the Client's latest run date, so a Fact change a run has
+    applied stays applied: a missed earlier date run after a later one works from the newest
+    Facts already in force, never from a detail a Fact change has replaced.
+
     Raises ClientFolderError as :func:`read_fact_sheet` does, and when a Fact changes file
     cannot be used: one that cannot be read as text, does not parse, or changes a Fact the Fact
     sheet does not have.
@@ -183,7 +190,9 @@ def _parse_facts(text: str, path: Path, columns: tuple[str, str]) -> dict[str, s
 
 @dataclass(frozen=True)
 class DoNotContactEntry:
-    """One Business on the do-not-contact list, by its lower-cased email domain."""
+    """One Business on the do-not-contact list, by its lower-cased email domain. The domain
+    stands for its subdomains too, and for the domains it is a subdomain of: they are the same
+    Business."""
 
     domain: str
     #: When it was added, from the list's optional ``added`` column (YYYY-MM-DD). None when the
@@ -197,16 +206,28 @@ def read_do_not_contact(folder: Path) -> frozenset[str]:
 
 
 def read_do_not_contact_list(folder: Path) -> tuple[DoNotContactEntry, ...]:
-    """The Client's do-not-contact list, read fresh, in file order. Raises ClientFolderError
-    naming the problem when it cannot be read as text or has no ``email_domain`` column."""
+    """The Client's do-not-contact list, read fresh, in file order. An entry may be a domain,
+    ``@domain`` or an email address: each counts as its domain, as addresses.py reads one. A
+    blank entry is passed over.
+
+    Raises ClientFolderError naming the problem when it cannot be read as text, has no
+    ``email_domain`` column, or has an entry that names no one domain: one the list could not
+    honour is never passed over."""
     path = folder / DO_NOT_CONTACT_FILE
     domain_column, added_column = DO_NOT_CONTACT_COLUMNS
-    rows = _rows(read_text(path), path, [domain_column], optional=[added_column])
-    return tuple(
-        DoNotContactEntry(domain=domain, added=_date_or_none(row[added_column]))
-        for row in rows
-        if (domain := row[domain_column].lower())
-    )
+    entries = []
+    for row in _rows(read_text(path), path, [domain_column], optional=[added_column]):
+        if not (written := row[domain_column].strip()):
+            continue
+        domain = read_domain(written)
+        if domain is AddressProblem.SEVERAL:
+            raise ClientFolderError(
+                path, f'"{written}" holds more than one email address: give each its own row'
+            )
+        if isinstance(domain, AddressProblem):
+            raise ClientFolderError(path, f'"{written}" is not an email domain or address')
+        entries.append(DoNotContactEntry(domain=domain, added=_date_or_none(row[added_column])))
+    return tuple(entries)
 
 
 def _date_or_none(text: str) -> date | None:
@@ -235,6 +256,8 @@ def read_business_list(
 def read_replies(folder: Path, run_date: date) -> tuple[Reply, ...]:
     """Every reply in a run date's replies file, in file order; none when the date has none. A
     repeat of a Thread and time is told apart by a number, so each reply has its own identifier.
+    The message is the header's last column, so a message an export left unquoted is read whole:
+    a row's fields beyond the header are the rest of its message, split at its commas.
     Raises ClientFolderError naming the file when it cannot be read as text, lacks a column, or
     gives a reply's time without its UTC offset."""
     path = inbox_folder(folder, run_date) / REPLIES_FILE
@@ -242,7 +265,9 @@ def read_replies(folder: Path, run_date: date) -> tuple[Reply, ...]:
         return ()
     replies = []
     seen: Counter[str] = Counter()
-    for number, row in enumerate(_rows(read_text(path), path, list(REPLY_COLUMNS)), 1):
+    message_column = REPLY_COLUMNS[-1]
+    rows = _rows(read_text(path), path, list(REPLY_COLUMNS), rest_in=message_column)
+    for number, row in enumerate(rows, 1):
         try:
             received_at = datetime.fromisoformat(row["received_at"])
         except ValueError:
@@ -267,22 +292,35 @@ def read_replies(folder: Path, run_date: date) -> tuple[Reply, ...]:
 
 
 def _rows(
-    text: str, path: Path, columns: list[str], optional: Sequence[str] = ()
+    text: str,
+    path: Path,
+    columns: list[str],
+    optional: Sequence[str] = (),
+    rest_in: str | None = None,
 ) -> list[dict[str, str]]:
     """Every row of a CSV file's text, each value stripped. The named columns must be present;
-    an optional column that is absent reads as blank."""
+    an optional column that is absent reads as blank.
+
+    A row's fields beyond the header are left out, unless ``rest_in`` names the header's last
+    column: then they are joined back into it with the commas they were split on, so a free-text
+    last column with an unquoted comma is read whole."""
     reader = csv.DictReader(io.StringIO(text), restval="")
     header = reader.fieldnames or []
     missing = [column for column in columns if column not in header]
     if missing:
         raise ClientFolderError(path, f"no column {', '.join(map(repr, missing))}")
-    return [
-        {
-            **{column: (row[column] or "").strip() for column in columns},
-            **{column: (row.get(column) or "").strip() for column in optional},
-        }
-        for row in reader
-    ]
+    last = rest_in if header and header[-1] == rest_in else None
+    rows = []
+    for row in reader:
+        if last is not None and (rest := row.get(None)):
+            row[last] = ",".join([row[last] or "", *rest])
+        rows.append(
+            {
+                **{column: (row[column] or "").strip() for column in columns},
+                **{column: (row.get(column) or "").strip() for column in optional},
+            }
+        )
+    return rows
 
 
 # --- As Setup shows them ---------------------------------------------------------------------

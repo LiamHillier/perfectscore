@@ -42,6 +42,17 @@ export function handOffsToAnswer(row: ThreadRow): HandOff[] {
   return row.handoffs.filter((handOff) => handOff.status === 'open' && !answered.has(handOff.id))
 }
 
+/**
+ * A follow-up is owed on an open Hand-off on a question from a reply an approved email answered:
+ * that email told the Business a member of the team would follow up on it. It needs a person
+ * until a follow-up is drafted from it and approved, or it is closed with a note. `answered` is
+ * every reply an approved email on its Thread answered.
+ */
+export function followUpOwed(handOff: HandOff, answered: ReadonlySet<string>): boolean {
+  const reply = handOff.question?.reply
+  return handOff.status === 'open' && reply !== undefined && answered.has(reply)
+}
+
 /** Something on the Thread needs a person: a Draft waiting, or a Hand-off to answer. */
 export function needsYou(row: ThreadRow): boolean {
   return hasDraftWaiting(row) || handOffsToAnswer(row).length > 0
@@ -228,8 +239,12 @@ export const HAND_OFF_CAUSES: Record<
   },
 }
 
-/** The pill naming what a Hand-off is about: its Hand-off topic, or else what caused it. */
-export function handOffPill(handOff: HandOff): { label: string; tone: Tone } {
+/**
+ * The pill naming what a Hand-off is about: its Hand-off topic, or else what caused it. A
+ * Hand-off a follow-up is owed on is named by that instead, in the list and in its Thread alike.
+ */
+export function handOffPill(handOff: HandOff, owed = false): { label: string; tone: Tone } {
+  if (owed) return { label: 'Follow-up owed', tone: 'amber' }
   const topic = handOff.question?.topic
   if (topic) return { label: sentence(topic), tone: 'amber' }
   return HAND_OFF_CAUSES[handOff.cause].pill
@@ -237,10 +252,11 @@ export function handOffPill(handOff: HandOff): { label: string; tone: Tone } {
 
 /**
  * The pills on a row: a Draft waiting, or else where the Business stands when nothing on it
- * waits for an answer; then one for each Hand-off to answer.
+ * waits for an answer; then one for each Hand-off to answer, or a follow-up owed on it.
  */
 export function rowPills(row: ThreadRow): { label: string; tone: Tone }[] {
   const toAnswer = handOffsToAnswer(row)
+  const answered = new Set(row.answered_replies)
   const pills: { label: string; tone: Tone }[] = []
   if (row.waiting_draft !== null) pills.push({ label: 'Draft waiting', tone: 'green' })
   else if (toAnswer.length === 0) {
@@ -249,7 +265,7 @@ export function rowPills(row: ThreadRow): { label: string; tone: Tone }[] {
   }
   const seen = new Set<string>()
   for (const handOff of toAnswer) {
-    const pill = handOffPill(handOff)
+    const pill = handOffPill(handOff, followUpOwed(handOff, answered))
     if (!seen.has(pill.label)) pills.push(pill)
     seen.add(pill.label)
   }

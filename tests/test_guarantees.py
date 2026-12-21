@@ -47,7 +47,9 @@ def test_a_guarantee_holds_with_no_field_rules_at_all(
     assert (decision.outcome, decision.rule) == (Outcome.SKIP, rule)
 
 
-@pytest.mark.parametrize("email", ["", "not-an-address", "someone@"])
+@pytest.mark.parametrize(
+    "email", ["", "not-an-address", "someone@", "office@localhost", "brisbanemortgage.example"]
+)
 def test_a_prospect_without_an_email_domain_is_never_eligible(
     perfect_score: Path, model: FakeModel, email: str
 ) -> None:

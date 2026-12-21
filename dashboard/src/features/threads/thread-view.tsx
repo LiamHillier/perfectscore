@@ -31,7 +31,9 @@ import {
   handOffAction,
   handOffExplanation,
   handOffState,
+  type HandOffState,
   handOffWhy,
+  leftOutLine,
   type Message,
   openedBy,
   paragraphs,
@@ -44,10 +46,11 @@ import {
   type ThreadDraft,
   threadAddress,
   timeline,
+  type TimelineItem,
 } from './thread'
 
-/** One Thread: its messages in order under date markers, then its Draft, and beside them the
- * Business and how the Draft was made. */
+/** One Thread: its messages in order under date markers, then what waits for a person (its open
+ * Hand-offs, then its Draft), and beside them the Business and how the Draft was made. */
 export function ThreadView({
   thread: name,
   decided,
@@ -62,6 +65,7 @@ export function ThreadView({
   const { data: thread, error } = useQuery(clientQueries.thread(client, name))
   const runs = useQuery(clientQueries.runs(client)).data?.runs
   const runDates = new Map(runs?.map((run) => [run.run_id, run.run_date]))
+  const waitingHeading = useId()
 
   if (error) {
     return (
@@ -75,13 +79,73 @@ export function ThreadView({
   }
 
   const shown = shownDraft(thread, decided)
-  const items = timeline(thread, shown, runDates)
+  const { items, waiting } = timeline(thread, shown, runDates, decided)
   const open = thread.handoffs.filter((handOff) => handOff.status === 'open')
   const latestEmail = thread.messages.findLast((message) => message.kind === 'email')
   const aboutEmail =
     shown === undefined && latestEmail
       ? thread.drafts.find((written) => written.draft.id === latestEmail.draft_id)
       : undefined
+
+  const show = (item: TimelineItem) => {
+    switch (item.kind) {
+      case 'date':
+        return (
+          <div key={item.key} className="self-center">
+            <Pill>{item.label}</Pill>
+          </div>
+        )
+      case 'email':
+        return (
+          <EmailCard
+            key={item.key}
+            clientName={clientName}
+            businessName={thread.business.name}
+            message={item.message}
+            folded={item.folded}
+            marks={item.marks}
+          />
+        )
+      case 'earlier':
+        return <EarlierDraftCard key={item.key} clientName={clientName} draft={item.written.draft} />
+      case 'failed':
+        return <FailedDraftCard key={item.key} clientName={clientName} draft={item.draft} />
+      case 'handoff':
+        switch (item.state) {
+          case 'open':
+          case 'follow-up owed':
+            return (
+              <HandOffCard
+                key={item.key}
+                thread={thread}
+                handOff={item.handOff}
+                state={item.state}
+                failedAbove={item.failedAbove}
+                marked={item.marked}
+              />
+            )
+          case 'answered':
+            return <AnsweredHandOff key={item.key} thread={thread} handOff={item.handOff} />
+          case 'resolved':
+            return <ResolvedHandOff key={item.key} handOff={item.handOff} />
+        }
+        return null
+      case 'stop':
+        return <StopCard key={item.key} />
+      case 'draft':
+        return (
+          <DraftCard
+            key={item.key}
+            clientName={clientName}
+            unsubscribeLine={thread.unsubscribe_line}
+            written={item.written}
+            leftOut={leftOutLine(thread, item.written.draft)}
+            decided={decided.get(item.written.draft.id)}
+            onDecided={onDecided}
+          />
+        )
+    }
+  }
 
   // With room for both (the design's 440px and 280px), the Thread and the panel beside it each
   // scroll on their own. Without it the panel goes under the Thread and they scroll together.
@@ -96,74 +160,18 @@ export function ThreadView({
               </div>
               <h2 className="serif mt-1 mb-0 text-30">{thread.business.name}</h2>
             </div>
-            {items.map((item) => {
-              switch (item.kind) {
-                case 'date':
-                  return (
-                    <div key={item.key} className="self-center">
-                      <Pill>{item.label}</Pill>
-                    </div>
-                  )
-                case 'email':
-                  return (
-                    <EmailCard
-                      key={item.key}
-                      clientName={clientName}
-                      businessName={thread.business.name}
-                      message={item.message}
-                      folded={item.folded}
-                      marks={item.marks}
-                    />
-                  )
-                case 'earlier':
-                  return (
-                    <EarlierDraftCard
-                      key={item.key}
-                      clientName={clientName}
-                      draft={item.written.draft}
-                    />
-                  )
-                case 'failed':
-                  return (
-                    <FailedDraftCard
-                      key={item.key}
-                      clientName={clientName}
-                      draft={item.draft}
-                    />
-                  )
-                case 'handoff':
-                  switch (item.state) {
-                    case 'open':
-                      return (
-                        <HandOffCard
-                          key={item.key}
-                          thread={thread}
-                          handOff={item.handOff}
-                          failedAbove={item.failedAbove}
-                          marked={item.marked}
-                        />
-                      )
-                    case 'answered':
-                      return <AnsweredHandOff key={item.key} thread={thread} handOff={item.handOff} />
-                    case 'resolved':
-                      return <ResolvedHandOff key={item.key} handOff={item.handOff} />
-                  }
-                  return null
-                case 'stop':
-                  return <StopCard key={item.key} />
-                case 'draft':
-                  return (
-                    <DraftCard
-                      key={item.key}
-                      clientName={clientName}
-                      unsubscribeLine={thread.unsubscribe_line}
-                      written={item.written}
-                      decided={decided.get(item.written.draft.id)}
-                      onDecided={onDecided}
-                    />
-                  )
-              }
-            })}
+            {items.map(show)}
+            {waiting.length > 0 && (
+              <section
+                aria-labelledby={waitingHeading}
+                className="flex flex-col gap-4 border-t border-line pt-5"
+              >
+                <h3 id={waitingHeading} className="m-0 text-13 font-semibold text-ink">
+                  Waiting for you
+                </h3>
+                {waiting.map(show)}
+              </section>
+            )}
             {shown === undefined && open.length === 0 && (
               <p className="m-0 text-13 text-fg-muted">
                 {thread.messages.at(-1)?.kind === 'email' ? 'No reply yet. ' : ''}Nothing is waiting
@@ -281,16 +289,20 @@ function Marked({ text, marks }: { text: string; marks: string[] }) {
   )
 }
 
+/** The Draft shown: waiting, with its actions and what it leaves out for an open Hand-off above
+ * them, or decided here, with its result. */
 function DraftCard({
   clientName,
   unsubscribeLine,
   written,
+  leftOut,
   decided,
   onDecided,
 }: {
   clientName: string
   unsubscribeLine: string
   written: ThreadDraft
+  leftOut: string | null
   decided: Decided | undefined
   onDecided: (draftId: number, result: Decided) => void
 }) {
@@ -362,6 +374,9 @@ function DraftCard({
               </span>
               <span className="text-14 text-danger-deep">{decided.reason}</span>
             </div>
+          )}
+          {waiting && leftOut && (
+            <p className="m-0 rounded bg-warn-bg px-3.5 py-3 text-13 text-warn-deep">{leftOut}</p>
           )}
           {waiting ? (
             <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 border-t border-line pt-3.5">
@@ -680,18 +695,21 @@ function FailedDraftCard({ clientName, draft }: { clientName: string; draft: Dra
 }
 
 /**
- * An open Hand-off: why it came to a person, and one box with two actions. The first drafts from
- * the text as Guidance; the second closes the Hand-off with the text as its note, after asking.
- * Both need text. A refusal or a model error shows beside the actions, and the text stays.
+ * An open Hand-off, or one a follow-up is owed on: why it came to a person and what an email said
+ * about it, and one box with two actions. The first drafts from the text as Guidance; the second
+ * closes the Hand-off with the text as its note, after asking. Both need text. A refusal or a
+ * model error shows beside the actions, and the text stays.
  */
 function HandOffCard({
   thread,
   handOff,
+  state,
   failedAbove,
   marked,
 }: {
   thread: Thread
   handOff: HandOff
+  state: HandOffState
   failedAbove: boolean
   marked: boolean
 }) {
@@ -704,7 +722,7 @@ function HandOffCard({
   const [problem, setProblem] = useState<{ title: string; reason: string }>()
   const id = useId()
   const action = handOffAction(thread, handOff)
-  const pill = handOffPill(handOff)
+  const pill = handOffPill(handOff, state === 'follow-up owed')
   const pending = drafting.isPending || closing.isPending
   const empty = text.trim() === ''
 
@@ -749,7 +767,7 @@ function HandOffCard({
         <span className="text-12 font-medium text-ink">Hand-off · for you</span>
         <Pill tone={pill.tone}>{pill.label}</Pill>
       </div>
-      <h3 className="serif m-0 text-24 font-normal">{handOff.summary}</h3>
+      <h4 className="serif m-0 text-24 font-normal">{handOff.summary}</h4>
       <p className="m-0 text-13 leading-5 text-fg-secondary">
         {handOffExplanation(thread, handOff, { marked, failedAbove })}
       </p>

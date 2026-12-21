@@ -7,9 +7,9 @@ one transaction, which first compares every Thread with the snapshot. Through th
 :class:`ThreadSave` it yields:
 
 - a Thread that changed since the snapshot (its waiting Draft approved, rejected, withdrawn or
-  edited, a Draft queued on it, or its Business drafted for or contacted) takes no new Draft. The
-  caller sees what changed first, as one line; a run defers what it planned for the Thread, and
-  drafting from Guidance is refused.
+  edited, a Draft queued on it, or its Business drafted for or contacted, at its domain or one
+  that is the same Business) takes no new Draft. The caller sees what changed first, as one
+  line; a run defers what it planned for the Thread, and drafting from Guidance is refused.
 - a Draft that passed its checks is queued. When a Draft is waiting on its Thread it takes its
   place: the waiting one is withdrawn first, then the new one added. A Thread never has two
   Drafts waiting, and a second one is refused.
@@ -29,7 +29,10 @@ one transaction, which first compares every Thread with the snapshot. Through th
   kind out again: an email approved from the Draft, and its Outbox entry, carry the same kind.
 
 A Draft the run withdraws because it no longer holds (its Business Suppressed, a Fact it used
-changed) goes through :meth:`ThreadSave.withdraw`, before any Draft written in its place enters.
+no longer in force with the detail it was written from) goes through :meth:`ThreadSave.withdraw`,
+before any Draft written in its place enters. A Business Suppressed since the snapshot is no
+change to its Thread: only a run Suppresses one, saving the Stop as soon as it knows it, and that
+run withdraws the Draft waiting there itself.
 
 The interface is :func:`snapshot` before the model calls, :func:`saving` after, and the
 ``change``, ``enter`` and ``withdraw`` of the :class:`ThreadSave` it yields. It is internal to
@@ -41,11 +44,13 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime
 
+from outreach.addresses import same_business
 from outreach.domain import (
     Business,
     Draft,
     DraftKind,
     DraftStatus,
+    Fact,
     HandOffRequest,
     ItemKind,
     MessageKind,
@@ -105,13 +110,16 @@ class RunItem:
 @dataclass(frozen=True)
 class OutsideRun:
     """A Draft written outside a run, from the Guidance a person gave on a Hand-off: when, the run
-    date its Fact sheet was read as at, and what writing and checking it cost. A failed one is
-    recorded on that Hand-off."""
+    date its Fact sheet was read as at, what writing and checking it cost, and the Facts in force
+    it was written from, which say whether it still holds. A failed one is recorded on that
+    Hand-off."""
 
     handoff_id: int
     written_at: datetime
     facts_as_at: date
     usage: tuple[RoleUsage, ...]
+    #: In Fact sheet order.
+    facts: tuple[Fact, ...]
 
 
 @dataclass(frozen=True)
@@ -136,8 +144,15 @@ class ThreadSave:
         self._changes = changes
 
     def change(self, domain: str) -> Change | None:
-        """What changed on a Business's Thread since the snapshot; None when nothing did."""
-        return self._changes.get(domain)
+        """What changed on a Business's Thread since the snapshot; None when nothing did. A
+        domain and its subdomains are one Business (addresses.py's ``same_business``), so a
+        Business drafted for or contacted at either is a change to both."""
+        if (change := self._changes.get(domain)) is not None:
+            return change
+        return next(
+            (change for changed, change in self._changes.items() if same_business(changed, domain)),
+            None,
+        )
 
     def enter(
         self,
@@ -155,7 +170,7 @@ class ThreadSave:
         and ValueError when this one passed, a Draft is waiting and no ``replacing`` says why it
         goes: a Thread never has two Drafts waiting.
         """
-        if (change := self._changes.get(email.domain)) is not None:
+        if (change := self.change(email.domain)) is not None:
             raise ThreadChangedError(change)
         failed = bool(email.failed)
         replaced = None
@@ -191,7 +206,11 @@ class ThreadSave:
         handoff = None
         if isinstance(written_for, OutsideRun):
             self._memory.written_outside_run(
-                draft_id, written_for.written_at, written_for.facts_as_at, written_for.usage
+                draft_id,
+                written_for.written_at,
+                written_for.facts_as_at,
+                written_for.usage,
+                written_for.facts,
             )
             if failed:
                 reason = check_failure(email.checks)[1]
@@ -225,8 +244,9 @@ class ThreadSave:
 
     def withdraw(self, draft: Draft, reason: str) -> bool:
         """Withdraw a Draft that no longer holds, such as one whose Business was Suppressed or
-        that used a Fact that changed, whatever a person did to it meanwhile. Returns whether it
-        was still waiting: one that is not is left as it is."""
+        that used a Fact no longer in force with the detail it was written from, whatever a
+        person did to it meanwhile. Returns whether it was still waiting: one that is not is left
+        as it is."""
         return self._memory.withdraw_draft(draft.id, reason)
 
     def _draft(self, draft_id: int) -> Draft:

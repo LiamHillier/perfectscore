@@ -315,6 +315,25 @@ def test_the_writer_of_a_mixed_reply_is_told_what_a_team_member_will_follow_up_o
     assert "How quickly they can be seen" in blocks["questions to answer"]
 
 
+def test_the_reviewer_of_a_mixed_reply_is_told_what_a_team_member_will_follow_up_on(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    """Saying that a member of the team will follow up on referral fees names them: told which
+    questions are followed up, the Reviewer does not read that as a claim that they are paid."""
+    day_1_approved(perfect_score, model)
+    model.script(Role.DECIDER, asked(WHAT_WE_DO, HOW_QUICKLY, REFERRAL_FEES), matching=B01_REPLY)
+    model.script(Role.WRITER, B01_ANSWER, matching=B01_REPLY)
+    model.requests.clear()
+
+    run_day(perfect_score, DAY_2, model)
+
+    [review] = [r for r in model.requests_for(Role.REVIEWER) if "On referral fees" in r.user]
+    blocks = {block.label: block.text for block in review.data}
+    assert "Whether Perfect Score pays referral fees" in blocks["for a person"]
+    assert "How quickly they can be seen" not in blocks["for a person"]
+    assert '"for a person" data block' in review.system
+
+
 def test_a_reply_the_decider_is_unsure_about_goes_to_a_person(
     perfect_score: Path, model: FakeModel
 ) -> None:
@@ -752,6 +771,34 @@ def test_a_reply_answered_before_a_later_stop_in_the_same_run_is_not_answered(
     assert stop.outcome is Outcome.STOP
     assert "B-03" not in [draft.thread for draft in list_queue(perfect_score)]
     assert [h for h in list_handoffs(perfect_score) if h.thread == "B-03"] == []
+
+
+def test_a_reply_a_later_dates_file_repeats_is_not_read_appended_or_answered_again(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    day_2_answered(perfect_score, model)
+    thread, queue, handoffs = (
+        read_thread(perfect_score, "B-01"),
+        list_queue(perfect_score),
+        list_handoffs(perfect_score),
+    )
+    # Day 3's export overlaps Day 2's: it repeats B-01's reply, then brings a new one.
+    add_reply(perfect_score, DAY_3, "B-01", "2026-12-21T13:20+10:00", B01_REPLY)
+    add_reply(perfect_score, DAY_3, "B-14", "2026-12-23T09:00+10:00", "Thanks.")
+    model.requests.clear()
+
+    result = run_day(perfect_score, DAY_3, model)
+
+    assert [(d.item_kind, d.item_id) for d in result.decisions] == [
+        (ItemKind.REPLY, "B-14 2026-12-23T09:00+10:00")
+    ]
+    assert not any(B01_REPLY in request.user for request in model.requests)
+    assert read_thread(perfect_score, "B-01") == thread
+    assert list_queue(perfect_score) == queue
+    assert [h for h in list_handoffs(perfect_score) if h.thread == "B-01"] == [
+        h for h in handoffs if h.thread == "B-01"
+    ]
+    assert run_day(perfect_score, DAY_3, model).nothing_new
 
 
 def test_a_reply_on_a_thread_whose_first_email_still_waits_replaces_it_with_one_that_introduces(

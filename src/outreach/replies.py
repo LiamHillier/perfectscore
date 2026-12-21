@@ -1,9 +1,16 @@
-"""Replies, as a run reads them: each is checked for a Stop, read by the Decider, and
-answered from the Fact sheet or passed to a person."""
+"""Replies, as a run reads them: each is matched to its Thread, checked for a Stop, read by the
+Decider, and answered from the Fact sheet or passed to a person. A Stop is saved on its own, as
+soon as the run knows it (:func:`known_stops`, then :func:`save_stops`); the rest is remembered
+with the run.
+
+A reply names its Thread by the Thread's id, which is matched trimmed and ignoring case
+(``thread_key``): ``x-1`` is Thread ``X-1``. A reply naming no Thread matches none. Once matched,
+everything a reply opens is on its Thread as the Thread names itself."""
 
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from datetime import date
+from pathlib import Path
 
 from outreach.client import Client
 from outreach.domain import (
@@ -19,7 +26,9 @@ from outreach.domain import (
     Outcome,
     Question,
     Reply,
+    Suppression,
     Thread,
+    thread_key,
 )
 from outreach.drafting import (
     FAILED_DRAFT_RULE,
@@ -31,7 +40,7 @@ from outreach.drafting import (
     replacement_reason,
     reply_email,
 )
-from outreach.memory import Memory
+from outreach.memory import Memory, open_memory
 from outreach.model import Model, ModelError
 from outreach.roles import decide_reply
 from outreach.rules import (
@@ -94,12 +103,16 @@ def read_reply(
     """Match a reply to its Thread and read it: the Stop keyword check in code first, then the
     Decider, against ``so_far`` (the Thread's messages before it) and the Fact sheet in force.
 
-    A reply naming no Thread, from a Suppressed Business, that the Decider is unsure about, or
-    that asks nothing, goes to a person. Otherwise each question it asks is answered from the Fact
-    sheet, when the Fact sheet covers it, or goes to a person as a Hand-off of its own. A reply
-    the Decider gives no usable answer about is deferred.
+    The Thread is the one whose id the reply names, trimmed and ignoring case; a reply naming no
+    Thread, or one that does not exist, matches none. Such a reply, one from a Suppressed
+    Business, one the Decider is unsure about, and one that asks nothing go to a person.
+    Otherwise each question it asks is answered from the Fact sheet, when the Fact sheet covers
+    it, or goes to a person as a Hand-off of its own. A reply the Decider gives no usable answer
+    about is deferred.
+
+    Reading a Stop saves nothing: the run saves it with :func:`save_stops` as soon as it knows it.
     """
-    business = next((b for b in businesses.values() if b.thread == reply.thread), None)
+    business = _business_on(businesses, reply.thread)
     if business is None:
         # With no Thread there is no Business to answer or to Suppress.
         return ReadReply(
@@ -142,13 +155,8 @@ def read_reply(
                 ),
             ),
         )
-    keyword = stop_keyword(reply.message, client.rules.stop_keywords)
-    if keyword is not None:
-        return _stopped(
-            reply,
-            business,
-            decided(Outcome.STOP, SystemRule.STOP_KEYWORD, f'Matched the Stop keyword "{keyword}"'),
-        )
+    if (stop := _keyword_stop(reply, business, client.rules.stop_keywords)) is not None:
+        return stop
     try:
         reading = decide_reply(
             model, client.identity, reply, so_far, facts, client.rules.handoff_topics
@@ -232,6 +240,21 @@ def read_reply(
     )
 
 
+def _keyword_stop(reply: Reply, business: Business, keywords: Sequence[str]) -> ReadReply | None:
+    """A reply the Client's Stop keywords catch, read as the Stop it is; None when none does."""
+    keyword = stop_keyword(reply.message, keywords)
+    if keyword is None:
+        return None
+    reason = f'Matched the Stop keyword "{keyword}"'
+    return _stopped(
+        reply,
+        business,
+        Decision(
+            ItemKind.REPLY, reply.id, business.name, Outcome.STOP, SystemRule.STOP_KEYWORD, reason
+        ),
+    )
+
+
 def _stopped(reply: Reply, business: Business, stop: Decision) -> ReadReply:
     """A reply that is a Stop: its Business is Suppressed for good, and nothing answers it."""
     return ReadReply(
@@ -239,6 +262,72 @@ def _stopped(reply: Reply, business: Business, stop: Decision) -> ReadReply:
         business=business,
         decision=replace(stop, reason=f"{stop.reason}; Business Suppressed for good, no Draft"),
     )
+
+
+def known_stops(
+    client: Client,
+    replies: Sequence[Reply],
+    businesses: Mapping[str, Business],
+    saved: Mapping[str, Suppression],
+) -> dict[str, ReadReply]:
+    """The Stops among a run's replies that code knows before any model is asked, by reply id,
+    each read as :func:`read_reply` reads a Stop, so that the run can save them first and take
+    these readings as its own.
+
+    They are each reply the Client's Stop keywords catch, in order, on a Business that neither
+    stood Suppressed before the run nor was stopped by a keyword in a reply before it (a Stop the
+    Decider then finds in an earlier reply on it is a Stop too, but the one saved is this); and
+    each reply whose Stop is saved already, when a run of its date saved it and then did not
+    finish (``saved``, the Suppressions naming the run's replies, by reply id). That one is read
+    as the same Stop again, without a model: by the keyword, if one still catches it, and
+    otherwise by the rule it was saved with.
+    """
+    known: dict[str, ReadReply] = {}
+    stopped = {d for d, b in businesses.items() if b.state is BusinessState.SUPPRESSED}
+    for reply in replies:
+        if (business := _business_on(businesses, reply.thread)) is None:
+            continue
+        if (suppression := saved.get(reply.id)) is not None:
+            known[reply.id] = _saved_stop(reply, business, suppression, client.rules.stop_keywords)
+        elif business.domain not in stopped and (
+            stop := _keyword_stop(reply, business, client.rules.stop_keywords)
+        ):
+            known[reply.id] = stop
+            stopped.add(business.domain)
+    return known
+
+
+def _saved_stop(
+    reply: Reply, business: Business, suppression: Suppression, keywords: Sequence[str]
+) -> ReadReply:
+    """A reply whose Stop a run that did not finish saved, read as that Stop again."""
+    if suppression.rule == SystemRule.STOP_KEYWORD and (
+        stop := _keyword_stop(reply, business, keywords)
+    ):
+        return stop
+    reason = (
+        f"{suppression.rule}, saved by a run of {suppression.suppressed_on.isoformat()} that did "
+        "not finish"
+    )
+    return _stopped(
+        reply,
+        business,
+        Decision(ItemKind.REPLY, reply.id, business.name, Outcome.STOP, suppression.rule, reason),
+    )
+
+
+def save_stops(client_folder: Path, run_date: date, reads: Sequence[ReadReply]) -> None:
+    """Save these Stops in one short write of their own: each Business is Suppressed for good,
+    recording the reply that asked and how it was caught. A run saves each Stop as soon as it
+    knows it, so that a person cannot approve a Draft to the Business while the models are asked
+    (approval refuses a Suppressed Business), and saves none twice. With no Stops, nothing is
+    written."""
+    if not reads:
+        return
+    with open_memory(client_folder) as memory, memory.transaction():
+        for read in reads:
+            if (business := read.suppresses) is not None:
+                memory.suppress(business.domain, run_date, read.reply.id, read.decision.rule)
 
 
 def _reply_reason(covered: Sequence[Question], uncovered: Sequence[Question]) -> str:
@@ -253,13 +342,25 @@ def _reply_reason(covered: Sequence[Question], uncovered: Sequence[Question]) ->
     return "; ".join(parts)
 
 
+def _business_on(businesses: Mapping[str, Business], name: str) -> Business | None:
+    """The Business whose Thread a reply names, trimmed and ignoring case. None for a blank
+    name, or one no Business's Thread has."""
+    key = thread_key(name)
+    return next((b for b in businesses.values() if key and thread_key(b.thread) == key), None)
+
+
 def reply_threads(
     memory: Memory, businesses: Mapping[str, Business], names: Set[str]
 ) -> dict[str, Thread]:
-    """The Threads of these names that exist, by name."""
+    """The Threads these names name that exist, trimmed and ignoring case, each by the id it
+    names itself by."""
+    keys = {thread_key(name) for name in names} - {""}
     found = {}
     for business in businesses.values():
-        if business.thread in names and (thread := memory.thread(business.thread)) is not None:
+        if (
+            thread_key(business.thread) in keys
+            and (thread := memory.thread(business.thread)) is not None
+        ):
             found[business.thread] = thread
     return found
 
@@ -267,15 +368,20 @@ def reply_threads(
 def messages_so_far(
     threads: Mapping[str, Thread], reads: Sequence[ReadReply], name: str
 ) -> tuple[Message, ...]:
-    """A Thread's messages so far: those in memory, then the replies this run has read on it."""
-    if name not in threads:
+    """A Thread's messages so far: those in memory, then the replies this run has read on it.
+    ``name`` is matched trimmed and ignoring case; a name no Thread in ``threads`` has gives
+    none."""
+    key = thread_key(name)
+    thread = next((found for own, found in threads.items() if key and thread_key(own) == key), None)
+    if thread is None:
         return ()
+    own = thread.business.thread
     return (
-        *threads[name].messages,
+        *thread.messages,
         *(
             _as_message(read.reply)
             for read in reads
-            if read.business is not None and read.business.thread == name and not read.deferred
+            if read.business is not None and read.business.thread == own and not read.deferred
         ),
     )
 
@@ -433,7 +539,8 @@ def _not_emailed(read: ReadReply) -> ReadReply:
     """A reply on the Thread of a Business whose contact was logged from outside the pipeline:
     the pipeline never emailed it, so there is no email to answer in, and a person reads the
     reply whole."""
-    thread, message = read.reply.thread, " ".join(read.reply.message.split())
+    assert read.business is not None
+    thread, message = read.business.thread, " ".join(read.reply.message.split())
     return replace(
         read,
         decision=replace(
@@ -474,22 +581,19 @@ def _failed_reply(read: ReadReply, email: ReplyEmail) -> ReadReply:
     return replace(read, decision=decision)
 
 
-def remember_reply(
-    memory: Memory, run_id: int, run_date: date, read: ReadReply
-) -> list[HandOffRequest]:
-    """Append a reply to its Thread and make what it decided so: a Suppression for a Stop.
-    Returns each Hand-off it opens. A deferred reply changes nothing, so the next run of its
-    date reads it afresh. The run's last step withdraws any Draft waiting for a Business a Stop
-    Suppressed."""
+def remember_reply(memory: Memory, run_id: int, read: ReadReply) -> list[HandOffRequest]:
+    """Append a reply to its Thread. Returns each Hand-off it opens, on its Thread as the Thread
+    names itself (as the reply names it, when it names no Thread that exists). A deferred reply
+    changes nothing, so the next run of its date reads it afresh. A Stop is saved already, by
+    :func:`save_stops` as soon as the run knew it, so nothing here saves it again; the run's last
+    step withdraws any Draft waiting for a Business a Stop Suppressed."""
     if read.deferred:
         return []
     if read.business is not None:
         memory.add_reply(read.business.domain, read.reply)
-    if read.suppresses is not None:
-        memory.suppress(read.suppresses.domain, run_date, read.reply.id, read.decision.rule)
     return [
         HandOffRequest(
-            thread=read.reply.thread,
+            thread=read.reply.thread if read.business is None else read.business.thread,
             business=read.decision.subject,
             cause=handoff.cause,
             summary=handoff.summary,

@@ -1749,6 +1749,11 @@ export interface components {
              * @default []
              */
             handoffs: components["schemas"]["HandOff"][];
+            /**
+             * Answered Replies
+             * @default []
+             */
+            answered_replies: string[];
         };
         /**
          * UndatedFile

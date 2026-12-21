@@ -7,10 +7,17 @@ from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
 
+from outreach.addresses import AddressProblem, EmailAddress, read_address
 from outreach.model import Role
 
 #: The field holding a Prospect's free text, which only the Decider is ever shown.
 NOTES_FIELD = "notes"
+
+
+def thread_key(name: str) -> str:
+    """A Thread's id as it is compared when a file or a list names it: trimmed, and ignoring
+    case, so ``x-1 `` names Thread ``X-1``. A blank one names no Thread."""
+    return name.strip().casefold()
 
 
 @dataclass(frozen=True)
@@ -32,23 +39,33 @@ class Prospect:
 
     @property
     def id(self) -> str:
-        return self.fields["id"]
+        """Its id, trimmed: what names its Business's Thread if it is the first drafted for.
+        Blank when the list gives none, and then it is never drafted for."""
+        return self.fields["id"].strip()
 
     @property
     def business_name(self) -> str:
         return self.fields["business"]
 
     @property
+    def address(self) -> EmailAddress | AddressProblem:
+        """The one bare email address its email cell gives, as addresses.py reads it, or why
+        the cell gives none: it is blank, holds no address, or holds more than one."""
+        return read_address(self.fields["email"])
+
+    @property
     def email(self) -> str:
-        return self.fields["email"].strip()
+        """Its bare email address: what a Draft to it is addressed to. The cell as the list gave
+        it, trimmed, when it gives no one address, and then it is never drafted for."""
+        address = self.address
+        return str(address) if isinstance(address, EmailAddress) else self.fields["email"].strip()
 
     @property
     def domain(self) -> str | None:
-        """The lower-cased email domain, which identifies the Business. None without one."""
-        _, at, domain = self.email.rpartition("@")
-        if not at or not domain.strip():
-            return None
-        return domain.strip().lower()
+        """The lower-cased domain of its email address, which identifies the Business. None
+        when its email cell gives no one address."""
+        address = self.address
+        return address.domain if isinstance(address, EmailAddress) else None
 
 
 @dataclass(frozen=True)
@@ -108,6 +125,33 @@ class FactSheet:
     def details(self) -> dict[str, str]:
         """Fact name -> detail, in Fact sheet order: what the Writer is shown."""
         return {fact.name: fact.detail for fact in self.facts}
+
+
+@dataclass(frozen=True)
+class FactsNoLongerInForce:
+    """The Facts a Draft used that are no longer in force with the detail it was written from,
+    each in the order the Draft named them. A Draft holds only while there are none: it is true
+    when there are any."""
+
+    #: Still on the Fact sheet in force, with another detail.
+    changed: tuple[str, ...] = ()
+    #: No longer on the Fact sheet in force.
+    removed: tuple[str, ...] = ()
+
+    def __bool__(self) -> bool:
+        return bool(self.changed or self.removed)
+
+    def said(self) -> str:
+        """What the Draft used, as said after "used": "A and B, which have changed since it was
+        written, and C, which is no longer on the Fact sheet"."""
+        parts = []
+        if self.changed:
+            have = "has" if len(self.changed) == 1 else "have"
+            parts.append(f"{', '.join(self.changed)}, which {have} changed since it was written")
+        if self.removed:
+            are = "is" if len(self.removed) == 1 else "are"
+            parts.append(f"{', '.join(self.removed)}, which {are} no longer on the Fact sheet")
+        return ", and ".join(parts)
 
 
 class Outcome(StrEnum):
@@ -209,8 +253,9 @@ class ItemKind(StrEnum):
 class Reply:
     """One row of a day's replies file. Its message is untrusted data, never instructions."""
 
-    #: Identifies the reply within its run date: the Thread it names, a space, and the time it
-    #: was received, as the file gives them.
+    #: Identifies the reply: the Thread it names, a space, and the time it was received, as the
+    #: file gives them, with " #2" after them for a second reply at that time in one file. A
+    #: later date's file that repeats a reply gives it the same identifier, so it is read once.
     id: str
     #: The Thread it answers, as the replies file names it. It may name no Thread at all.
     thread: str
@@ -521,6 +566,11 @@ class ThreadSummary:
     last_message: Message | None
     #: The Thread's open Hand-offs, oldest first.
     handoffs: tuple[HandOff, ...] = ()
+    #: The identifiers of the Business's replies that an approved email in the Thread answered:
+    #: a reply it answered a question from, or one whose Hand-off's Guidance it was written
+    #: from. That email told the Business a member of the team would follow up on each open
+    #: Hand-off on a question from one of them.
+    answered_replies: tuple[str, ...] = ()
 
 
 class NotFoundError(LookupError):
