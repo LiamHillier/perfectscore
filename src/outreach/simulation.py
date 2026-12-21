@@ -21,18 +21,13 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from outreach.client import (
-    erase_written_files,
-    fact_sheet_moved_aside,
-    put_back_fact_sheet,
-    read_inbox_dates,
-    require_client_folder,
-)
+from outreach.client import erase_written_files, fact_sheet_moved_aside, put_back_fact_sheet
 from outreach.domain import RefusedError, RunStatus
 from outreach.handoffs import HandOffOpener
 from outreach.lock import Holding, going, hold
 from outreach.memory import erase_memory, open_memory
 from outreach.model import Model, ModelError, ModelReply, ModelRequest
+from outreach.own_files import read_inbox_dates, require_client_folder
 from outreach.report import RunReport, write_run_report
 from outreach.run import RunResult, run_day
 

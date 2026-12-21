@@ -15,20 +15,10 @@ from datetime import date
 from pathlib import Path
 
 from outreach.checks import DraftStandard
-from outreach.csv_files import (
-    read_business_list,
-    read_do_not_contact,
-    read_replies,
-)
-
-# Imported from here by the run, drafting from Guidance and the simulation.
-from outreach.csv_files import read_fact_sheet_in_force as read_fact_sheet_in_force
+from outreach.csv_files import read_business_list, read_do_not_contact, read_replies
 from outreach.domain import Alert, OutboxEntry, Prospect, RefusedError, Reply
 from outreach.identity_file import Identity, read_identity
-from outreach.own_files import FACT_SHEET_FILE
-from outreach.own_files import ClientFolderError as ClientFolderError
-from outreach.own_files import read_inbox_dates as read_inbox_dates
-from outreach.own_files import require_client_folder as require_client_folder
+from outreach.own_files import FACT_SHEET_FILE, ClientFolderError, require_client_folder
 from outreach.paths import shown_path
 from outreach.rules_file import Rules, read_rules
 from outreach.skill_file import Skill, read_skill

@@ -6,14 +6,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from outreach.client import (
-    Client,
-    ClientFolderError,
-    load_client,
-    read_fact_sheet_in_force,
-    require_client_folder,
-    write_refusal_alert,
-)
+from outreach.client import Client, load_client, write_refusal_alert
+from outreach.csv_files import read_fact_sheet_in_force
 from outreach.domain import (
     Business,
     Draft,
@@ -42,6 +36,7 @@ from outreach.drafting import (
 )
 from outreach.memory import Memory, open_memory
 from outreach.model import Model
+from outreach.own_files import ClientFolderError, require_client_folder
 from outreach.paths import shown_path
 from outreach.roles import GuidanceOn
 from outreach.rules import contact_refusal
