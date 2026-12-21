@@ -8,10 +8,8 @@ import pytest
 
 from outreach import (
     BusinessState,
-    Draft,
     DraftStatus,
     Guidance,
-    HandOff,
     HandOffStatus,
     RefusedError,
     RefusedWithAlertError,
@@ -44,6 +42,7 @@ from tests.answer_key import (
 )
 from tests.conftest import CLIENTS, ELIGIBLE, FIRST_EMAIL
 from tests.fakes.model import FakeModel
+from tests.threads import NO_REFERRAL_FEES, add_reply, day_2_answered, queued, referral_fees
 
 DAY_1 = date(2026, 12, 21)
 DAY_2 = date(2026, 12, 22)
@@ -60,9 +59,6 @@ UNSUBSCRIBE = (
     'If you would rather not hear from us, reply "remove me" and we will not contact you again.'
 )
 
-#: What a person types on B-01's referral-fees Hand-off.
-NO_REFERRAL_FEES = "We don't pay referral fees. We keep the review free for the customer instead."
-
 #: The Writer's answer to B-01's reply with that Guidance: the waiting Draft's answers as well.
 B01_WITH_FEES: dict[str, object] = {
     "body": (
@@ -74,36 +70,6 @@ B01_WITH_FEES: dict[str, object] = {
     ),
     "facts_used": ["Free review", "What we do", "Booking time"],
 }
-
-
-def queued(client_folder: Path, thread: str) -> Draft:
-    """The one Draft waiting for a Thread."""
-    [draft] = [draft for draft in list_queue(client_folder) if draft.thread == thread]
-    return draft
-
-
-def day_2_answered(client_folder: Path, model: FakeModel) -> None:
-    """Day 1 approved, then Day 2 run as the answer key says, its Drafts left waiting."""
-    run_day(client_folder, DAY_1, model)
-    approve_all(client_folder, APPROVED_AT)
-    answer_day_2(model)
-    run_day(client_folder, DAY_2, model)
-
-
-def add_reply(client_folder: Path, day: date, thread: str, received_at: str, text: str) -> None:
-    """Add a reply to a day's replies file, starting the file if there is none."""
-    replies = client_folder / "inbox" / day.isoformat() / "replies.csv"
-    replies.parent.mkdir(parents=True, exist_ok=True)
-    if not replies.exists():
-        replies.write_text("thread,received_at,message\n", encoding="utf-8")
-    with replies.open("a", encoding="utf-8") as file:
-        file.write(f'{thread},{received_at},"{text}"\n')
-
-
-def referral_fees(client_folder: Path) -> HandOff:
-    """B-01's Hand-off for referral fees."""
-    [handoff] = [h for h in list_handoffs(client_folder) if h.thread == "B-01"]
-    return handoff
 
 
 def test_guidance_while_the_threads_reply_draft_waits_leaves_one_draft_that_answers_both(

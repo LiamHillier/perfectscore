@@ -5,9 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from outreach import Draft, approve, list_outbox, list_queue, run_day
+from outreach import approve, list_outbox, list_queue, run_day
 from outreach.cli import ExitCode, main
 from tests.fakes.model import FakeModel
+from tests.threads import queued
 
 DAY_1 = date(2026, 12, 21)
 APPROVED_AT = datetime(2026, 12, 21, 16, 30, tzinfo=timezone(timedelta(hours=10)))
@@ -16,10 +17,6 @@ APPROVED_AT = datetime(2026, 12, 21, 16, 30, tzinfo=timezone(timedelta(hours=10)
 def outreach(clients_dir: Path, *args: str) -> int:
     command, *rest = args
     return main([command, "perfect-score", *rest, "--clients", str(clients_dir)])
-
-
-def queued(client_folder: Path, thread: str) -> Draft:
-    return next(draft for draft in list_queue(client_folder) if draft.thread == thread)
 
 
 def test_approve_writes_one_draft_to_the_outbox_at_the_time_read_from_the_clock(

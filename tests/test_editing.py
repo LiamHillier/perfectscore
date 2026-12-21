@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 
 from outreach import (
-    Draft,
     DraftStatus,
     ItemKind,
     NotFoundError,
@@ -17,7 +16,6 @@ from outreach import (
     approve,
     edit_draft,
     list_handoffs,
-    list_queue,
     read_draft,
     read_thread,
     reject,
@@ -26,6 +24,7 @@ from outreach import (
 from outreach.model import Role
 from tests.conftest import FIRST_EMAIL
 from tests.fakes.model import FakeModel
+from tests.threads import queued
 
 DAY_1 = date(2026, 12, 21)
 DAY_2 = date(2026, 12, 22)
@@ -45,10 +44,6 @@ EDITED_BODY = (
     "free credit file review with one of our specialists.\n\n"
     "The Perfect Score team"
 )
-
-
-def queued(client_folder: Path, thread: str) -> Draft:
-    return next(draft for draft in list_queue(client_folder) if draft.thread == thread)
 
 
 def outbox_file(client_folder: Path) -> list[dict[str, object]]:

@@ -9,7 +9,6 @@ import pytest
 
 from outreach import (
     Decision,
-    Draft,
     DraftStatus,
     HandOffCause,
     ItemKind,
@@ -19,7 +18,6 @@ from outreach import (
     RunResult,
     RunStatus,
     approve,
-    approve_all,
     edit_draft,
     list_handoffs,
     list_outbox,
@@ -49,6 +47,7 @@ from tests.answer_key import (
     question,
 )
 from tests.fakes.model import FakeModel
+from tests.threads import add_reply, day_1_approved, day_2_answered, queued
 
 DAY_1 = date(2026, 12, 21)
 DAY_2 = date(2026, 12, 22)
@@ -68,16 +67,6 @@ def reply_decision(result: RunResult, thread: str) -> Decision:
         if d.item_kind is ItemKind.REPLY and d.item_id.startswith(f"{thread} ")
     ]
     return decision
-
-
-def queued(client_folder: Path, thread: str) -> Draft:
-    [draft] = [draft for draft in list_queue(client_folder) if draft.thread == thread]
-    return draft
-
-
-def day_1_approved(client_folder: Path, model: FakeModel) -> None:
-    run_day(client_folder, DAY_1, model)
-    approve_all(client_folder, APPROVED_AT)
 
 
 def test_a_question_the_fact_sheet_covers_is_answered_in_a_draft_that_waits_for_approval(
@@ -547,23 +536,6 @@ BOTH_ANSWERED: dict[str, object] = {
     ),
     "facts_used": ["Free review", "What we can't do"],
 }
-
-
-def add_reply(client_folder: Path, day: date, thread: str, received_at: str, text: str) -> None:
-    """Add a reply to a day's replies file, starting the file if there is none."""
-    replies = client_folder / "inbox" / day.isoformat() / "replies.csv"
-    replies.parent.mkdir(parents=True, exist_ok=True)
-    if not replies.exists():
-        replies.write_text("thread,received_at,message\n", encoding="utf-8")
-    with replies.open("a", encoding="utf-8") as file:
-        file.write(f'{thread},{received_at},"{text}"\n')
-
-
-def day_2_answered(client_folder: Path, model: FakeModel) -> None:
-    """Day 1 approved, then Day 2 run as the answer key says, its Drafts left waiting."""
-    day_1_approved(client_folder, model)
-    answer_day_2(model)
-    run_day(client_folder, DAY_2, model)
 
 
 def test_a_reply_while_a_draft_waits_on_its_thread_gets_one_draft_that_answers_both(

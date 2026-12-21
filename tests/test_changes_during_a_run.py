@@ -26,11 +26,8 @@ from outreach.model import Role
 from tests.answer_key import asked, question
 from tests.conftest import FIRST_EMAIL
 from tests.fakes.model import FakeModel
-from tests.test_guidance import (
-    APPROVED_LATER,
+from tests.threads import (
     DAY_1,
-    DAY_3,
-    DRAFTED_AT,
     NO_REFERRAL_FEES,
     add_reply,
     day_2_answered,
@@ -38,7 +35,10 @@ from tests.test_guidance import (
     referral_fees,
 )
 
+DAY_3 = date(2026, 12, 23)
 BRISBANE = timezone(timedelta(hours=10))
+DRAFTED_AT = datetime(2026, 12, 22, 14, 0, tzinfo=BRISBANE)
+APPROVED_LATER = datetime(2026, 12, 22, 15, 0, tzinfo=BRISBANE)
 EDITED_AT = datetime(2026, 12, 23, 9, 30, tzinfo=BRISBANE)
 IS_IT_FREE = question("Whether the review is free", "is the review free?", ("Free review",))
 B01_AGAIN = "And is the review free?"

@@ -8,7 +8,6 @@ import pytest
 from outreach import (
     BusinessState,
     Decision,
-    Draft,
     DraftStatus,
     HandOffCause,
     ItemKind,
@@ -33,6 +32,7 @@ from outreach import (
 )
 from outreach.model import Role
 from tests.fakes.model import FakeModel
+from tests.threads import queued
 
 DAY_1 = date(2026, 12, 21)
 DAY_2 = date(2026, 12, 22)
@@ -82,10 +82,6 @@ def add_prospect(client_folder: Path, day: str, prospect: str, email: str) -> No
             f"{prospect},Northside Finance,finance broker,Southport,4215,broker,{email},"
             "website,active,\n"
         )
-
-
-def queued(client_folder: Path, thread: str) -> Draft:
-    return next(draft for draft in list_queue(client_folder) if draft.thread == thread)
 
 
 def run_day_1_approve_all_then_day_2(client_folder: Path, model: FakeModel) -> RunResult:

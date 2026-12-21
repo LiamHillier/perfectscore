@@ -5,13 +5,11 @@ from pathlib import Path
 
 from outreach import (
     BusinessState,
-    Draft,
     DraftStatus,
     MessageKind,
     Outcome,
     approve,
     approve_all,
-    list_queue,
     list_threads,
     read_thread,
     reject,
@@ -19,16 +17,13 @@ from outreach import (
 )
 from tests.conftest import FIRST_EMAIL
 from tests.fakes.model import FakeModel
+from tests.threads import queued
 
 DAY_1 = date(2026, 12, 21)
 DAY_2 = date(2026, 12, 22)
 APPROVED_AT = datetime(2026, 12, 21, 16, 30, tzinfo=timezone(timedelta(hours=10)))
 #: The Threads Day 1 drafts a first email for, in the order queued.
 DAY_1_DRAFTED = ["B-01", "B-02", "B-03", "B-04", "B-09", "B-14"]
-
-
-def queued(client_folder: Path, thread: str) -> Draft:
-    return next(draft for draft in list_queue(client_folder) if draft.thread == thread)
 
 
 def test_there_are_no_threads_before_anything_is_drafted(perfect_score: Path) -> None:

@@ -6,9 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from outreach import Draft, approve, edit_draft, list_queue, run_day
+from outreach import approve, edit_draft, run_day
 from outreach.cli import ExitCode, main
 from tests.fakes.model import FakeModel
+from tests.threads import queued
 
 DAY_1 = date(2026, 12, 21)
 BRISBANE = timezone(timedelta(hours=10))
@@ -28,10 +29,6 @@ EDITED_BODY = (
 def outreach(clients_dir: Path, *args: str) -> int:
     command, *rest = args
     return main([command, "perfect-score", *rest, "--clients", str(clients_dir)])
-
-
-def queued(client_folder: Path, thread: str) -> Draft:
-    return next(draft for draft in list_queue(client_folder) if draft.thread == thread)
 
 
 def test_edit_takes_the_new_body_from_a_file_and_saves_it_at_the_time_on_the_clock(
