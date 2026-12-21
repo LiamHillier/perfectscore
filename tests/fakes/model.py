@@ -90,7 +90,9 @@ class FakeModel:
                 if script.doing is not None:
                     script.doing()
                 return _reply(request, script.answer)
-        for output in (request.output, None):
+        # A role's output may be narrowed for the request (to the Facts it may name, say): the
+        # default for the output it narrows answers it.
+        for output in (*request.output.__mro__, None):
             if (default := self._defaults.get((request.role, output))) is not None:
                 return _reply(request, default)
         raise AssertionError(f"nothing scripted for the {request.role} on:\n{request.user}")

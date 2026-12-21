@@ -29,6 +29,7 @@ from outreach import (
     run_day,
 )
 from outreach.model import Role
+from outreach.roles import ReplyVerdict
 from tests.answer_key import (
     B01_ANSWER,
     B01_ID,
@@ -214,7 +215,7 @@ def test_a_question_on_a_handoff_topic_goes_to_a_person_even_when_facts_are_name
         "Whether referral fees are paid",
         "do you pay referral fees?",
         ("Your customer",),
-        topic="Referral Fees",
+        topic="referral fees",
     )
     day_1_approved(perfect_score, model)
     model.script(Role.DECIDER, asked(fees), matching=B01_REPLY)
@@ -771,3 +772,40 @@ def test_a_reply_on_a_thread_whose_first_email_still_waits_replaces_it_with_one_
     assert read_draft(perfect_score, first_email.id).status is DraftStatus.WITHDRAWN
     [writing] = [r for r in model.requests_for(Role.WRITER) if B03_REPLY in r.user]
     assert "introduce Perfect Score" in writing.instructions
+
+
+def test_the_decider_reading_a_reply_can_name_only_the_facts_in_force_and_the_handoff_topics(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    day_2_answered(perfect_score, model)
+
+    # The Decider answers in a shape that lists them, so the real model cannot name a Fact
+    # there is not, such as a Fact's name run together with its changed detail.
+    readings = [
+        request
+        for request in model.requests_for(Role.DECIDER)
+        if issubclass(request.output, ReplyVerdict)
+    ]
+    assert readings
+    for request in readings:
+        assert FIVE_DAYS in request.user
+        asked = request.output.model_json_schema()["$defs"]["AskedQuestion"]["properties"]
+        assert asked["facts"]["items"]["enum"] == [
+            "Who we are",
+            "Free education",
+            "Free review",
+            "What we do",
+            "What we can't do",
+            "Booking time",
+            "Your customer",
+            "How to refer",
+        ]
+        topics, nothing = asked["topic"]["anyOf"]
+        assert topics["enum"] == [
+            "referral fees",
+            "commissions",
+            "partnership terms",
+            "meetings",
+            "call-backs",
+        ]
+        assert nothing == {"type": "null"}

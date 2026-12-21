@@ -5,14 +5,18 @@ sent.
 Every Prospect field and every reply reaches a model as data, in a data block, and so does a
 Brief. A Prospect's notes go to the Decider only: neither the Writer nor the Reviewer receives
 them, nor anything the Decider said about a Prospect, which may repeat them.
+
+Where a model names a Fact or a Hand-off topic, it answers in a shape that lists the ones it may
+name, so it can name no other: the real model's answer is held to that shape as it is written.
 """
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from functools import cache
+from typing import Annotated, Any, Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from outreach.domain import (
     CheckResult,
@@ -200,7 +204,8 @@ def decide_reply(
     """The Decider's reading of a reply that held no Stop keyword, against its Thread so far
     (``thread``, the messages before it) and the Fact sheet in force.
 
-    Raises ModelError when the Decider names a Fact or a Hand-off topic that does not exist.
+    Its answer can name only the Facts in ``facts`` and the topics in ``handoff_topics``, spelled
+    as they are. Raises ModelError when there is no usable answer.
     """
     request = ModelRequest(
         role=Role.DECIDER,
@@ -210,40 +215,58 @@ def decide_reply(
             DataBlock("thread", _thread(thread)),
             DataBlock("reply", reply.message),
         ),
-        output=ReplyVerdict,
+        output=_reply_verdict(tuple(facts), tuple(handoff_topics)),
     )
     verdict = model.ask(request).output
     reason = _one_line(verdict.reason).rstrip(".")
     if verdict.outcome != "not_stop":
         return ReplyReading(verdict.outcome, reason)
-    topics = {topic.casefold(): topic for topic in handoff_topics}
-    questions = []
-    for asked in verdict.questions:
-        unknown = [name for name in asked.facts if name not in facts]
-        if unknown:
-            raise ModelError(
-                f"the Decider named Facts there are not: {', '.join(unknown)}",
-                role=Role.DECIDER,
-            )
-        topic = None
-        if asked.topic is not None:
-            topic = topics.get(asked.topic.strip().casefold())
-            if topic is None:
-                raise ModelError(
-                    f"the Decider named a Hand-off topic there is not: {asked.topic}",
-                    role=Role.DECIDER,
-                )
-        questions.append(
-            Question(
-                reply=reply.id,
-                summary=_one_line(asked.summary).rstrip("."),
-                # Kept as given, so that it can be found in the reply word for word.
-                quote=asked.quote.strip(),
-                facts=tuple(dict.fromkeys(asked.facts)),
-                topic=topic,
-            )
+    questions = tuple(
+        Question(
+            reply=reply.id,
+            summary=_one_line(asked.summary).rstrip("."),
+            # Kept as given, so that it can be found in the reply word for word.
+            quote=asked.quote.strip(),
+            facts=tuple(dict.fromkeys(asked.facts)),
+            topic=asked.topic,
         )
-    return ReplyReading("not_stop", reason, tuple(questions))
+        for asked in verdict.questions
+    )
+    return ReplyReading("not_stop", reason, questions)
+
+
+@cache
+def _reply_verdict(facts: tuple[str, ...], topics: tuple[str, ...]) -> type[ReplyVerdict]:
+    """The Decider's answer about a reply, its questions naming only these Facts and these
+    Hand-off topics."""
+    asked = create_model(
+        "AskedQuestion",
+        __base__=AskedQuestion,
+        facts=(_names(facts), _described(AskedQuestion, "facts")),
+        topic=(_one_of(topics) | None if topics else None, _described(AskedQuestion, "topic")),
+    )
+    return create_model(
+        "ReplyVerdict",
+        __base__=ReplyVerdict,
+        questions=(list[asked], _described(ReplyVerdict, "questions")),
+    )
+
+
+def _names(names: Collection[str]) -> Any:
+    """A list of names, each one of ``names``; with none to name, an empty list."""
+    if not names:
+        return Annotated[list[str], Field(max_length=0)]
+    return list[_one_of(names)]  # type: ignore[misc]
+
+
+def _one_of(names: Collection[str]) -> Any:
+    """One of ``names``, spelled as it is."""
+    return cast(Any, Literal)[tuple(names)]
+
+
+def _described(model: type[BaseModel], field: str) -> Any:
+    """A field of ``model`` as it is described there, for a narrower type of the same field."""
+    return Field(description=model.model_fields[field].description)
 
 
 def _numbered(judgement_rules: Sequence[str]) -> str:
@@ -352,9 +375,9 @@ def write_first_email(
         role=Role.WRITER,
         instructions=_writer(skill, identity, task, guided=bool(guidance)),
         data=tuple(data),
-        output=WrittenEmail,
+        output=_written_email(tuple(facts)),
     )
-    return _written(model, request, facts)
+    return model.ask(request).output
 
 
 def _writer(skill: str, identity: Identity, task: str, *, guided: bool) -> str:
@@ -432,22 +455,19 @@ def write_reply(
         role=Role.WRITER,
         instructions=_writer(skill, identity, task, guided=bool(guidance)),
         data=tuple(data),
-        output=WrittenEmail,
+        output=_written_email(tuple(facts)),
     )
-    return _written(model, request, facts)
+    return model.ask(request).output
 
 
-def _written(
-    model: Model, request: ModelRequest[WrittenEmail], facts: Mapping[str, str]
-) -> WrittenEmail:
-    """The Writer's email. Raises ModelError when it names a Fact it was not given."""
-    email = model.ask(request).output
-    unknown = [name for name in email.facts_used if name not in facts]
-    if unknown:
-        raise ModelError(
-            f"the Writer named Facts it was not given: {', '.join(unknown)}", role=Role.WRITER
-        )
-    return email
+@cache
+def _written_email(facts: tuple[str, ...]) -> type[WrittenEmail]:
+    """The Writer's email, naming only the Facts it was given."""
+    return create_model(
+        "WrittenEmail",
+        __base__=WrittenEmail,
+        facts_used=(_names(facts), _described(WrittenEmail, "facts_used")),
+    )
 
 
 # --- The Reviewer ---------------------------------------------------------------------------
