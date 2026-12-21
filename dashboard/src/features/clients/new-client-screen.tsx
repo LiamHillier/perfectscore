@@ -153,8 +153,7 @@ function ReviewStep({
     onChange({ ...review, ...changed })
     setShown((was) => was.filter((each) => each.part !== part || (key !== undefined && each.key !== key)))
   }
-  const of = (part: NewClientPart, key?: number) =>
-    shown.filter((each) => each.part === part && (key === undefined || each.key === key))
+  const of = (part: NewClientPart) => shown.filter((each) => each.part === part)
   const folder = folderOf(review)
 
   const submit = () => {
