@@ -31,7 +31,7 @@ type InboxDay = Schemas['InboxDay']
 type DataFile = Schemas['DataFile']
 
 /** An inbox date's files, in the order a day lists them, each with the file it is saved as. */
-const INBOX_FILES: { file: InboxFile; name: string; heading: string }[] = [
+export const INBOX_FILES: { file: InboxFile; name: string; heading: string }[] = [
   { file: 'business list', name: 'prospects.csv', heading: 'Business list' },
   { file: 'fact changes', name: 'fact-changes.csv', heading: 'Fact changes' },
   { file: 'replies', name: 'replies.csv', heading: 'Replies' },

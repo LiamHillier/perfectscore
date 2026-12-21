@@ -19,7 +19,35 @@ export interface paths {
          */
         get: operations["get_clients"];
         put?: never;
-        post?: never;
+        /**
+         * Create A Client
+         * @description Make a new Client folder in the clients folder from its parts, as the clients folder then
+         *     lists it. Every part is checked as a run reads its file; if any fails, or the folder name is
+         *     taken or not a name, it is 422 with every failing part, and nothing is written.
+         */
+        post: operations["create_a_client"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/briefs/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Split A Brief
+         * @description Split a Brief into its CSV blocks, word for word, each with its kind and its day's run
+         *     date, and whatever could not be placed. Code only: no model reads it, and nothing is
+         *     written.
+         */
+        post: operations["split_a_brief"];
         delete?: never;
         options?: never;
         head?: never;
@@ -572,6 +600,40 @@ export interface components {
             };
         };
         /**
+         * BlockKind
+         * @description What a CSV block of a Brief holds, found from its header row. The three a day has are
+         *     named as Setup names an inbox date's files.
+         * @enum {string}
+         */
+        BlockKind: "business list" | "fact sheet" | "do-not-contact list" | "fact changes" | "replies";
+        /**
+         * BriefBlock
+         * @description One CSV block of a Brief, as it will be written to its file.
+         */
+        BriefBlock: {
+            kind: components["schemas"]["BlockKind"];
+            /** Text */
+            text: string;
+            /** Line */
+            line: number;
+            /** Heading */
+            heading: string | null;
+            /** Day */
+            day: number | null;
+            /** Run Date */
+            run_date: string | null;
+        };
+        /**
+         * BriefText
+         * @description A Brief, or a fragment of one, as a person pasted it.
+         */
+        BriefText: {
+            /** Text */
+            text: string;
+            /** Undated From */
+            undated_from?: string | null;
+        };
+        /**
          * Business
          * @description A Business, identified by its lower-cased email domain. One that has been drafted for has
          *     a record; a new one is known only from a Hand-off on its Thread.
@@ -622,6 +684,17 @@ export interface components {
             name: string;
             /** Tagline */
             tagline: string | null;
+        };
+        /**
+         * CreateRefusal
+         * @description Why a new Client was not made: every part that fails, each with the cause a run would
+         *     stop with. Nothing was written.
+         */
+        CreateRefusal: {
+            /** Detail */
+            detail: string;
+            /** Problems */
+            problems: components["schemas"]["NewClientProblem"][];
         };
         /**
          * DataFile
@@ -948,6 +1021,56 @@ export interface components {
          * @enum {string}
          */
         NeverContactSource: "do-not-contact list" | "stop";
+        /**
+         * NewClient
+         * @description Everything a new Client's folder is made from.
+         */
+        NewClient: {
+            /** Folder */
+            folder: string;
+            identity: components["schemas"]["SetupIdentity"];
+            skill: components["schemas"]["Skill"];
+            rules: components["schemas"]["SetupRules"];
+            /** Fact Sheet */
+            fact_sheet: string;
+            /** Do Not Contact List */
+            do_not_contact_list: string;
+            /**
+             * Inbox
+             * @default []
+             */
+            inbox: components["schemas"]["NewInboxFile"][];
+        };
+        /**
+         * NewClientPart
+         * @description A part of a new Client, as New Client's review shows it.
+         * @enum {string}
+         */
+        NewClientPart: "folder" | "identity" | "skill" | "rules" | "fact sheet" | "do-not-contact list" | "inbox";
+        /**
+         * NewClientProblem
+         * @description Why a part of a new Client fails, with the cause a run would stop with.
+         */
+        NewClientProblem: {
+            part: components["schemas"]["NewClientPart"];
+            /** Cause */
+            cause: string;
+            /** File */
+            file?: string | null;
+            /** Inbox File */
+            inbox_file?: number | null;
+        };
+        /**
+         * NewInboxFile
+         * @description One of a new Client's inbox files: a business list, Fact changes or replies.
+         */
+        NewInboxFile: {
+            /** Run Date */
+            run_date: string | null;
+            file: components["schemas"]["InboxFile"];
+            /** Text */
+            text: string;
+        };
         /**
          * OutboxEntry
          * @description An approved Draft as the Outbox holds it. Nothing is sent from the Outbox.
@@ -1287,6 +1410,16 @@ export interface components {
             body: string;
         };
         /**
+         * SplitBrief
+         * @description A Brief split into its CSV blocks, in the order the Brief gives them.
+         */
+        SplitBrief: {
+            /** Blocks */
+            blocks: components["schemas"]["BriefBlock"][];
+            /** Unplaced */
+            unplaced: components["schemas"]["UnplacedText"][];
+        };
+        /**
          * Suppression
          * @description A Business Suppressed by a Stop: never contacted again. Nothing undoes it.
          *
@@ -1380,6 +1513,18 @@ export interface components {
              */
             handoffs: components["schemas"]["HandOff"][];
         };
+        /**
+         * UnplacedText
+         * @description Data in a Brief that the splitter found but could not place, and why.
+         */
+        UnplacedText: {
+            /** Text */
+            text: string;
+            /** Line */
+            line: number;
+            /** Reason */
+            reason: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1419,6 +1564,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClientList"];
+                };
+            };
+        };
+    };
+    create_a_client: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewClient"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListedClient"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateRefusal"];
+                };
+            };
+        };
+    };
+    split_a_brief: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BriefText"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SplitBrief"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
