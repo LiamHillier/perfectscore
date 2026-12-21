@@ -10,7 +10,6 @@ from outreach.domain import (
     Business,
     BusinessState,
     Decision,
-    DraftStatus,
     HandOff,
     HandOffCause,
     HandOffRequest,
@@ -467,39 +466,6 @@ def _failed_reply(read: ReadReply, email: ReplyEmail) -> ReadReply:
         reason=reason,
     )
     return replace(read, decision=decision)
-
-
-def add_reply_email(memory: Memory, run_id: int, email: ReplyEmail) -> list[HandOffRequest]:
-    """Add a reply Draft to its Thread: queued when it passed its checks, and otherwise failed.
-    Returns the Hand-off to open for a failed one, carrying it, for the reply it answers."""
-    draft_id = memory.add_draft(
-        run_id,
-        email.business.domain,
-        email.recipient,
-        email.subject,
-        email.text,
-        email.facts_used,
-        email.checks,
-        DraftStatus.FAILED if email.failed else DraftStatus.QUEUED,
-        email.answers,
-        # A failed one replaces nothing: the Draft waiting keeps the Guidance it was written from.
-        () if email.failed else email.guidance,
-    )
-    if not email.failed:
-        return []
-    cause, summary = check_failure(email.checks)
-    return [
-        HandOffRequest(
-            thread=email.business.thread,
-            business=email.business.name,
-            cause=cause,
-            summary=summary,
-            run_id=run_id,
-            item_kind=ItemKind.REPLY,
-            item_id=email.reply,
-            draft_id=draft_id,
-        )
-    ]
 
 
 def remember_reply(

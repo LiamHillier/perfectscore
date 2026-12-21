@@ -31,7 +31,6 @@ from outreach import (
 )
 from outreach.model import Role
 from tests.answer_key import answer_day_2, asked, question
-from tests.fakes.held import HeldModel, Running
 from tests.fakes.model import FakeModel
 
 DAY_1 = date(2026, 12, 21)
@@ -282,37 +281,6 @@ def test_a_client_with_no_data_files_reads_as_none_and_has_no_date_to_start_from
     assert (files.fact_sheet, files.do_not_contact_list) == (None, None)
     assert (files.inbox_days, files.new_date) == ((), None)
     assert not (perfect_score / "memory.sqlite3").exists()
-
-
-# --- Never while a run is going ----------------------------------------------------------------
-
-
-def test_every_save_is_refused_while_a_run_of_the_client_is_going(
-    perfect_score: Path, model: FakeModel
-) -> None:
-    held = HeldModel(model)
-    going = Running(lambda: run_next_date(perfect_score, held))
-    held.wait_until_asked()
-    before = every_file(perfect_score)
-    fact_sheet = (perfect_score / "fact-sheet.csv").read_text(encoding="utf-8")
-    saves: list[Callable[[], None]] = [
-        lambda: save_file_text(perfect_score, ClientPart.FACT_SHEET, fact_sheet),
-        lambda: save_file_text(
-            perfect_score, ClientPart.DO_NOT_CONTACT_LIST, "email_domain\nus.example\n"
-        ),
-        lambda: save_inbox_date(perfect_score, DAY_3, {InboxFile.REPLIES: DAY_3_REPLIES}),
-    ]
-    try:
-        for save in saves:
-            with pytest.raises(RefusedError) as refused:
-                save()
-            assert (
-                refused.value.reason == "The run of 2026-12-21 is still going; wait until it ends"
-            )
-        assert every_file(perfect_score) == before
-    finally:
-        held.let_go()
-    assert going.result().status is RunStatus.COMPLETED
 
 
 def test_no_save_touches_memory_the_outbox_file_alerts_or_reports(

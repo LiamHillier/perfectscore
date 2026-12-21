@@ -46,6 +46,7 @@ from outreach.folder_check import (
     refusal,
 )
 from outreach.identity_file import SetupIdentity, identity_file_text, read_identity
+from outreach.lock import changing_files
 from outreach.memory import dates_decided
 from outreach.own_files import (
     IDENTITY_FILE,
@@ -58,7 +59,6 @@ from outreach.own_files import (
     require_client_folder,
 )
 from outreach.rules_file import SetupRules, rules_file_text
-from outreach.simulation import changing_files
 from outreach.skill_file import Skill, skill_file_text, unwritable_skill
 
 #: Files of a Client's, by path within its folder: text is a file's whole text, word for word;

@@ -33,6 +33,7 @@ from outreach.model import Role
 from tests.fakes.model import FakeModel
 from tests.made_up_client import DAY_1 as TIDEWATER_DAY_1
 from tests.made_up_client import make_tidewater, tidewater_model
+from tests.threads import queued
 
 DAY_1 = date(2026, 12, 21)
 DAY_2 = date(2026, 12, 22)
@@ -115,10 +116,6 @@ def quoting(days: int) -> dict[str, object]:
         ),
         "facts_used": ["Who we are", "Free review", "Booking time"],
     }
-
-
-def queued(client_folder: Path, thread: str) -> Draft:
-    return next(draft for draft in list_queue(client_folder) if draft.thread == thread)
 
 
 def withdrawal_of(decisions: tuple[Decision, ...], draft: Draft) -> Decision:

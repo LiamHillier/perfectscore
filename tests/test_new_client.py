@@ -17,6 +17,7 @@ from outreach import (
     NewClientRefusedError,
     NewInboxFile,
     Operator,
+    RefusedError,
     SetupFieldRule,
     approve_all,
     check_new_client,
@@ -28,6 +29,7 @@ from outreach import (
     review_brief,
     run_day,
 )
+from outreach.lock import Holding, hold
 from tests.answer_key import answer_day_2
 from tests.conftest import day_1_model
 
@@ -230,6 +232,23 @@ def test_a_folder_name_the_clients_folder_has_is_refused_and_nothing_is_written(
             "The clients folder already has perfect-score: give the new Client another name",
         ),
     )
+
+
+def test_while_the_new_clients_folder_is_held_create_is_refused_and_nothing_is_written(
+    clients_dir: Path, perfect_score: Path
+) -> None:
+    new = from_the_brief("from-the-brief", perfect_score)
+
+    with (
+        hold(clients_dir / "from-the-brief", Holding.CHANGE),
+        pytest.raises(RefusedError) as refused,
+    ):
+        create_client(clients_dir, new)
+
+    assert refused.value.reason == (
+        "Saving a change to the Client's files is still going; wait until it ends"
+    )
+    assert [folder.name for folder in clients_dir.iterdir() if folder.is_dir()] == ["perfect-score"]
 
 
 @pytest.mark.parametrize("folder", ["", "Perfect Score", "../elsewhere", "-dash", ".hidden"])

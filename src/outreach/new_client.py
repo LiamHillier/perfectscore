@@ -30,10 +30,10 @@ from outreach.csv_files import (
 )
 from outreach.folder_check import PART_FILES, ClientPart, check_folder
 from outreach.identity_file import SetupIdentity, identity_file_text
+from outreach.lock import changing_files
 from outreach.model import Model, Usage
 from outreach.roles import read_brief
 from outreach.rules_file import REQUIRED_FIELDS, SetupColumn, SetupRules, rules_file_text
-from outreach.simulation import changing_files
 from outreach.skill_file import Skill, skill_file_text, unwritable_skill
 
 

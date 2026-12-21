@@ -136,7 +136,6 @@ from outreach.report import (
     render_queue,
     render_run_report,
     render_runs,
-    write_run_report,
 )
 from outreach.rules import Operator, ValueKind
 from outreach.rules_file import SetupColumn, SetupFieldRule, SetupRules
@@ -154,6 +153,7 @@ from outreach.simulation import (
     Simulation,
     read_simulation,
     run_again_without_fact_sheet,
+    run_and_report,
     run_next_date,
     start_over,
 )
@@ -295,6 +295,7 @@ __all__ = [
     "resolve_handoff",
     "review_brief",
     "run_again_without_fact_sheet",
+    "run_and_report",
     "run_day",
     "run_next_date",
     "save_file_text",
@@ -306,5 +307,4 @@ __all__ = [
     "split_brief",
     "start_over",
     "usage_outside_runs",
-    "write_run_report",
 ]

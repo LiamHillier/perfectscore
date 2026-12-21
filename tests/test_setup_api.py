@@ -10,8 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from outreach import run_day
-from outreach.api import create_app, get_handoff_opener, get_model
-from tests.fakes.held import HeldModel, Running
+from outreach.api import create_app
 from tests.fakes.model import FakeModel
 from tests.made_up_client import make_tidewater
 
@@ -205,25 +204,6 @@ def test_the_identity_and_skill_saved_are_written_and_read_back(
         .read_text(encoding="utf-8")
         .endswith("---\n\n# Tone\n\nPlain and short.\n")
     )
-
-
-def test_a_save_while_a_run_is_going_is_refused(perfect_score: Path, model: FakeModel) -> None:
-    held = HeldModel(model)
-    app = create_app(perfect_score.parent)
-    app.dependency_overrides[get_model] = lambda: held
-    app.dependency_overrides[get_handoff_opener] = lambda: None
-    with TestClient(app) as api:
-        rules = api.get(SETUP).json()["rules"]
-        running = Running(lambda: api.post("/api/clients/perfect-score/simulation/run-next"))
-        held.wait_until_asked()
-        try:
-            refused = api.post(f"{SETUP}/rules", json=rules)
-        finally:
-            held.let_go()
-        assert running.result().status_code == 200
-
-    assert refused.status_code == 409
-    assert refused.json() == {"detail": "The run of 2026-12-21 is still going; wait until it ends"}
 
 
 # --- Read fresh, changed only through each part's save, and no secrets -------------------------

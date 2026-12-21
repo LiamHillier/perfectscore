@@ -179,6 +179,17 @@ BEGIN
     SELECT RAISE(ABORT, 'a Suppressed Business stays Suppressed: a Stop is permanent');
 END;
 
+-- A Thread has at most one Draft waiting: whatever adds a Draft, a second queued one is refused.
+-- A backstop only: thread_save.py withdraws the Draft waiting before the one that takes its place
+-- is added, and refuses a second first, saying which.
+CREATE TRIGGER IF NOT EXISTS a_thread_has_one_draft_waiting
+BEFORE INSERT ON drafts
+WHEN NEW.status = 'queued'
+    AND EXISTS (SELECT 1 FROM drafts WHERE domain = NEW.domain AND status = 'queued')
+BEGIN
+    SELECT RAISE(ABORT, 'a Thread has at most one Draft waiting');
+END;
+
 -- The Fact sheet in force at each completed run: every Fact, in Fact sheet order (position).
 CREATE TABLE IF NOT EXISTS facts_in_force (
     run_id INTEGER NOT NULL REFERENCES runs (id),
@@ -209,8 +220,9 @@ CREATE TABLE IF NOT EXISTS contacts (
 
 -- Every Guidance a Draft was written from, in the order given (rowid): the Hand-off it was given
 -- on and the person's words. A Draft that replaces a waiting one keeps the waiting one's
--- Guidance, so one Guidance can be on more than one Draft; a Hand-off's latest row is the
--- Guidance last given on it and the latest Draft written from it.
+-- Guidance, so one Guidance can be on more than one Draft; a failed Draft keeps only the Guidance
+-- given on the Hand-off it answers. So a Hand-off's latest row is the Guidance last given on it
+-- and the latest Draft written from it.
 CREATE TABLE IF NOT EXISTS guidance (
     draft_id INTEGER NOT NULL REFERENCES drafts (id),
     handoff_id INTEGER NOT NULL REFERENCES handoffs (id),
@@ -459,36 +471,18 @@ class Memory:
         )
         return {item_id for (item_id,) in rows}
 
-    def add_first_email(
-        self,
-        run_id: int | None,
-        prospect: Prospect,
-        subject: str,
-        text: str,
-        facts_used: Sequence[str],
-        checks: Sequence[CheckResult],
-        status: DraftStatus,
-        guidance: Sequence[Guidance] = (),
-    ) -> int:
-        """Add a first email to a Prospect's Business, queued or failed, with every check's
-        result and any Guidance it was written from. Either way the Business is Claimed.
-        ``run_id`` is None for a Draft written outside a run."""
+    def claim(self, prospect: Prospect) -> Business:
+        """Add a Prospect's Business as Claimed, its Thread named by the Prospect: its first Draft
+        is being added."""
+        assert prospect.domain is not None
+        business = Business(
+            prospect.domain, prospect.business_name, prospect.id, BusinessState.CLAIMED
+        )
         self._db.execute(
             "INSERT INTO businesses (domain, name, thread, state) VALUES (?, ?, ?, ?)",
-            (prospect.domain, prospect.business_name, prospect.id, BusinessState.CLAIMED),
+            (business.domain, business.name, business.thread, business.state),
         )
-        assert prospect.domain is not None
-        return self.add_draft(
-            run_id,
-            prospect.domain,
-            prospect.email,
-            subject,
-            text,
-            facts_used,
-            checks,
-            status,
-            guidance=guidance,
-        )
+        return business
 
     def add_handoff(
         self,
@@ -524,6 +518,7 @@ class Memory:
 
     def add_draft(
         self,
+        *,
         run_id: int | None,
         domain: str,
         recipient: str,
@@ -532,12 +527,13 @@ class Memory:
         facts_used: Sequence[str],
         checks: Sequence[CheckResult],
         status: DraftStatus,
-        answers: Sequence[Question] = (),
-        guidance: Sequence[Guidance] = (),
+        answers: Sequence[Question],
+        guidance: Sequence[Guidance],
     ) -> int:
         """Add a Draft, queued or failed, with every check's result, for a reply the questions
-        it answers, and any Guidance it was written from, to the Thread of a Business already
-        drafted for. ``run_id`` is None for a Draft written outside a run."""
+        it answers, and the Guidance it records, to the Thread of a Business already drafted
+        for. ``run_id`` is None for a Draft written outside a run. thread_save.py is what adds
+        Drafts: a Thread never has two waiting, and memory refuses a second."""
         cursor = self._db.execute(
             "INSERT INTO drafts (run_id, domain, recipient, subject, text, facts_used, status,"
             " checks, answers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -977,6 +973,13 @@ class Memory:
     def queue(self) -> list[Draft]:
         """The queued Drafts, oldest first."""
         return self._drafts("WHERE d.status = ? ORDER BY d.id", (DraftStatus.QUEUED,))
+
+    def waiting_draft(self, domain: str) -> Draft | None:
+        """The Draft waiting on a Business's Thread; None when none is."""
+        found = self._drafts(
+            "WHERE d.status = ? AND d.domain = ? ORDER BY d.id", (DraftStatus.QUEUED, domain)
+        )
+        return found[0] if found else None
 
     def _drafts(self, where: str, parameters: Sequence[object]) -> list[Draft]:
         """The Drafts a ``where`` clause (fixed text in this module) picks."""

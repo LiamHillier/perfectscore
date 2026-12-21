@@ -1,14 +1,16 @@
 """The command line for editing a Draft: `edit`, and how `queue` and `thread` show an edit."""
 
 import io
+from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
-from outreach import Draft, approve, edit_draft, list_queue, run_day
+from outreach import approve, edit_draft, now, run_day
 from outreach.cli import ExitCode, main
 from tests.fakes.model import FakeModel
+from tests.threads import queued
 
 DAY_1 = date(2026, 12, 21)
 BRISBANE = timezone(timedelta(hours=10))
@@ -25,13 +27,9 @@ EDITED_BODY = (
 )
 
 
-def outreach(clients_dir: Path, *args: str) -> int:
+def outreach(clients_dir: Path, *args: str, clock: Callable[[], datetime] = now) -> int:
     command, *rest = args
-    return main([command, "perfect-score", *rest, "--clients", str(clients_dir)])
-
-
-def queued(client_folder: Path, thread: str) -> Draft:
-    return next(draft for draft in list_queue(client_folder) if draft.thread == thread)
+    return main([command, "perfect-score", *rest, "--clients", str(clients_dir)], clock=clock)
 
 
 def test_edit_takes_the_new_body_from_a_file_and_saves_it_at_the_time_on_the_clock(
@@ -42,18 +40,16 @@ def test_edit_takes_the_new_body_from_a_file_and_saves_it_at_the_time_on_the_clo
     b01 = queued(folder, "B-01")
     body_file = tmp_path / "body.txt"
     body_file.write_text(EDITED_BODY, encoding="utf-8")
-    before = datetime.now().astimezone()
 
-    status = outreach(clients_dir, "edit", str(b01.id), "--file", str(body_file))
+    status = outreach(
+        clients_dir, "edit", str(b01.id), "--file", str(body_file), clock=lambda: EDITED_AT
+    )
 
-    after = datetime.now().astimezone()
     edited = queued(folder, "B-01")
     out = capsys.readouterr().out
     assert status == ExitCode.COMPLETED
     assert edited.text == f"{EDITED_BODY}\n\n{UNSUBSCRIBE_LINE}"
-    assert edited.edited_at is not None
-    assert before <= edited.edited_at <= after
-    assert edited.edited_at.utcoffset() is not None
+    assert edited.edited_at == EDITED_AT
     assert f"Edited Draft {b01.id}" in out
 
 

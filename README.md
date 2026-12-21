@@ -82,7 +82,7 @@ The **top bar** of every screen has a control that runs the Client's days from t
 - **Run <date> again without the Fact sheet**, offered once every date has run, shows safe failure: the Fact sheet is moved aside for that run only and put back afterwards, and the run stops with its alert.
 - **Start over** clears the Client's memory, Outbox file, alerts and reports, after a confirmation. It never changes the Client's input files.
 
-One run goes at a time; a second request while one is going is refused with a reason.
+One run goes at a time, whether the dashboard or `outreach run` started it: the top bar shows a run going from the command line too, and anything asked for meanwhile (another run, Start over, a save on Setup) is refused with what is going, such as "The run of 2026-12-22 is still going; wait until it ends".
 
 ## The command line
 
@@ -105,7 +105,7 @@ Every command takes the Client's name (its folder under `clients/`) and `--clien
 | `outreach serve [client]` | The dashboard and its API, for every Client in the clients folder. It opens on the Client named, or else the first by name |
 | `outreach-mcp [--clients DIR]` | The MCP server |
 
-`outreach run` exits with **0** when the run completed, **3** when it completed with deferred items (a model call failed; run the same date again to pick up only those), and **1** when it stopped (an alert in the Client's `alerts/` says why). Running a date that has already run reports "nothing new" and changes nothing.
+`outreach run` exits with **0** when the run completed, **3** when it completed with deferred items (a model call failed; run the same date again to pick up only those), and **1** when it stopped (an alert in the Client's `alerts/` says why) or could not start, such as while the dashboard runs the same Client (it says why). Running a date that has already run reports "nothing new" and changes nothing.
 
 ## Clients
 
@@ -120,7 +120,7 @@ A Client is a folder under `clients/`. Nothing about any Client is in code, so a
 | `do-not-contact.csv` | Column `email_domain`, and optionally `added` |
 | `inbox/YYYY-MM-DD/` | One folder per run date, holding any of `prospects.csv`, `replies.csv` (`thread,received_at,message`) and `fact-changes.csv` (`fact,new detail`). A folder named any other way, such as `20261230`, is not an inbox date, and no file in it is read |
 
-A run writes into the Client's folder: its memory (`memory.sqlite3`), its Outbox file (`outbox.jsonl`), a report per run (`reports/`) and an alert per stopped run (`alerts/`). Git ignores all four. A run never changes a Client's input files.
+A run writes into the Client's folder: its memory (`memory.sqlite3`), its Outbox file (`outbox.jsonl`), a report per run (`reports/`) and an alert per stopped run (`alerts/`). Beside the folder, in `clients/`, is its lock file, `.<client>.lock` (see [One at a time](#one-at-a-time)). Git ignores all five. A run never changes a Client's input files.
 
 **To add a Client**, use **New Client** on the dashboard (see [Making a new Client](#making-a-new-client)), or make `clients/<name>/` with the files above by hand and run `uv run outreach run <name> <date>`. Either way the folder holds the same plain files. A file that fails validation stops the run with a message naming the file and the problem.
 
@@ -162,7 +162,7 @@ One core package does all the work. Its public interface is what `src/outreach/_
 
 ### A run
 
-`outreach run` (and the dashboard's Run) calls one core function, `run_day(client folder, run date, model)`:
+`outreach run` and the dashboard's Run call one core function, `run_and_report`. It holds the Client (see [One at a time](#one-at-a-time)), puts back a Fact sheet that a run without it left aside if its process died, runs `run_day(client folder, run date, model)` and saves the report:
 
 1. **Fact sheet check.** The Fact sheet is read first. If it is missing, empty or unparseable, the run stops before anything else (see [Safe failure](#safe-failure)).
 2. **Load the Client**: rules, identity, Skill, do-not-contact list, and the day's inbox. Any of them that fails validation stops the run the same way.
@@ -174,6 +174,8 @@ One core package does all the work. Its public interface is what `src/outreach/_
 8. **Report**: every decision with its outcome, rule and one-line reason; the queue and the Hand-offs as the run left them; counts, calls, tokens and cost per role. Printed, and saved in `reports/`.
 
 Each item (a Prospect, a reply, a Fact change) is processed once per run date. A model error, or output that fails validation, defers that item only: the run carries on and ends "completed with deferred items", and running the same date again takes up only those items. Before saving, a run checks that nothing it planned against was changed by a person meanwhile (an approval, an edit, a Draft from Guidance); an item whose Thread changed is deferred, not overwritten.
+
+A checked Draft enters its Thread one way, for a run and for Guidance alike ([thread_save.py](src/outreach/thread_save.py)). Every Thread is read before any model is asked, and compared again inside the transaction that saves: a Thread whose waiting Draft was approved, rejected, withdrawn or edited, that had a Draft queued on it, or whose Business was drafted for or contacted, takes no new Draft. A Draft that passed is queued, and takes the place of the Draft waiting, which is withdrawn first: a Thread never has two Drafts waiting, and memory refuses a second. A Draft that failed is kept as failed and replaces nothing; it goes to a person on a Hand-off of its own, or, written from Guidance, on the Hand-off it answers.
 
 ### Roles
 
@@ -221,7 +223,7 @@ Each day starts from everything the days before it recorded.
 
 - **Approval** is one core function. In one transaction it marks the Draft approved, appends it to its Thread, marks the Business Contacted and records the Outbox entry, then appends the entry to `outbox.jsonl` (one JSON object per line). Nothing else writes to the Outbox. Approval re-checks the Guarantees, so a Draft whose Business was Suppressed after it was queued is refused. So is a Draft that used a Fact which has since changed, until it is redrafted.
 - **Editing** changes a waiting Draft's body only. Every code check runs on the edit, and a failing edit is refused with its reason. The Writer's original is kept and the Draft is marked as edited.
-- **Guidance** answers a Hand-off. A person types what to say, the Writer drafts the email from the Fact sheet, the Thread and that Guidance, and the Draft goes through the same checks into the same queue. Approving it resolves the Hand-off. Guidance is used for that one Draft only, never becomes a Fact, and can't switch off a Guarantee or a code check.
+- **Guidance** answers a Hand-off. A person types what to say, the Writer drafts the email from the Fact sheet, the Thread and that Guidance, and the Draft goes through the same checks into the same queue. Approving it resolves the Hand-off. Guidance is used for that one Draft only, never becomes a Fact, and can't switch off a Guarantee or a code check. A Draft from Guidance that fails is recorded on its Hand-off with the reason, and the Draft waiting keeps its own Guidance. If the Thread changed while the Writer was drafting (an approval, an edit, a run's Draft), nothing is saved and the person is asked to draft again, so their action is never overwritten.
 
 ### Safe failure
 
@@ -231,12 +233,19 @@ Every other file a run reads stops it the same way when the run cannot use it: t
 
 One check of a Client's folder reads it as runs do, and Setup, every save and New Client use it, so all three name the same file and cause as the run's alert. It reads the Fact sheet with every inbox date's Fact changes applied, and the business list (with the rules' column mapping) and replies of each inbox date not yet run. A date that has been run is not read again: its run read it, it can't change from Setup, and the rules may change after it without its list fitting them. Setup shows every file the check finds; a save that would leave a file a run would stop on is refused with it, as is a new Client with one.
 
+### One at a time
+
+A Client is held for one run, one start-over or one change to its files at a time, so a run never reads files half-changed and two runs never decide the same items. Every run (`outreach run` and the dashboard's), Start over, every Setup save and New Client's **Create** holds it while it lasts, and anything else asked for meanwhile is refused with what is going; `outreach run` then exits with code 1 and changes nothing. Approving, editing, drafting from Guidance and the MCP server's tools don't hold it: a run checks what a person did meanwhile before it saves (see [A run](#a-run)).
+
+The hold is an operating-system lock on a lock file beside the Client folder, `clients/.<client>.lock` ([ADR 0002](docs/adr/0002-a-lock-file-beside-each-client-folder.md)), so it holds between processes: the dashboard's server and a command run from a terminal or a schedule. It is never waited for. The operating system lets go of it when the process holding it ends, even by a crash, so a Client is never left held. While held, the file records what is going, which is how a refusal and the top bar can name it.
+
 ### Code layout
 
 | Where | What |
 |---|---|
 | [src/outreach/\_\_init\_\_.py](src/outreach/__init__.py) | The core's public interface |
 | [run.py](src/outreach/run.py), [replies.py](src/outreach/replies.py), [drafting.py](src/outreach/drafting.py) | A run: deciding each item, reading and answering replies, writing and checking a Draft |
+| [thread_save.py](src/outreach/thread_save.py) | The one way a checked Draft enters its Thread, for a run and for Guidance: what changed since the Thread was read, queued or failed, the Hand-off for a failed one, and taking the waiting Draft's place |
 | [approval.py](src/outreach/approval.py), [guidance.py](src/outreach/guidance.py), [handoffs.py](src/outreach/handoffs.py), [reads.py](src/outreach/reads.py) | A person's actions on a Draft, drafting from Guidance, opening and closing Hand-offs, and what is read back from memory |
 | [own_files.py](src/outreach/own_files.py) | A Client's own files: where each is in its folder, the one way any of them is read as text (a file that is missing, not UTF-8 or unreadable is a `ClientFolderError` naming it), and the inbox dates |
 | [identity_file.py](src/outreach/identity_file.py), [rules_file.py](src/outreach/rules_file.py), [skill_file.py](src/outreach/skill_file.py), [csv_files.py](src/outreach/csv_files.py), [toml_files.py](src/outreach/toml_files.py) | One module per kind of file (the CSV files share one, as each is edited and written as its text): how a run reads it, the shape a person edits it in, its text with its standard comments, and why a run stops on it; and the TOML the identity and rules files are written in |
@@ -248,8 +257,9 @@ One check of a Client's folder reads it as runs do, and Setup, every save and Ne
 | [rules.py](src/outreach/rules.py), [checks.py](src/outreach/checks.py) | The Field rule operators and the Guarantees; the code checks on every Draft |
 | [roles.py](src/outreach/roles.py), [model.py](src/outreach/model.py) | The four roles (every word a model is sent); the model interface and the real model |
 | [memory.py](src/outreach/memory.py) | Every database read and write |
-| [settings.py](src/outreach/settings.py) | The project's paths, the clock, and the settings from `.env` |
-| [simulation.py](src/outreach/simulation.py) | The dashboard's run control: the next date, the run without the Fact sheet, starting over, and the one-at-a-time lock that a save holds too |
+| [settings.py](src/outreach/settings.py) | The project's paths, the clock, and the settings from `.env`, with the real model set up from them |
+| [simulation.py](src/outreach/simulation.py) | Running a date, from the command line or the dashboard: holding the Client, putting back a Fact sheet left aside, the run and its saved report; and the dashboard's run control: the next date, the run without the Fact sheet, starting over |
+| [lock.py](src/outreach/lock.py) | One run, start-over or change to a Client's files at a time, whichever process asks: the lock beneath everything that runs a Client or changes its files |
 | [report.py](src/outreach/report.py) | The run report and the run log |
 | [cli.py](src/outreach/cli.py), [api.py](src/outreach/api.py), [mcp_server.py](src/outreach/mcp_server.py), [mcp_handoffs.py](src/outreach/mcp_handoffs.py) | The adapters |
 | [dashboard/](dashboard/) | The dashboard's source, and its committed build in `dist/` |
@@ -269,7 +279,7 @@ CRON_TZ=Australia/Brisbane
 0 6 * * * cd /path/to/perfectscore && $HOME/.local/bin/uv run outreach run <client> "$(TZ=Australia/Brisbane date +\%F)" >> $HOME/outreach-runs.log 2>&1
 ```
 
-`%` must be escaped as `\%` in a crontab. `CRON_TZ` is understood by cronie (most Linux distributions); where it isn't, write the hour in the machine's time zone. A schedule that fires twice is harmless: a date already run changes nothing. The exit code says how the run went (see [The command line](#the-command-line)). A Claude scheduled task can run the same command.
+`%` must be escaped as `\%` in a crontab. `CRON_TZ` is understood by cronie (most Linux distributions); where it isn't, write the hour in the machine's time zone. A schedule that fires twice is harmless: a date already run changes nothing. The exit code says how the run went (see [The command line](#the-command-line)). A run due while the Client is held, by a run from the dashboard, Start over or a save, is refused with exit code 1 and changes nothing; run the date again once that ends. A Claude scheduled task can run the same command.
 
 ## Development
 
@@ -291,7 +301,8 @@ A test keeps every word specific to the example Client out of `src/`, `scripts/`
 - **The Reviewer is a model, not a guarantee.** The code checks and a person's approval are what can be relied on. Its verdict on the same wording can differ from run to run, so an answerable reply now and then goes to a person instead of the queue.
 - **The Brief reader proposes; a person decides.** Its proposal passes the same checks as a Client's files, but whether each rule says what the brief means is for the person to check before **Create**. A proposed Skill can also leave out guidance a hand-written one would give.
 - **Contacts logged through the MCP server don't appear on the dashboard.** Such a Business has no messages or Drafts, so the Threads list leaves it out.
-- **The run control's lock is inside the server.** It stops two runs from the dashboard, but not an `outreach run` from the command line at the same moment. Its Run buttons don't ask for confirmation; Start over does.
+- **The run control's Run buttons don't ask for confirmation**; Start over does.
+- **A Client is held by the operating system's file lock.** A Client folder on a network share, run from two machines at once, is held between them only if the share honours file locks.
 - **Below 768 px wide** the dashboard stacks and the page scrolls as one document. At 768 px and wider it fills the window and only the long parts scroll.
 - **A save of several files is not one rename.** No file system renames several files at once, so a save puts its files in place one at a time while holding the Client, and puts every one back if another fails. A crash midway can leave part of a save, though never a half-written file.
 - **Some things Setup can't edit.** The Guarantees are fixed in code, and the settings in `.env` are never shown or changed. A save from Setup rewrites the whole file, so a comment added by hand to `rules.toml` or `identity.toml` is replaced by the standard ones.
