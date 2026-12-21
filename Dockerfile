@@ -18,7 +18,8 @@ ENV UV_COMPILE_BYTECODE=1 \
 # The user the app runs as, with a fixed id so the environment file on the host can be made
 # readable by it. It owns the clients folder, and so the volume Docker seeds from it.
 RUN groupadd --gid 10001 outreach \
-    && useradd --uid 10001 --gid 10001 --create-home outreach
+    && useradd --uid 10001 --gid 10001 --create-home outreach \
+    && install --directory --owner=10001 --group=10001 /app/clients
 
 WORKDIR /app
 
