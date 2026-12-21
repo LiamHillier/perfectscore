@@ -1,11 +1,19 @@
 """The MCP server: a thin adapter over the core, so that another Claude agent can record into a
-Client's memory.
+Client's memory. It is reached two ways:
 
-    outreach-mcp [--clients DIR]
+    outreach serve [--public-hosts NAMES]   over HTTP, at /mcp beside the dashboard
+    outreach-mcp [--clients DIR]            over stdio, started by the agent itself
 
-It speaks MCP over standard input and output (stdio), so nothing else is ever written to
-standard output. It offers two tools, each for a Client named by its folder under the clients
-folder:
+``outreach serve`` serves it over MCP's Streamable HTTP transport at ``/mcp``, on the dashboard's
+host and port, for the same clients folder (see ``over_http``): this is how an agent reaches a
+hosted server. It answers requests made to this machine's own names, and to the host names
+``--public-hosts`` (or ``OUTREACH_PUBLIC_HOSTS``) gives, such as the name a proxy serves it
+under; any other Host is refused. It has no login of its own: a hosted server is put behind one.
+
+``outreach-mcp`` speaks MCP over standard input and output (stdio), so nothing else is ever
+written to standard output: for an agent on the machine that holds the clients folder.
+
+Either way it offers two tools, each for a Client named by its folder under the clients folder:
 
 - ``log_contact``: record a contact with a Business made outside the pipeline, so that the
   pipeline never contacts that Business again;
@@ -15,9 +23,9 @@ Each calls the core's public interface, so the Guarantees hold, and a refusal re
 as a tool error carrying its one-line reason. No tool approves a Draft or writes to the Outbox.
 The time of a logged contact is read from the clock here and passed to the core.
 
-The pipeline opens its own Hand-offs through this server when the environment file sets
-``HANDOFFS_THROUGH_MCP_SERVER=true`` (see ``outreach.McpHandOffs``); otherwise a run opens them
-itself, directly through the core.
+The pipeline opens its own Hand-offs through this server, started over stdio, when the
+environment file sets ``HANDOFFS_THROUGH_MCP_SERVER=true`` (see ``outreach.McpHandOffs``);
+otherwise a run opens them itself, directly through the core.
 """
 
 import argparse
@@ -30,7 +38,9 @@ from typing import Annotated
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import Field
+from starlette.applications import Starlette
 
 import outreach
 from outreach import (
@@ -57,6 +67,12 @@ INSTRUCTIONS = (
     "anything: no tool here approves an email or writes to the Outbox. A refusal says why in "
     "one line."
 )
+
+#: Where ``outreach serve`` serves the server over HTTP, beside the dashboard.
+HTTP_PATH = "/mcp"
+
+#: This machine's own names: the server over HTTP always answers requests made to them.
+LOCAL_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 
 type _ClientName = Annotated[
     str, Field(description="The Client's name: its folder under the clients folder.")
@@ -155,6 +171,35 @@ def create_server(clients_dir: Path = CLIENTS_DIR, clock: Clock = now) -> MCPSer
     return server
 
 
+def over_http(server: MCPServer, public_hosts: Sequence[str] = ()) -> Starlette:
+    """``server`` over MCP's Streamable HTTP transport at ``HTTP_PATH``, as the MCP SDK makes it.
+
+    It is stateless, so each request is answered on its own and no session outlives it, as suits
+    a server behind a proxy; and each answer is plain JSON, not an event stream. It answers a
+    request made to this machine's own names (``LOCAL_HOSTS``), or to one of ``public_hosts``,
+    on any port; any other Host header is refused (421), and so is an Origin header from a page
+    on any other host (403), so that no web page can reach the server by pointing its own name
+    at this machine. While it serves, ``server.session_manager.run()`` must be running: the
+    returned app's lifespan runs it, or else the lifespan of the app its routes are added to.
+    """
+    hosts = [*LOCAL_HOSTS, *public_hosts]
+    return server.streamable_http_app(
+        streamable_http_path=HTTP_PATH,
+        stateless_http=True,
+        json_response=True,
+        transport_security=TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=[name for host in hosts for name in (host, f"{host}:*")],
+            allowed_origins=[
+                origin
+                for host in hosts
+                for scheme in ("http", "https")
+                for origin in (f"{scheme}://{host}", f"{scheme}://{host}:*")
+            ],
+        ),
+    )
+
+
 def _client_folder(clients_dir: Path, client: str) -> Path:
     """The named Client's folder: one directly under the clients folder. Any other name, such as
     a path, is not a Client."""
@@ -176,9 +221,12 @@ def _refusals() -> Iterator[None]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Serve over stdio until the client that started the server closes it."""
+    """Serve over stdio until the client that started the server closes it. Over HTTP, it is
+    ``outreach serve`` that serves it."""
     parser = argparse.ArgumentParser(
-        prog="outreach-mcp", description="The partner outreach MCP server, over stdio."
+        prog="outreach-mcp",
+        description="The partner outreach MCP server, over stdio. `outreach serve` serves it "
+        "over HTTP, at /mcp.",
     )
     parser.add_argument(
         "--clients",
