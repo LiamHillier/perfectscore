@@ -42,7 +42,7 @@ Two tools record:
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `log_contact` | `client`, `email` (an address or just its domain), `business`, `summary` (one line) | Records a contact with a Business made outside the pipeline. The Business becomes Contacted, so no run ever drafts for it. Refused, with the reason, for a Business that is Suppressed, on the do-not-contact list, or already Claimed or Contacted. |
+| `log_contact` | `client`, `email` (an address, a bare domain or `@domain`), `business`, `summary` (one line) | Records a contact with a Business made outside the pipeline. The Business becomes Contacted, so no run ever drafts for it; a domain and its subdomains are one Business. Refused, with the reason, for a Business that is Suppressed, on the do-not-contact list, or already Claimed or Contacted, and for a cell holding two addresses. |
 | `create_hand_off` | `client`, `thread`, `summary` (one line); `business` only when no Business has that Thread yet | Opens a Hand-off on a Thread for a person to act on. It shows on the dashboard's Threads screen and in `outreach handoffs`. The other optional arguments (`cause`, `run_id`, `item_kind`, `item_id`, `draft_id`, `question`) are for the pipeline's own Hand-offs; an agent leaves them out. |
 
 Every tool goes through the core's public interface, so the Guarantees hold. No tool approves a Draft or writes to the Outbox: approving stays with a person, on the dashboard or the command line.
