@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from outreach.addresses import AddressProblem, read_domain
+from outreach.addresses import AddressProblem, read_domain, same_business
 from outreach.client import append_to_outbox_file, load_client
 from outreach.csv_files import read_do_not_contact
 from outreach.domain import (
@@ -18,6 +18,7 @@ from outreach.domain import (
     NotFoundError,
     OutboxEntry,
     RefusedError,
+    thread_key,
 )
 from outreach.memory import Memory, open_memory
 from outreach.own_files import require_client_folder
@@ -152,7 +153,8 @@ def log_contact(
     Raises RefusedError, changing nothing, when the Guarantees, checked against memory and the
     do-not-contact list read fresh, forbid it: the Business is Suppressed or on the
     do-not-contact list, or already Claimed or Contacted. So does a contact with no domain,
-    more than one address, no name or no summary.
+    more than one address, no name or no summary, and one whose domain already names another
+    Business's Thread.
     """
     domain = read_domain(email)
     name, summary = business.strip(), summary.strip()
@@ -171,6 +173,19 @@ def log_contact(
         known = business_of(domain, memory.businesses())
         if (refusal := logged_contact_refusal(name, domain, known, do_not_contact)) is not None:
             raise RefusedError(refusal)
+        owner = next(
+            (
+                business
+                for thread, business in memory.named_threads().items()
+                if thread_key(thread) == thread_key(domain)
+            ),
+            None,
+        )
+        if owner is not None and owner.domain and not same_business(owner.domain, domain):
+            raise RefusedError(
+                f"Thread {owner.thread} is already {owner.name}'s, so {domain} cannot name the "
+                "Thread of a logged contact"
+            )
         logged = memory.add_contact(domain, name, summary, contacted_at)
     return LoggedContact(business=logged, summary=summary, contacted_at=contacted_at)
 

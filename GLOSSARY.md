@@ -11,7 +11,7 @@ The business the outreach is run for, such as Perfect Score. Each Client has its
 _Avoid_: Tenant, customer, the business
 
 **Prospect**:
-One row in an incoming list: a named contact at a business, with its type, postcode, email and email source. Its email cell must give exactly one address.
+One row in an incoming list: a named contact at a business, with its id, type, postcode, email and email source. Its email cell must give exactly one address, and its id must be one that no earlier row of the list and no other Business's Thread has.
 _Avoid_: Lead, contact, row
 
 **Business**:
@@ -19,7 +19,7 @@ An organisation that could refer people, identified by its email domain. A domai
 _Avoid_: Company, partner, account
 
 **Thread**:
-The whole email conversation with one Business, from the first email onward. A Thread has at most one Draft waiting at a time.
+The whole email conversation with one Business, from the first email onward, named by the id of the Prospect first drafted for. A file naming a Thread names it ignoring case and surrounding space, and one id names one Business's Thread. A Thread has at most one Draft waiting at a time.
 _Avoid_: Conversation, chain
 
 **Claimed**:

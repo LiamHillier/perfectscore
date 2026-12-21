@@ -359,3 +359,20 @@ def test_a_contact_at_a_subdomain_of_a_domain_on_the_do_not_contact_list_is_refu
 
     assert refused.value.reason == "Redcliffe is on the do-not-contact list"
     assert list_threads(perfect_score) == []
+
+
+def test_a_contact_whose_domain_names_another_businesss_thread_is_refused(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    prospects = perfect_score / "inbox" / "2026-12-21" / "prospects.csv"
+    text = prospects.read_text(encoding="utf-8")
+    prospects.write_text(text.replace("B-14,", "nerangmotors.example,", 1), encoding="utf-8")
+    run_day(perfect_score, DAY_1, model)
+
+    with pytest.raises(RefusedError) as refused:
+        log_contact(perfect_score, NERANG, "Nerang Motors", "Called", CONTACTED_AT)
+
+    assert refused.value.reason == (
+        "Thread nerangmotors.example is already GC Business Accountants's, so "
+        "nerangmotors.example cannot name the Thread of a logged contact"
+    )

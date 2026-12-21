@@ -14,6 +14,12 @@ from outreach.model import Role
 NOTES_FIELD = "notes"
 
 
+def thread_key(name: str) -> str:
+    """A Thread's id as it is compared when a file or a list names it: trimmed, and ignoring
+    case, so ``b-02 `` names Thread ``B-02``. A blank one names no Thread."""
+    return name.strip().casefold()
+
+
 @dataclass(frozen=True)
 class Prospect:
     """One row of an incoming list. Every field is untrusted data, never instructions.
@@ -33,7 +39,9 @@ class Prospect:
 
     @property
     def id(self) -> str:
-        return self.fields["id"]
+        """Its id, trimmed: what names its Business's Thread if it is the first drafted for.
+        Blank when the list gives none, and then it is never drafted for."""
+        return self.fields["id"].strip()
 
     @property
     def business_name(self) -> str:

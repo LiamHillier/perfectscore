@@ -204,7 +204,7 @@ Rules come in three kinds ([ADR 0001](docs/adr/0001-three-kinds-of-rule.md)):
   - Only approval writes to the Outbox.
   - No Fact sheet means no Drafts.
 
-Code reads each Prospect's email cell into one bare address before any model is asked: a display name, angle brackets, quotes, a comment in brackets, `mailto:` and any `?query`, and a trailing dot are stripped. A cell that gives no address, or two, is refused rather than one picked. A Draft goes to the bare address.
+Before any rule, code checks each Prospect's id and email address, since the id names its Business's Thread and the address its Business. A blank id, an id an earlier row of the list has (ignoring case; the first row is kept) or that names another Business's Thread, and an email cell that gives no one address are refused. A display name, angle brackets, quotes, a comment in brackets, `mailto:` and any `?query`, and a trailing dot are stripped from an address; a cell with two addresses is refused rather than one picked. A Draft goes to the bare address.
 
 Every Draft also passes fixed **code checks**: it names the Client exactly as the identity spells it, carries the exact unsubscribe line, uses none of the rules file's promise wording, and asks for no customer's personal or credit details.
 

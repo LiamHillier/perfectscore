@@ -50,6 +50,7 @@ from outreach.domain import (
     ThreadProspect,
     ThreadSummary,
     shown_fields,
+    thread_key,
 )
 from outreach.model import Role
 
@@ -567,8 +568,10 @@ class Memory:
         ]
 
     def mark_processed(self, run_date: date, kind: ItemKind, item_ids: Iterable[str]) -> None:
+        """Record that a run of the date has finished with these items. An item already marked,
+        such as a list's row repeating an earlier row's id, stays marked once."""
         self._db.executemany(
-            "INSERT INTO processed (run_date, item_kind, item_id) VALUES (?, ?, ?)",
+            "INSERT OR IGNORE INTO processed (run_date, item_kind, item_id) VALUES (?, ?, ?)",
             [(run_date.isoformat(), kind, item_id) for item_id in item_ids],
         )
 
@@ -1095,6 +1098,22 @@ class Memory:
             for domain, name, thread, state in rows
         }
 
+    def named_threads(self) -> dict[str, Business]:
+        """Every Thread memory names, by its id, with its Business: each Business drafted for or
+        contacted, and each new one known only from a Hand-off on a Thread no Business has, open
+        or resolved, as the Threads list shows one. A new Business has no domain when no
+        Hand-off on its Thread gives one, as for a reply naming a Thread that does not exist."""
+        named = {business.thread: business for business in self.businesses().values()}
+        for handoff in self._handoffs(
+            "WHERE h.thread NOT IN (SELECT thread FROM businesses) ORDER BY h.id", ()
+        ):
+            known = named.get(handoff.thread)
+            if known is None or not known.domain:
+                business = self._new_business(handoff)
+                if known is None or business.domain:
+                    named[handoff.thread] = business
+        return named
+
     def queue(self) -> list[Draft]:
         """The queued Drafts, oldest first."""
         return self._drafts("WHERE d.status = ? ORDER BY d.id", (DraftStatus.QUEUED,))
@@ -1319,8 +1338,16 @@ class Memory:
                     shown = () if prospect is None else shown_fields(prospect)
                     rows.append(RunDecision(decision, thread, fields=shown))
                 case ItemKind.REPLY:
+                    # A reply's identifier starts with the Thread as its file named it, which
+                    # may differ from the Thread's own id in case.
                     thread = next(
-                        (name for name in names if decision.item_id.startswith(f"{name} ")), None
+                        (
+                            name
+                            for name in names
+                            if decision.item_id[len(name) : len(name) + 1] == " "
+                            and thread_key(decision.item_id[: len(name)]) == thread_key(name)
+                        ),
+                        None,
                     )
                     received = None if thread is None else decision.item_id[len(thread) + 1 :]
                     rows.append(RunDecision(decision, thread, received_at=_received_at(received)))
