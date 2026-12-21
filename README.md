@@ -204,7 +204,7 @@ Rules come in three kinds ([ADR 0001](docs/adr/0001-three-kinds-of-rule.md)):
   - Only approval writes to the Outbox.
   - No Fact sheet means no Drafts.
 
-Every Draft also passes fixed **code checks**: it names the Client exactly as the identity spells it, carries the exact unsubscribe line, uses none of the rules file's promise wording, and asks for no customer's personal or credit details.
+Every Draft also passes fixed **code checks**: it names the Client exactly as the identity spells it, carries the exact unsubscribe line, uses none of the rules file's promise wording, and asks for no customer's personal or credit details. The checks read a Draft as it shows, so no wording hides from them behind invisible characters (a soft hyphen or a zero-width space, which code removes from every Draft) or letters of another width.
 
 ### Memory
 
