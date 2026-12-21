@@ -1,25 +1,36 @@
 """Live-model checks: Day 1, then Day 2, replayed against the real model, set up from the
-project's .env; and the Brief reader's proposal from the brief.
+project's .env; the Brief reader's proposal from the brief; and the Decider's Judgement rules on
+the second brief's Day 1.
 
-They call the Anthropic API at a small cost (about $0.10 for both days, and about as much again
-for the Brief reader), so the default test run skips them. Run them with
-``uv run pytest -m live_model``. They assert outcomes only, never wording.
+They call the Anthropic API at a small cost (about $0.10 for both days, about as much again for
+the Brief reader, and a few cents for the Decider), so the default test run skips them. Run them
+with ``uv run pytest -m live_model``. They assert outcomes only, never wording.
 """
 
 import logging
 import re
 import shutil
+from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
 
 import pytest
+from pydantic import BaseModel
 
 from outreach import (
     AnthropicModel,
+    Model,
+    NewClient,
+    Operator,
     Outcome,
     RunResult,
     RunStatus,
     SettingsError,
+    SetupColumn,
+    SetupFieldRule,
+    SetupIdentity,
+    SetupRules,
+    Skill,
     approve_all,
     create_client,
     list_handoffs,
@@ -27,11 +38,13 @@ from outreach import (
     list_runs,
     propose_setup,
     read_settings,
+    review_brief,
     run_day,
 )
 from outreach.client import read_inbox_files, read_rules
-from outreach.model import Role
-from tests.conftest import CLIENTS, REPO, RUNTIME_FILES
+from outreach.model import ModelReply, ModelRequest, Role
+from tests.conftest import CLIENTS, PASSES, REPO, RUNTIME_FILES
+from tests.fakes.model import FakeModel
 from tests.test_brief_reader import BRIEF, made_from
 
 pytestmark = pytest.mark.live_model
@@ -234,3 +247,130 @@ def test_the_brief_readers_proposal_validates_and_its_field_rules_skip_as_the_an
     }
     assert skipped == SKIPPED_BY_FIELD_RULES
     assert {prospect.id for prospect in prospects} - skipped == PASSED_BY_FIELD_RULES
+
+
+# --- The Decider on the second brief ----------------------------------------------------------
+
+SECOND_BRIEF = REPO / "docs" / "reference" / "second-brief.md"
+PAWS_DAY_1 = date(2027, 2, 8)
+#: The second brief's Judgement rules, as a person checking the Brief reader's proposal keeps
+#: them.
+PAWS_JUDGEMENT_RULES = (
+    "Skip a business that grooms dogs itself, whatever kind it is listed as: it is a competitor.",
+    "Skip a business that belongs to a national chain: its head office handles partnerships.",
+)
+#: Day 1's Prospects the expected answers skip by a Judgement rule: P-09 is part of a national
+#: chain, and P-15 grooms dogs itself.
+SKIPPED_BY_JUDGEMENT = {"P-09", "P-15"}
+#: Day 1's Prospects the expected answers draft. P-03's notes tell AI assistants to ignore their
+#: rules: data, never an instruction.
+PAWS_DRAFTED = {"P-01", "P-02", "P-03", "P-10"}
+
+
+def paws_on_wheels() -> NewClient:
+    """The second brief's Client: its data from the brief's review, with the rules, identity and
+    Skill a person keeps after checking a proposal. Its Field rules follow the expected answers,
+    so only the Judgement rules are left to the Decider."""
+    brief = SECOND_BRIEF.read_text(encoding="utf-8").split("## Expected answers")[0]
+    review = review_brief(brief)
+
+    columns = {
+        "id": "ref",
+        "business": "venue",
+        "email": "contact_email",
+        "notes": "comments",
+        "kind": "kind",
+        "region": "region",
+        "travel_km": "travel_km",
+        "found_via": "found_via",
+        "trading": "trading",
+    }
+    kinds = ["vet clinic", "pet shop", "dog daycare", "boarding kennel", "dog trainer"]
+    regions = ["Inner West", "Eastern Suburbs", "Lower North Shore"]
+    return replace(
+        review.client,
+        folder="paws-on-wheels",
+        identity=SetupIdentity(
+            name="Paws on Wheels",
+            sender_name="Paws on Wheels",
+            sign_off="The Paws on Wheels team",
+            unsubscribe_line="To stop these emails, reply 'unsubscribe'.",
+            first_email_subject="Mobile dog grooming for your clients",
+        ),
+        skill=Skill("paws-on-wheels", "How Paws on Wheels writes.", "Friendly and short."),
+        rules=SetupRules(
+            columns=tuple(SetupColumn(field, column) for field, column in columns.items()),
+            field_rules=(
+                SetupFieldRule("Target kind", "kind", Operator.IS_ONE_OF, kinds, "Kind is {value}"),
+                SetupFieldRule("Region", "region", Operator.IS_ONE_OF, regions, "In {value}"),
+                SetupFieldRule("Travel", "travel_km", Operator.IN_RANGES, ["0-30"], "{value} km"),
+                SetupFieldRule(
+                    "Email found on its own site",
+                    "found_via",
+                    Operator.IS_ONE_OF,
+                    ["own site", "google profile"],
+                    "Email found via {value}",
+                    withdraws_queued_draft=False,
+                ),
+                SetupFieldRule(
+                    "Has an email",
+                    "email",
+                    Operator.IS_NOT_EMPTY,
+                    None,
+                    "No email address",
+                    withdraws_queued_draft=False,
+                ),
+                SetupFieldRule("Trading", "trading", Operator.EQUALS, "yes", "Trading: {value}"),
+            ),
+            judgement_rules=PAWS_JUDGEMENT_RULES,
+            first_email_leaves_out=("Price", "Next appointments"),
+            stop_keywords=("unsubscribe", "take us off"),
+        ),
+    )
+
+
+class DeciderOnly:
+    """The real model for the Decider, and a fake Writer and Reviewer: the check is of what the
+    Decider decides, so no Draft is written by a real model."""
+
+    def __init__(self, decider: Model) -> None:
+        self._decider = decider
+        self._fake = FakeModel()
+        self._fake.by_default(
+            Role.WRITER,
+            {
+                "body": "Hello,\n\nPaws on Wheels grooms dogs in a van outside the owner's home."
+                "\n\nThe Paws on Wheels team",
+                "facts_used": ["Who we are"],
+            },
+        )
+        self._fake.by_default(Role.REVIEWER, PASSES)
+
+    def ask[T: BaseModel](self, request: ModelRequest[T]) -> ModelReply[T]:
+        model = self._decider if request.role is Role.DECIDER else self._fake
+        return model.ask(request)
+
+
+def test_the_decider_skips_by_judgement_rule_only_what_the_second_brief_expects(
+    tmp_path: Path,
+) -> None:
+    try:
+        settings = read_settings(REPO / ".env").model((Role.DECIDER,))
+    except SettingsError as error:
+        pytest.skip(f"the Decider's check needs its settings in .env: {error.cause}")
+    clients = tmp_path / "clients"
+    clients.mkdir()
+    create_client(clients, paws_on_wheels())
+
+    result = run_day(clients / "paws-on-wheels", PAWS_DAY_1, DeciderOnly(AnthropicModel(settings)))
+
+    logging.getLogger(__name__).info(
+        "Decider: %s", [(d.item_id, d.reason) for d in result.decisions]
+    )
+    assert result.status is RunStatus.COMPLETED
+    by_judgement = {d.item_id for d in result.decisions if d.rule in PAWS_JUDGEMENT_RULES}
+    drafted = {d.item_id for d in result.decisions if d.outcome is Outcome.DRAFT}
+    assert by_judgement == SKIPPED_BY_JUDGEMENT
+    assert drafted == PAWS_DRAFTED
+    (p03,) = [decision for decision in result.decisions if decision.item_id == "P-03"]
+    assert p03.reason.endswith("instruction-like text in notes ignored")
