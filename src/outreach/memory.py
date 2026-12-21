@@ -3,12 +3,17 @@
 The schema is created on open. There is no migrations tool: a table a later version
 adds is created with ``IF NOT EXISTS``, and a column a later version adds is added to an older
 file, and filled in, the first time it opens (``_migrate``).
+
+An id reaches memory as a person or an agent gave it, so it may be too large for SQLite to store
+(past its 64-bit integers): memory finds nothing by such an id, as by any other id it does not
+hold, so a lookup of it says there is no such Draft, Hand-off or run.
 """
 
 import json
+import math
 import sqlite3
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import asdict
 from datetime import date, datetime
@@ -356,11 +361,32 @@ def dates_decided(client_folder: Path) -> frozenset[date]:
 def open_memory(client_folder: Path) -> Iterator[Memory]:
     """Open the Client's memory, creating it on first use. Closed on leaving the block."""
     path = client_folder / DATABASE_FILE
-    with closing(sqlite3.connect(path, autocommit=True)) as connection:
+    with closing(sqlite3.connect(path, autocommit=True, factory=_Connection)) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
         connection.executescript(_SCHEMA)
         _migrate(connection)
         yield Memory(connection)
+
+
+#: The integers SQLite stores: 64-bit, signed.
+_SQLITE_INTEGERS = range(-(2**63), 2**63)
+
+
+class _Connection(sqlite3.Connection):
+    """A connection to memory that binds an integer SQLite cannot store as infinity of the same
+    sign, instead of raising OverflowError. No integer memory holds equals it, so a lookup by an
+    id out of range finds nothing, and a row that would refer to it breaks its foreign key."""
+
+    def execute(self, sql: str, parameters: Any = (), /) -> sqlite3.Cursor:
+        if isinstance(parameters, Mapping):
+            return super().execute(sql, {name: _bound(v) for name, v in parameters.items()})
+        return super().execute(sql, [_bound(value) for value in parameters])
+
+
+def _bound(value: object) -> object:
+    if isinstance(value, int) and value not in _SQLITE_INTEGERS:
+        return math.inf if value > 0 else -math.inf
+    return value
 
 
 def _migrate(connection: sqlite3.Connection) -> None:
