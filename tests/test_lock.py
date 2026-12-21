@@ -123,7 +123,11 @@ def held_elsewhere(client_folder: Path, run_date: date) -> Iterator[Holder]:
         yield Holder(process)
     finally:
         # Its standard input ends: it lets go, if it is still there to.
-        process.communicate(timeout=PATIENCE)
+        try:
+            process.communicate(timeout=PATIENCE)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            raise
 
 
 def every_file(client_folder: Path) -> dict[str, bytes]:

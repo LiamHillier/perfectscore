@@ -93,9 +93,9 @@ class Going:
 class Held:
     """A Client held, for the length of a block."""
 
-    def __init__(self, fd: int, going: Going) -> None:
+    def __init__(self, fd: int, what: Going) -> None:
         self._fd = fd
-        _record(fd, going)
+        _record(fd, what)
 
     def run(self, run_date: date) -> None:
         """Name the date of the run holding the Client, once it is known."""
@@ -162,12 +162,12 @@ def _lock_file(client_folder: Path) -> Path:
     return folder.with_name(f".{folder.name}.lock")
 
 
-def _record(fd: int, going: Going | None) -> None:
+def _record(fd: int, what: Going | None) -> None:
     """Record what is going in the lock file, or clear it. Only the holder writes it."""
     text = b""
-    if going is not None:
-        run_date = None if going.run_date is None else going.run_date.isoformat()
-        text = json.dumps({"holding": going.holding, "run_date": run_date}).encode()
+    if what is not None:
+        run_date = None if what.run_date is None else what.run_date.isoformat()
+        text = json.dumps({"holding": what.holding, "run_date": run_date}).encode()
     os.lseek(fd, 0, os.SEEK_SET)
     os.write(fd, text)
     os.ftruncate(fd, len(text))
