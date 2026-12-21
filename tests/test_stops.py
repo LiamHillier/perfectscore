@@ -523,6 +523,30 @@ def test_each_reply_is_appended_to_its_thread_after_the_first_email_with_its_ide
     assert (b02_reply.kind, b02_reply.text) == (MessageKind.REPLY, "Remove me from your list.")
 
 
+def test_a_reply_an_export_left_unquoted_is_read_whole_so_a_stop_after_a_comma_is_caught(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    run_day(perfect_score, DAY_1, model)
+    approve_all(perfect_score, APPROVED_AT)
+    (perfect_score / "inbox" / "2026-12-22" / "replies.csv").write_text(
+        "thread,received_at,message\n"
+        "B-02,2026-12-22T09:00+10:00,Thanks for reaching out, but please remove me from the list.\n"
+        "B-04,2026-12-22T09:10+10:00,Hi, thanks,  we might, maybe, be interested\n",
+        encoding="utf-8",
+    )
+
+    result = run_day(perfect_score, DAY_2, model)
+
+    b02 = reply_decision(result, "B-02")
+    assert (b02.outcome, b02.rule) == (Outcome.STOP, "Stop keyword")
+    assert [m.text for m in read_thread(perfect_score, "B-02").messages[1:]] == [
+        "Thanks for reaching out, but please remove me from the list."
+    ]
+    assert [m.text for m in read_thread(perfect_score, "B-04").messages[1:]] == [
+        "Hi, thanks,  we might, maybe, be interested"
+    ]
+
+
 def test_a_keyword_stop_is_caught_in_code_and_never_reaches_the_decider(
     perfect_score: Path, model: FakeModel
 ) -> None:
