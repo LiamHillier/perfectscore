@@ -10,6 +10,7 @@ import pytest
 from outreach import (
     Decision,
     Draft,
+    DraftKind,
     DraftStatus,
     Fact,
     HandOffCause,
@@ -142,7 +143,11 @@ def test_a_draft_quoting_the_booking_time_left_unapproved_overnight_is_withdrawn
     assert "within 2 business days" in old.text
     assert new.id != old.id
     assert "within 5 business days" in new.text
-    assert (new.recipient, new.subject) == (old.recipient, old.subject)
+    assert (new.recipient, new.subject, new.kind) == (
+        old.recipient,
+        old.subject,
+        DraftKind.FIRST_EMAIL,
+    )
     [redraft_request] = [
         request
         for request in model.requests_for(Role.WRITER)

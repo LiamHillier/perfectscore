@@ -9,6 +9,7 @@ import pytest
 
 from outreach import (
     Decision,
+    DraftKind,
     DraftStatus,
     HandOffCause,
     ItemKind,
@@ -657,6 +658,7 @@ def test_a_waiting_reply_that_used_a_changed_fact_is_redrafted_by_the_reply_writ
     assert new.id != old.id
     assert "within 7 business days" in new.text
     assert (new.recipient, new.subject, new.answers) == (old.recipient, old.subject, old.answers)
+    assert (old.kind, new.kind) == (DraftKind.REPLY, DraftKind.REPLY)
     withdrawn = read_draft(perfect_score, old.id)
     assert withdrawn.withdrawn_reason == (
         "Used Booking time, which changed on 2026-12-23; redrafted from the current Facts"
@@ -763,6 +765,8 @@ def test_a_reply_on_a_thread_whose_first_email_still_waits_replaces_it_with_one_
     run_day(perfect_score, DAY_2, model)
 
     reply = queued(perfect_score, "B-03")
+    # Nothing has been sent in the Thread, but it answers the Business's reply: a reply.
+    assert (first_email.kind, reply.kind) == (DraftKind.FIRST_EMAIL, DraftKind.REPLY)
     assert reply.subject == "Re: Introducing Perfect Score"
     assert read_draft(perfect_score, first_email.id).status is DraftStatus.WITHDRAWN
     [writing] = [r for r in model.requests_for(Role.WRITER) if B03_REPLY in r.user]

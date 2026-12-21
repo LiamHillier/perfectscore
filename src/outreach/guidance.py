@@ -11,6 +11,7 @@ from outreach.csv_files import read_fact_sheet_in_force
 from outreach.domain import (
     Business,
     Draft,
+    DraftKind,
     DraftStatus,
     HandOff,
     HandOffStatus,
@@ -30,7 +31,6 @@ from outreach.drafting import (
     follow_up_questions,
     guidance_on,
     guidance_on_handoff,
-    is_reply,
     replacement_reason,
     reply_email,
 )
@@ -224,7 +224,7 @@ def _plan(
     if any(message.kind is MessageKind.EMAIL for message in thread.messages):
         reply = True
     elif handoff.draft is not None:
-        reply = is_reply(handoff.draft)
+        reply = handoff.draft.kind is not DraftKind.FIRST_EMAIL
     else:
         reply = handoff.item_kind is ItemKind.REPLY
     return _Plan(

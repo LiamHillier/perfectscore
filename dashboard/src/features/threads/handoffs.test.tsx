@@ -4,6 +4,7 @@ import { expect, test } from 'vitest'
 
 import type { Schemas } from '@/lib/api/client'
 import { clientList, json, renderApp, stubApi } from '@/test/harness'
+import { approvedEmail, PASSED_CHECKS as checks, receivedReply } from '@/test/threads'
 
 const CLIENT = '/api/clients/perfect-score'
 
@@ -14,14 +15,6 @@ const runs: Schemas['RunLog'] = {
   ],
   outside_runs: [],
 }
-
-const checks: Schemas['CheckResult'][] = [
-  { name: "Client's name", passed: true, reason: 'Names Perfect Score' },
-  { name: 'Unsubscribe line', passed: true, reason: 'Has the unsubscribe line' },
-  { name: 'Promise wording', passed: true, reason: 'Uses no promise wording' },
-  { name: 'Customer details', passed: true, reason: 'Asks for no customer details' },
-  { name: 'Reviewer', passed: true, reason: 'Every claim is in the Facts used' },
-]
 
 const b14Business: Schemas['Business'] = {
   domain: 'gcbizacc.example',
@@ -34,6 +27,7 @@ const firstEmail: Schemas['Draft'] = {
   id: 5,
   thread: 'B-14',
   business: b14Business.name,
+  kind: 'first email',
   recipient: 'office@gcbizacc.example',
   subject: 'Introducing Perfect Score',
   text: 'Hello,\n\nI am writing from Perfect Score.\n\nReply "remove me" to stop.',
@@ -46,13 +40,8 @@ const firstEmail: Schemas['Draft'] = {
 }
 
 const quote = 'Could someone give me a call on Tuesday?'
-const reply: Schemas['Message'] = {
-  kind: 'reply',
-  at: '2026-12-22T11:00:00+10:00',
-  subject: null,
-  text: `Thanks for the email. ${quote} Mornings are best.\n\nSam`,
-  draft_id: null,
-}
+const replyId = 'B-14 2026-12-22T11:00+10:00'
+const reply = receivedReply(replyId, '2026-12-22T11:00:00+10:00', `Thanks for the email. ${quote} Mornings are best.\n\nSam`)
 
 const callBack: Schemas['HandOff'] = {
   id: 3,
@@ -63,8 +52,8 @@ const callBack: Schemas['HandOff'] = {
   status: 'open',
   run_id: 2,
   item_kind: 'reply',
-  item_id: 'B-14 2026-12-22T11:00+10:00',
-  question: { reply: 'B-14 2026-12-22T11:00+10:00', summary: 'Asks for a phone call on Tuesday', quote, facts: [], topic: 'call-backs' },
+  item_id: replyId,
+  question: { reply: replyId, summary: 'Asks for a phone call on Tuesday', quote, facts: [], topic: 'call-backs' },
 }
 
 const b14Row: Schemas['ThreadSummary'] = {
@@ -77,10 +66,7 @@ const b14Row: Schemas['ThreadSummary'] = {
 
 const b14: Schemas['Thread'] = {
   business: b14Business,
-  messages: [
-    { kind: 'email', at: '2026-12-21T09:41:00+10:00', subject: firstEmail.subject, text: firstEmail.text, draft_id: 5 },
-    reply,
-  ],
+  messages: [approvedEmail(firstEmail, '2026-12-21T09:41:00+10:00'), reply],
   drafts: [{ draft: firstEmail, run_date: '2026-12-21', reason: 'Eligible', body: firstEmail.text }],
   prospects: [],
   handoffs: [callBack],
@@ -171,6 +157,7 @@ test('Drafting from Guidance shows a model error beside the actions, then the an
   const fromGuidance: Schemas['Draft'] = {
     ...firstEmail,
     id: 9,
+    kind: 'reply',
     subject: 'Re: Introducing Perfect Score',
     text: 'Hello Sam,\n\nSomeone from our team will call you on Tuesday.\n\nReply "remove me" to stop.',
     facts_used: [],
@@ -237,6 +224,7 @@ test('A Draft that failed a check is shown in full above its Hand-off and cannot
     id: 8,
     thread: 'B-03',
     business: 'Coastal Home Loans',
+    kind: 'reply',
     subject: 'Re: Introducing Perfect Score',
     text: 'Hello,\n\nMost files we review are approved within a week.\n\nReply "remove me" to stop.',
     status: 'failed',
@@ -258,13 +246,14 @@ test('A Draft that failed a check is shown in full above its Hand-off and cannot
     draft: failed,
   }
   const business: Schemas['Business'] = { domain: 'coastalhl.example', name: 'Coastal Home Loans', thread: 'B-03', state: 'contacted' }
-  const replyMessage: Schemas['Message'] = { kind: 'reply', at: '2026-12-22T08:10:00+10:00', subject: null, text: 'Do you guarantee approval?', draft_id: null }
+  const replyMessage = receivedReply(handOff.item_id, '2026-12-22T08:10:00+10:00', 'Do you guarantee approval?')
+  const introduced = { ...firstEmail, id: 2, thread: 'B-03', business: business.name, text: 'Hello' }
   stubApi({
     ...api,
     [`GET ${CLIENT}/threads`]: json(200, [{ business, waiting_draft: null, message_count: 2, last_message: replyMessage, handoffs: [handOff] }]),
     [`GET ${CLIENT}/threads/B-03`]: json(200, {
       business,
-      messages: [{ kind: 'email', at: '2026-12-21T09:41:00+10:00', subject: 'Introducing Perfect Score', text: 'Hello', draft_id: 2 }, replyMessage],
+      messages: [approvedEmail(introduced, '2026-12-21T09:41:00+10:00'), replyMessage],
       drafts: [{ draft: failed, run_date: '2026-12-22', reason: 'Failed the Reviewer', body: failed.text }],
       prospects: [],
       handoffs: [handOff],
@@ -293,13 +282,15 @@ test('A Draft that failed a check is shown in full above its Hand-off and cannot
 
 test("A Suppressed Business's Thread shows its Stop after the reply that caused it, and no action", async () => {
   const business: Schemas['Business'] = { domain: 'northsidefinance.example', name: 'Northside Finance Brokers', thread: 'B-02', state: 'suppressed' }
-  const stopReply: Schemas['Message'] = { kind: 'reply', at: '2026-12-21T15:45:00+10:00', subject: null, text: 'Please remove me from your list.', draft_id: null }
+  const stopId = 'B-02 2026-12-21T15:45+10:00'
+  const stopReply = receivedReply(stopId, '2026-12-21T15:45:00+10:00', 'Please remove me from your list.')
+  const introduced = { ...firstEmail, id: 2, thread: 'B-02', business: business.name, text: 'Hello' }
   stubApi({
     ...api,
     [`GET ${CLIENT}/threads`]: json(200, [{ business, waiting_draft: null, message_count: 2, last_message: stopReply, handoffs: [] }]),
     [`GET ${CLIENT}/threads/B-02`]: json(200, {
       business,
-      messages: [{ kind: 'email', at: '2026-12-21T09:41:00+10:00', subject: 'Introducing Perfect Score', text: 'Hello', draft_id: 2 }, stopReply],
+      messages: [approvedEmail(introduced, '2026-12-21T09:41:00+10:00'), stopReply],
       drafts: [],
       prospects: [],
       handoffs: [],
@@ -308,7 +299,7 @@ test("A Suppressed Business's Thread shows its Stop after the reply that caused 
         business: business.name,
         thread: 'B-02',
         suppressed_on: '2026-12-22',
-        reply: 'B-02 2026-12-21T15:45+10:00',
+        reply: stopId,
         rule: 'Stop keyword',
         reason: 'Matched the Stop keyword "remove me"; Business Suppressed for good, no Draft',
       },
@@ -375,4 +366,40 @@ test('A Hand-off for a Prospect the Decider was unsure about drafts a first emai
   expect(within(card).getByRole('button', { name: 'Draft the first email from this' })).toBeDisabled()
   expect(screen.getByText('New, not yet drafted for')).toBeInTheDocument()
   expect(within(thread).queryByText('No reply yet.')).not.toBeInTheDocument()
+})
+
+test('A Hand-off on the second of two replies received at the same moment is shown under that reply, its question marked there', async () => {
+  // The replies file gave two replies on B-14 at the same time: the second is told apart by " #2".
+  const secondId = `${replyId} #2`
+  const secondQuote = 'Is the review free for them?'
+  const second = receivedReply(secondId, reply.at, `One more thing. ${secondQuote} Asking for a client.`)
+  const isItFree: Schemas['HandOff'] = {
+    ...callBack,
+    id: 7,
+    cause: 'uncovered question',
+    summary: 'Asks whether the review is free',
+    item_id: secondId,
+    question: { reply: secondId, summary: 'Asks whether the review is free', quote: secondQuote, facts: [], topic: null },
+  }
+  stubApi({
+    ...api,
+    [`GET ${CLIENT}/threads`]: json(200, [{ ...b14Row, message_count: 3, last_message: second, handoffs: [callBack, isItFree] }]),
+    [`GET ${CLIENT}/threads/B-14`]: json(200, { ...b14, messages: [...b14.messages, second], handoffs: [callBack, isItFree] }),
+  })
+
+  renderApp('/clients/perfect-score/threads?filter=handoffs&thread=B-14')
+
+  const thread = await screen.findByRole('region', { name: 'Thread' })
+  const secondReply = (await within(thread).findByText(/Asking for a client/)).closest('article')!
+  const firstReply = within(thread).getByText(/Mornings are best/).closest('article')!
+  expect(within(secondReply).getByText(secondQuote, { selector: 'mark' })).toBeInTheDocument()
+  expect(within(firstReply).getByText(quote, { selector: 'mark' })).toBeInTheDocument()
+  const [callBackCard, isItFreeCard] = within(thread).getAllByRole('article', { name: 'Hand-off' })
+  expect(callBackCard).toHaveTextContent('Asks for a phone call on Tuesday')
+  expect(isItFreeCard).toHaveTextContent('Asks whether the review is free')
+  // Each Hand-off comes after the reply it is on: the call-back between the two replies.
+  expect(firstReply.compareDocumentPosition(callBackCard!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(callBackCard!.compareDocumentPosition(secondReply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(secondReply.compareDocumentPosition(isItFreeCard!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(isItFreeCard).toHaveTextContent('The highlighted question is not answered by the Fact sheet')
 })

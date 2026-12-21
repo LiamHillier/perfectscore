@@ -374,6 +374,20 @@ class Guidance:
     text: str
 
 
+class DraftKind(StrEnum):
+    """What a Draft is in its Thread. Decided once, when the Draft enters its Thread, and stored
+    with it: nothing works it out again from the Draft's subject or what it answers."""
+
+    #: The first email to a Prospect's Business. Its Business is Claimed until it is approved.
+    FIRST_EMAIL = "first email"
+    #: An answer to the Business's latest reply.
+    REPLY = "reply"
+    #: A Follow-up: written when the Thread's latest message is the Client's own approved email,
+    #: so it follows that email up and does not repeat it, as when a person's Guidance answers a
+    #: Hand-off after the reply Draft for the same reply was approved.
+    FOLLOW_UP = "follow-up"
+
+
 @dataclass(frozen=True)
 class Draft:
     """A proposed email in a Thread, awaiting a person's approval."""
@@ -383,6 +397,8 @@ class Draft:
     thread: str
     #: The Business's name, as its Prospect gave it.
     business: str
+    #: A first email, a reply or a Follow-up, as it was when it entered its Thread.
+    kind: DraftKind
     recipient: str
     #: Set by code, never by the Writer.
     subject: str
@@ -438,8 +454,13 @@ class Message:
     #: None for a reply: the replies file gives none.
     subject: str | None
     text: str
-    #: The approved Draft an email was.
+    #: The approved Draft an email was. None for a reply.
     draft_id: int | None = None
+    #: An email's kind: its Draft's. None for a reply.
+    draft_kind: DraftKind | None = None
+    #: A reply's identifier, the one its decision, its Hand-offs and any Stop it caused name it
+    #: by (their item id), so each is matched to its reply by it alone. None for an email.
+    reply_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -534,6 +555,8 @@ class OutboxEntry:
     draft_id: int
     thread: str
     business: str
+    #: Its Draft's kind: a first email, a reply or a Follow-up.
+    kind: DraftKind
     recipient: str
     subject: str
     text: str

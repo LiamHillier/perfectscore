@@ -281,14 +281,8 @@ class Withdrawal:
     redraft: FirstEmail | ReplyEmail | None = None
 
 
-#: What code puts before a Thread's subject for a reply in it.
+#: What code puts before a Thread's subject for a reply or a Follow-up in it.
 _REPLY_SUBJECT = "Re: "
-
-
-def is_reply(draft: Draft) -> bool:
-    """Whether a Draft is a reply in its Thread, not a first email: code sets the subject of
-    every reply, and only of a reply, as the first email's after "Re: "."""
-    return draft.subject.startswith(_REPLY_SUBJECT)
 
 
 def guidance_on(memory: Memory, guidance: Sequence[Guidance]) -> tuple[GuidanceOn, ...]:

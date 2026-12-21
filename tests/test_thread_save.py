@@ -4,6 +4,7 @@ asked, since the emails come already checked."""
 
 import sqlite3
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from outreach import (
     BusinessState,
     CheckResult,
     Draft,
+    DraftKind,
     DraftStatus,
     Guidance,
     HandOffCause,
@@ -21,6 +23,7 @@ from outreach import (
     ItemKind,
     Prospect,
     Question,
+    Reply,
     RoleUsage,
     RunStatus,
 )
@@ -179,6 +182,63 @@ def test_a_draft_written_outside_a_run_records_when_and_what_it_cost(
     assert memory.usage_outside_runs() == list(USAGE)
 
 
+# --- What kind of Draft it is ------------------------------------------------------------------
+
+
+def received(memory: Memory) -> None:
+    """Acme Lending's reply asking whether it is free, appended to its Thread."""
+    memory.add_reply(DOMAIN, Reply(IS_IT_FREE.reply, "P-1", AT, "Is it free?"))
+
+
+def test_a_first_email_enters_as_a_first_email(memory: Memory, run_id: int) -> None:
+    assert waiting(memory, run_id).kind is DraftKind.FIRST_EMAIL
+
+
+def test_a_draft_answering_the_businesss_latest_reply_enters_as_a_reply(
+    memory: Memory, run_id: int
+) -> None:
+    approved(memory, waiting(memory, run_id))
+    received(memory)
+
+    with saving(memory, snapshot(memory)) as save:
+        entered = save.enter(reply(acme(memory)), RunItem(run_id, ItemKind.REPLY, IS_IT_FREE.reply))
+
+    assert entered.draft.kind is DraftKind.REPLY
+
+
+def test_a_reply_written_from_guidance_alone_enters_as_a_reply(memory: Memory, run_id: int) -> None:
+    # It answers nothing from the Fact sheet, and is still the answer to the Business's reply.
+    handoff = handoff_on_acme(memory, run_id)
+    approved(memory, waiting(memory, run_id))
+    received(memory)
+    alone = replace(reply(acme(memory), guidance=(Guidance(handoff, "No fees."),)), answers=())
+
+    with saving(memory, snapshot(memory)) as save:
+        entered = save.enter(alone, OutsideRun(handoff, AT, RUN_DATE, USAGE))
+
+    assert (entered.draft.answers, entered.draft.kind) == ((), DraftKind.REPLY)
+
+
+def test_a_draft_after_the_clients_own_approved_email_enters_as_a_follow_up(
+    memory: Memory, run_id: int
+) -> None:
+    # The reply was answered and the answer approved, so Guidance given since follows it up.
+    handoff = handoff_on_acme(memory, run_id)
+    approved(memory, waiting(memory, run_id))
+    received(memory)
+    with saving(memory, snapshot(memory)) as save:
+        answered = save.enter(
+            reply(acme(memory)), RunItem(run_id, ItemKind.REPLY, IS_IT_FREE.reply)
+        )
+    approved(memory, answered.draft)
+    alone = replace(reply(acme(memory), guidance=(Guidance(handoff, "No fees."),)), answers=())
+
+    with saving(memory, snapshot(memory)) as save:
+        entered = save.enter(alone, OutsideRun(handoff, AT, RUN_DATE, USAGE))
+
+    assert entered.draft.kind is DraftKind.FOLLOW_UP
+
+
 # --- Taking the waiting Draft's place -----------------------------------------------------------
 
 
@@ -293,6 +353,7 @@ def test_a_thread_never_has_two_drafts_waiting(memory: Memory, run_id: int) -> N
             facts_used=(),
             checks=PASSED,
             status=DraftStatus.QUEUED,
+            kind=DraftKind.REPLY,
             answers=(),
             guidance=(),
         )

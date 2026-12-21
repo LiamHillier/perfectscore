@@ -1,7 +1,8 @@
 """Memory: every database read and write. One SQLite file per Client, inside its folder.
 
 The schema is created on open. There is no migrations tool: a table a later version
-adds is created with ``IF NOT EXISTS``.
+adds is created with ``IF NOT EXISTS``, and a column a later version adds is added to an older
+file, and filled in, the first time it opens (``_migrate``).
 """
 
 import json
@@ -22,6 +23,7 @@ from outreach.domain import (
     CheckResult,
     Decision,
     Draft,
+    DraftKind,
     DraftStatus,
     Fact,
     Guidance,
@@ -122,7 +124,8 @@ CREATE TABLE IF NOT EXISTS drafts (
     status TEXT NOT NULL,       -- a DraftStatus
     checks TEXT NOT NULL,       -- JSON list of {"name", "passed", "reason"}, in the order run
     withdrawn_reason TEXT,      -- why a withdrawn Draft was withdrawn; NULL otherwise
-    answers TEXT NOT NULL DEFAULT '[]'  -- JSON list of the Questions a reply answers, in order
+    answers TEXT NOT NULL DEFAULT '[]',  -- JSON list of the Questions a reply answers in order
+    kind TEXT NOT NULL          -- a DraftKind, decided once when the Draft entered its Thread
 );
 
 -- Every Hand-off, in the order opened (id).
@@ -159,7 +162,10 @@ CREATE TABLE IF NOT EXISTS messages (
                                 -- the time received
     subject TEXT,               -- NULL for a reply: the replies file gives none
     text TEXT NOT NULL,
-    draft_id INTEGER REFERENCES drafts (id)  -- the approved Draft an email was
+    draft_id INTEGER REFERENCES drafts (id),  -- the approved Draft an email was; its kind is
+                                              -- the Draft's
+    reply_id TEXT               -- a reply's identifier, as its decision and Hand-offs name it;
+                                -- NULL for an email
 );
 
 -- Every Business Suppressed by a Stop, in the order Suppressed (rowid). Never deleted.
@@ -263,9 +269,9 @@ CREATE TABLE IF NOT EXISTS outbox (
 
 
 _SELECT_DRAFTS = (
-    "SELECT d.id, b.thread, b.name, d.recipient, d.subject, d.text, d.facts_used, d.status,"
-    " d.checks, d.withdrawn_reason, e.text, e.checks, e.edited_at, d.answers, o.written_at,"
-    " o.usage FROM drafts d JOIN businesses b USING (domain)"
+    "SELECT d.id, b.thread, b.name, d.kind, d.recipient, d.subject, d.text, d.facts_used,"
+    " d.status, d.checks, d.withdrawn_reason, e.text, e.checks, e.edited_at, d.answers,"
+    " o.written_at, o.usage FROM drafts d JOIN businesses b USING (domain)"
     " LEFT JOIN draft_edits e ON e.draft_id = d.id"
     " LEFT JOIN drafts_outside_runs o ON o.draft_id = d.id"
 )
@@ -278,7 +284,11 @@ _SELECT_HANDOFFS = (
     " (SELECT rowid FROM guidance WHERE handoff_id = h.id ORDER BY rowid DESC LIMIT 1)"
 )
 
-_SELECT_MESSAGES = "SELECT domain, kind, at, subject, text, draft_id FROM messages"
+#: Each message with its Business's domain first, an email with its Draft's kind.
+_SELECT_MESSAGES = (
+    "SELECT m.domain, m.kind, m.at, m.subject, m.text, m.draft_id, d.kind, m.reply_id"
+    " FROM messages m LEFT JOIN drafts d ON d.id = m.draft_id"
+)
 
 
 def _question(stored: dict[str, Any]) -> Question:
@@ -286,8 +296,24 @@ def _question(stored: dict[str, Any]) -> Question:
     return Question(**{**stored, "facts": tuple(stored["facts"])})
 
 
-def _message(kind: str, at: str, subject: str | None, text: str, draft_id: int | None) -> Message:
-    return Message(MessageKind(kind), datetime.fromisoformat(at), subject, text, draft_id)
+def _message(
+    kind: str,
+    at: str,
+    subject: str | None,
+    text: str,
+    draft_id: int | None,
+    draft_kind: str | None,
+    reply_id: str | None,
+) -> Message:
+    return Message(
+        kind=MessageKind(kind),
+        at=datetime.fromisoformat(at),
+        subject=subject,
+        text=text,
+        draft_id=draft_id,
+        draft_kind=None if draft_kind is None else DraftKind(draft_kind),
+        reply_id=reply_id,
+    )
 
 
 def _received_at(text: str | None) -> datetime | None:
@@ -333,7 +359,73 @@ def open_memory(client_folder: Path) -> Iterator[Memory]:
     with closing(sqlite3.connect(path, autocommit=True)) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
         connection.executescript(_SCHEMA)
+        _migrate(connection)
         yield Memory(connection)
+
+
+def _migrate(connection: sqlite3.Connection) -> None:
+    """Bring a memory file an earlier version made up to this one, once, the first time it
+    opens: the columns it lacks are added and filled in, in one transaction.
+
+    Each Draft's kind is read from its subject: code put "Re: " before every reply's subject,
+    and only a reply's. A Follow-up an earlier version wrote is taken for a reply, since nothing
+    it stored tells the two apart. Each reply's identifier is the one its run processed it by."""
+    if "kind" in _columns(connection, "drafts") and "reply_id" in _columns(connection, "messages"):
+        return
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        if "kind" not in _columns(connection, "drafts"):
+            connection.execute(
+                f"ALTER TABLE drafts ADD COLUMN kind TEXT NOT NULL DEFAULT '{DraftKind.REPLY}'"
+            )
+            connection.execute(
+                "UPDATE drafts SET kind = ? WHERE substr(subject, 1, 4) != 'Re: '",
+                (DraftKind.FIRST_EMAIL,),
+            )
+        if "reply_id" not in _columns(connection, "messages"):
+            connection.execute("ALTER TABLE messages ADD COLUMN reply_id TEXT")
+            _name_replies(connection)
+    except BaseException:
+        connection.execute("ROLLBACK")
+        raise
+    connection.execute("COMMIT")
+
+
+def _columns(connection: sqlite3.Connection, table: str) -> set[str]:
+    return {column for _, column, *_ in connection.execute(f"PRAGMA table_info({table})")}
+
+
+def _name_replies(connection: sqlite3.Connection) -> None:
+    """Give each reply in a memory file an earlier version made the identifier its run processed
+    it by: its Thread, a space and the time it was received as the replies file gave it, with
+    " #2" after that for a second reply at the same time. Replies are processed and appended to
+    their Threads in the same order, so the n-th reply at a time takes the n-th identifier."""
+    processed = [
+        item_id
+        for (item_id,) in connection.execute(
+            "SELECT item_id FROM processed WHERE item_kind = ? ORDER BY run_date, rowid",
+            (ItemKind.REPLY,),
+        )
+    ]
+    taken: set[int] = set()
+    replies = connection.execute(
+        "SELECT m.id, b.thread, m.at FROM messages m JOIN businesses b USING (domain)"
+        " WHERE m.kind = ? ORDER BY m.id",
+        (MessageKind.REPLY,),
+    ).fetchall()
+    for message_id, thread, at in replies:
+        received = datetime.fromisoformat(at)
+        for index, item_id in enumerate(processed):
+            if (
+                index not in taken
+                and item_id.startswith(f"{thread} ")
+                and _received_at(item_id[len(thread) + 1 :]) == received
+            ):
+                taken.add(index)
+                connection.execute(
+                    "UPDATE messages SET reply_id = ? WHERE id = ?", (item_id, message_id)
+                )
+                break
 
 
 class Memory:
@@ -527,19 +619,22 @@ class Memory:
         facts_used: Sequence[str],
         checks: Sequence[CheckResult],
         status: DraftStatus,
+        kind: DraftKind,
         answers: Sequence[Question],
         guidance: Sequence[Guidance],
     ) -> int:
-        """Add a Draft, queued or failed, with every check's result, for a reply the questions
-        it answers, and the Guidance it records, to the Thread of a Business already drafted
-        for. ``run_id`` is None for a Draft written outside a run. thread_save.py is what adds
-        Drafts: a Thread never has two waiting, and memory refuses a second."""
+        """Add a Draft of a kind, queued or failed, with every check's result, for a reply the
+        questions it answers, and the Guidance it records, to the Thread of a Business already
+        drafted for. ``run_id`` is None for a Draft written outside a run. thread_save.py is
+        what adds Drafts and decides their kind: a Thread never has two waiting, and memory
+        refuses a second."""
         cursor = self._db.execute(
-            "INSERT INTO drafts (run_id, domain, recipient, subject, text, facts_used, status,"
-            " checks, answers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO drafts (run_id, domain, kind, recipient, subject, text, facts_used,"
+            " status, checks, answers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 run_id,
                 domain,
+                kind,
                 recipient,
                 subject,
                 text,
@@ -675,9 +770,9 @@ class Memory:
     def approve(self, draft_id: int, approved_at: datetime) -> OutboxEntry:
         """Mark a Draft approved, append it to its Thread, mark its Business Contacted and
         record its Outbox entry. The caller checks that it may be, inside a transaction."""
-        domain, thread, business, recipient, subject, text = self._db.execute(
-            "SELECT b.domain, b.thread, b.name, d.recipient, d.subject, COALESCE(e.text, d.text)"
-            " FROM drafts d JOIN businesses b USING (domain)"
+        domain, thread, business, kind, recipient, subject, text = self._db.execute(
+            "SELECT b.domain, b.thread, b.name, d.kind, d.recipient, d.subject,"
+            " COALESCE(e.text, d.text) FROM drafts d JOIN businesses b USING (domain)"
             " LEFT JOIN draft_edits e ON e.draft_id = d.id WHERE d.id = ?",
             (draft_id,),
         ).fetchone()
@@ -703,6 +798,7 @@ class Memory:
             draft_id=draft_id,
             thread=thread,
             business=business,
+            kind=DraftKind(kind),
             recipient=recipient,
             subject=subject,
             text=text,
@@ -748,11 +844,19 @@ class Memory:
         return business
 
     def add_reply(self, domain: str, reply: Reply) -> None:
-        """Append a reply to its Business's Thread."""
+        """Append a reply to its Business's Thread, with its identifier."""
         self._db.execute(
-            "INSERT INTO messages (domain, kind, at, subject, text) VALUES (?, ?, ?, NULL, ?)",
-            (domain, MessageKind.REPLY, reply.received_at.isoformat(), reply.message),
+            "INSERT INTO messages (domain, kind, at, subject, text, reply_id)"
+            " VALUES (?, ?, ?, NULL, ?, ?)",
+            (domain, MessageKind.REPLY, reply.received_at.isoformat(), reply.message, reply.id),
         )
+
+    def latest_message(self, domain: str) -> Message | None:
+        """The latest message in a Business's Thread; None when it has none."""
+        row = self._db.execute(
+            f"{_SELECT_MESSAGES} WHERE m.domain = ? ORDER BY m.id DESC LIMIT 1", (domain,)
+        ).fetchone()
+        return None if row is None else _message(*row[1:])
 
     def suppress(self, domain: str, suppressed_on: date, reply: str, rule: str) -> None:
         """Suppress a Business for good because of a Stop, recording the reply that asked."""
@@ -810,7 +914,7 @@ class Memory:
             )
         domain, name, thread, state = row
         messages = self._db.execute(
-            f"{_SELECT_MESSAGES} WHERE domain = ? ORDER BY id", (domain,)
+            f"{_SELECT_MESSAGES} WHERE m.domain = ? ORDER BY m.id", (domain,)
         ).fetchall()
         origins = self._draft_origins(domain)
         return Thread(
@@ -850,7 +954,7 @@ class Memory:
             handoffs[handoff.thread].append(handoff)
         counts: Counter[str] = Counter()
         latest: dict[str, Message] = {}
-        for domain, *message in self._db.execute(f"{_SELECT_MESSAGES} ORDER BY id"):
+        for domain, *message in self._db.execute(f"{_SELECT_MESSAGES} ORDER BY m.id"):
             counts[domain] += 1
             latest[domain] = _message(*message)
         rows = self._db.execute(
@@ -885,9 +989,9 @@ class Memory:
     def _draft_origins(self, domain: str) -> dict[int, tuple[date | None, str | None]]:
         """Draft id -> the date of the run that wrote it, and the one-line reason of the
         decision that drafted it in that run: for a first email, the decision on a Prospect of
-        the Business; for a reply, the decision on the latest reply it answers."""
+        the Business; for a reply or a Follow-up, the decision on the latest reply it answers."""
         rows = self._db.execute(
-            "SELECT d.id, r.run_date, CASE WHEN d.answers = '[]' THEN"
+            "SELECT d.id, r.run_date, CASE WHEN d.kind = ? THEN"
             " (SELECT dec.reason FROM decisions dec"
             "  JOIN prospects p ON p.run_date = r.run_date AND p.prospect_id = dec.item_id"
             "  WHERE dec.run_id = d.run_id AND dec.item_kind = ? AND dec.outcome = ?"
@@ -898,6 +1002,7 @@ class Memory:
             "  ORDER BY dec.id DESC LIMIT 1) END"
             " FROM drafts d LEFT JOIN runs r ON r.id = d.run_id WHERE d.domain = ?",
             (
+                DraftKind.FIRST_EMAIL,
                 ItemKind.PROSPECT,
                 Outcome.DRAFT,
                 ItemKind.REPLY,
@@ -943,8 +1048,9 @@ class Memory:
         """Every Outbox entry, in the order approved; with ``using_fact``, only those whose
         Draft used that Fact."""
         rows = self._db.execute(
-            "SELECT o.draft_id, b.thread, b.name, o.recipient, o.subject, o.text, o.approved_at"
-            " FROM outbox o JOIN drafts d ON d.id = o.draft_id JOIN businesses b USING (domain)"
+            "SELECT o.draft_id, b.thread, b.name, d.kind, o.recipient, o.subject, o.text,"
+            " o.approved_at FROM outbox o JOIN drafts d ON d.id = o.draft_id"
+            " JOIN businesses b USING (domain)"
             " WHERE ?1 IS NULL OR ?1 IN (SELECT value FROM json_each(d.facts_used))"
             " ORDER BY o.id",
             (using_fact,),
@@ -954,12 +1060,13 @@ class Memory:
                 draft_id=draft_id,
                 thread=thread,
                 business=name,
+                kind=DraftKind(kind),
                 recipient=recipient,
                 subject=subject,
                 text=text,
                 approved_at=datetime.fromisoformat(approved_at),
             )
-            for draft_id, thread, name, recipient, subject, text, approved_at in rows
+            for draft_id, thread, name, kind, recipient, subject, text, approved_at in rows
         ]
 
     def businesses(self) -> dict[str, Business]:
@@ -996,6 +1103,7 @@ class Memory:
                 id=id_,
                 thread=thread,
                 business=name,
+                kind=DraftKind(kind),
                 recipient=recipient,
                 subject=subject,
                 text=text if edited_text is None else edited_text,
@@ -1017,6 +1125,7 @@ class Memory:
                 id_,
                 thread,
                 name,
+                kind,
                 recipient,
                 subject,
                 text,

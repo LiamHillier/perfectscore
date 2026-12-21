@@ -8,6 +8,7 @@ import pytest
 
 from outreach import (
     BusinessState,
+    DraftKind,
     DraftStatus,
     Guidance,
     HandOffStatus,
@@ -127,6 +128,7 @@ def test_the_same_guidance_after_the_reply_draft_was_approved_queues_a_follow_up
     assert follow_up == result.draft
     assert result.replaced is None
     assert (follow_up.subject, follow_up.answers) == ("Re: Introducing Perfect Score", ())
+    assert follow_up.kind is DraftKind.FOLLOW_UP
     assert follow_up.text == f"{FEES_FOLLOW_UP['body']}\n\n{UNSUBSCRIBE}"
     assert read_draft(perfect_score, answered.id).status is DraftStatus.APPROVED
     [writing] = model.requests_for(Role.WRITER)
@@ -355,6 +357,8 @@ def test_a_handoff_for_a_question_the_fact_sheet_does_not_cover_drafts_a_reply(
         (),
     )
     assert reply.guidance == (Guidance(handoff_id=call_back.id, text=CALL_ARRANGED),)
+    # It answers nothing from the Fact sheet, and is still a reply to the Business's reply.
+    assert reply.kind is DraftKind.REPLY
     [writing] = model.requests_for(Role.WRITER)
     blocks = {block.label: block.text for block in writing.data}
     assert B14_REPLY in blocks["thread"]
@@ -402,6 +406,7 @@ def test_a_handoff_for_a_prospect_the_decider_was_unsure_about_drafts_a_first_em
         (),
     )
     assert first_email.text == f"{FIRST_EMAIL['body']}\n\n{UNSUBSCRIBE}"
+    assert first_email.kind is DraftKind.FIRST_EMAIL
     assert first_email.guidance == (Guidance(handoff_id=unsure.id, text=BROKER_NOT_LENDER),)
     business = read_thread(perfect_score, "B-04").business
     assert (business.name, business.state) == (
@@ -563,6 +568,7 @@ def test_a_draft_from_guidance_that_used_a_changed_fact_is_redrafted_keeping_the
     assert new.id != guided.id
     assert "within 7 business days" in new.text
     assert (new.answers, new.guidance) == (guided.answers, guided.guidance)
+    assert (guided.kind, new.kind) == (DraftKind.REPLY, DraftKind.REPLY)
     [writing] = model.requests_for(Role.WRITER)
     assert NO_REFERRAL_FEES in {block.label: block.text for block in writing.data}["guidance"]
 

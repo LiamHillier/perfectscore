@@ -179,19 +179,21 @@ export function deferredBanner(
   return {
     title: `${runName(runs, run)} finished with ${plural(n, 'item')} deferred`,
     body: `${why}, so ${one ? 'that item was' : 'those items were'} left for later and the rest of the run carried on. Nothing was drafted for ${one ? 'it' : 'them'}. Run ${longDate(run.run_date)} again to pick ${one ? 'it' : 'them'} up; nothing else is repeated.`,
-    chips: deferred.map(({ decision }) =>
-      [itemId(decision), decision.role ? sentence(decision.role) : null, decision.rule.toLowerCase()]
+    chips: deferred.map((row) =>
+      [itemId(row), row.decision.role ? sentence(row.decision.role) : null, row.decision.rule.toLowerCase()]
         .filter(Boolean)
         .join(' · '),
     ),
   }
 }
 
-/** The short id a decision row shows: the Prospect or Thread it is about. */
-export function itemId(decision: Schemas['Decision']): string {
+/** The short id a decision row shows: the Prospect or Thread it is about. A reply's is the Thread
+ * the row carries; a reply naming no Thread anyone has shows its whole identifier. */
+export function itemId(row: RunDecision): string {
+  const { decision } = row
   switch (decision.item_kind) {
     case 'reply':
-      return decision.item_id.split(' ')[0] ?? decision.item_id
+      return row.thread ?? decision.item_id
     case 'fact change':
       return 'Fact'
     case 'draft':

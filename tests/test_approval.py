@@ -8,6 +8,7 @@ import pytest
 
 from outreach import (
     BusinessState,
+    DraftKind,
     Message,
     MessageKind,
     NotFoundError,
@@ -107,6 +108,7 @@ def test_approval_makes_the_business_contacted_and_starts_its_thread(
             subject="Introducing Perfect Score",
             text=b01.text,
             draft_id=b01.id,
+            draft_kind=DraftKind.FIRST_EMAIL,
         ),
     )
 

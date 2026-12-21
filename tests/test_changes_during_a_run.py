@@ -92,13 +92,13 @@ def test_a_draft_approved_while_the_run_drafts_its_replacement_is_left_approved(
     assert [entry.draft_id for entry in list_outbox(perfect_score)][-1] == waiting.id
     assert "B-01" not in [draft.thread for draft in list_queue(perfect_score)]
 
-    # The next run of the date reads the reply afresh: a follow-up to the approved email.
+    # The next run of the date reads the reply afresh and answers it after the approved email.
     model.script(Role.WRITER, YES_FREE, matching=B01_AGAIN)
     status, b01 = b01_reply_decision(perfect_score, DAY_3, model)
 
     assert status is RunStatus.COMPLETED
-    follow_up = queued(perfect_score, "B-01")
-    assert [answer.summary for answer in follow_up.answers] == ["Whether the review is free"]
+    reply = queued(perfect_score, "B-01")
+    assert [answer.summary for answer in reply.answers] == ["Whether the review is free"]
 
 
 def test_a_draft_queued_from_guidance_while_the_run_drafts_leaves_one_draft_waiting(
