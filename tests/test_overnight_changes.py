@@ -444,7 +444,8 @@ def test_a_fact_change_is_recorded_once_and_running_its_date_again_reports_nothi
 
     assert [d.item_kind for d in day_2.decisions].count(ItemKind.FACT_CHANGE) == 1
     assert again.nothing_new
-    assert later.nothing_new
+    # A later date with nothing in it records no decision: the change was recorded once.
+    assert (later.status, later.decisions) == (RunStatus.COMPLETED, ())
 
 
 def test_a_change_whose_own_date_was_never_run_is_recorded_by_the_next_run(

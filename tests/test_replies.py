@@ -773,6 +773,34 @@ def test_a_reply_answered_before_a_later_stop_in_the_same_run_is_not_answered(
     assert [h for h in list_handoffs(perfect_score) if h.thread == "B-03"] == []
 
 
+def test_a_reply_a_later_dates_file_repeats_is_not_read_appended_or_answered_again(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    day_2_answered(perfect_score, model)
+    thread, queue, handoffs = (
+        read_thread(perfect_score, "B-01"),
+        list_queue(perfect_score),
+        list_handoffs(perfect_score),
+    )
+    # Day 3's export overlaps Day 2's: it repeats B-01's reply, then brings a new one.
+    add_reply(perfect_score, DAY_3, "B-01", "2026-12-21T13:20+10:00", B01_REPLY)
+    add_reply(perfect_score, DAY_3, "B-14", "2026-12-23T09:00+10:00", "Thanks.")
+    model.requests.clear()
+
+    result = run_day(perfect_score, DAY_3, model)
+
+    assert [(d.item_kind, d.item_id) for d in result.decisions] == [
+        (ItemKind.REPLY, "B-14 2026-12-23T09:00+10:00")
+    ]
+    assert not any(B01_REPLY in request.user for request in model.requests)
+    assert read_thread(perfect_score, "B-01") == thread
+    assert list_queue(perfect_score) == queue
+    assert [h for h in list_handoffs(perfect_score) if h.thread == "B-01"] == [
+        h for h in handoffs if h.thread == "B-01"
+    ]
+    assert run_day(perfect_score, DAY_3, model).nothing_new
+
+
 def test_a_reply_on_a_thread_whose_first_email_still_waits_replaces_it_with_one_that_introduces(
     perfect_score: Path, model: FakeModel
 ) -> None:

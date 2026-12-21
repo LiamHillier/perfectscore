@@ -334,8 +334,9 @@ _HANDOFFS_NOTE = """\
 _STOPS_NOTE = """\
 # Stops. A reply holding any of these words or phrases is a Stop, caught in code before any
 # model is asked: its Business is Suppressed for good and nothing is drafted in answer.
-# Each is matched as whole words, ignoring case. The Decider still reads every other reply
-# and catches a Stop in any other wording. Removing a keyword never lifts a Stop.
+# Each is matched as whole words, ignoring case, in the sender's own words: never in text the
+# reply quotes, such as this Client's unsubscribe line. The Decider still reads every other
+# reply whole and catches a Stop in any other wording. Removing a keyword never lifts a Stop.
 [stops]"""
 
 

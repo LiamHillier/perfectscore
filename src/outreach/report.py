@@ -22,7 +22,7 @@ class RunReport:
 
     result: RunResult
     text: str
-    #: None when the date had nothing new: no run was logged, so nothing is saved.
+    #: None when the run reported nothing new: no run was logged, so nothing is saved.
     file: Path | None
 
 

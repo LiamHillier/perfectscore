@@ -30,7 +30,9 @@ one transaction, which first compares every Thread with the snapshot. Through th
 
 A Draft the run withdraws because it no longer holds (its Business Suppressed, a Fact it used
 no longer in force with the detail it was written from) goes through :meth:`ThreadSave.withdraw`,
-before any Draft written in its place enters.
+before any Draft written in its place enters. A Business Suppressed since the snapshot is no
+change to its Thread: only a run Suppresses one, saving the Stop as soon as it knows it, and that
+run withdraws the Draft waiting there itself.
 
 The interface is :func:`snapshot` before the model calls, :func:`saving` after, and the
 ``change``, ``enter`` and ``withdraw`` of the :class:`ThreadSave` it yields. It is internal to

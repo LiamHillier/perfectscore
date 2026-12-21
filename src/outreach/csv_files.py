@@ -256,6 +256,8 @@ def read_business_list(
 def read_replies(folder: Path, run_date: date) -> tuple[Reply, ...]:
     """Every reply in a run date's replies file, in file order; none when the date has none. A
     repeat of a Thread and time is told apart by a number, so each reply has its own identifier.
+    The message is the header's last column, so a message an export left unquoted is read whole:
+    a row's fields beyond the header are the rest of its message, split at its commas.
     Raises ClientFolderError naming the file when it cannot be read as text, lacks a column, or
     gives a reply's time without its UTC offset."""
     path = inbox_folder(folder, run_date) / REPLIES_FILE
@@ -263,7 +265,9 @@ def read_replies(folder: Path, run_date: date) -> tuple[Reply, ...]:
         return ()
     replies = []
     seen: Counter[str] = Counter()
-    for number, row in enumerate(_rows(read_text(path), path, list(REPLY_COLUMNS)), 1):
+    message_column = REPLY_COLUMNS[-1]
+    rows = _rows(read_text(path), path, list(REPLY_COLUMNS), rest_in=message_column)
+    for number, row in enumerate(rows, 1):
         try:
             received_at = datetime.fromisoformat(row["received_at"])
         except ValueError:
@@ -288,22 +292,35 @@ def read_replies(folder: Path, run_date: date) -> tuple[Reply, ...]:
 
 
 def _rows(
-    text: str, path: Path, columns: list[str], optional: Sequence[str] = ()
+    text: str,
+    path: Path,
+    columns: list[str],
+    optional: Sequence[str] = (),
+    rest_in: str | None = None,
 ) -> list[dict[str, str]]:
     """Every row of a CSV file's text, each value stripped. The named columns must be present;
-    an optional column that is absent reads as blank."""
+    an optional column that is absent reads as blank.
+
+    A row's fields beyond the header are left out, unless ``rest_in`` names the header's last
+    column: then they are joined back into it with the commas they were split on, so a free-text
+    last column with an unquoted comma is read whole."""
     reader = csv.DictReader(io.StringIO(text), restval="")
     header = reader.fieldnames or []
     missing = [column for column in columns if column not in header]
     if missing:
         raise ClientFolderError(path, f"no column {', '.join(map(repr, missing))}")
-    return [
-        {
-            **{column: (row[column] or "").strip() for column in columns},
-            **{column: (row.get(column) or "").strip() for column in optional},
-        }
-        for row in reader
-    ]
+    last = rest_in if header and header[-1] == rest_in else None
+    rows = []
+    for row in reader:
+        if last is not None and (rest := row.get(None)):
+            row[last] = ",".join([row[last] or "", *rest])
+        rows.append(
+            {
+                **{column: (row[column] or "").strip() for column in columns},
+                **{column: (row.get(column) or "").strip() for column in optional},
+            }
+        )
+    return rows
 
 
 # --- As Setup shows them ---------------------------------------------------------------------
