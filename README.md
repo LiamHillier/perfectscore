@@ -169,11 +169,11 @@ One core package does all the work. Its public interface is what `src/outreach/_
 
 1. **Fact sheet check.** The Fact sheet is read first. If it is missing, empty or unparseable, the run stops before anything else (see [Safe failure](#safe-failure)).
 2. **Load the Client**: rules, identity, Skill, do-not-contact list, and the day's inbox. Any of them that fails validation stops the run the same way.
-3. **Fact changes.** The Fact sheet in force is the file with every change dated on or before the run date applied in order; the file itself is never rewritten. Each change is a decision naming the queued Drafts and approved emails that used the old detail.
+3. **Fact changes.** The Fact sheet in force is the file with every change dated on or before the run date applied in order, or on or before the latest date already run when that is later, so a missed date run late never goes back to a detail a change replaced; the file itself is never rewritten. Each change is a decision naming the queued Drafts and approved emails that used the old detail.
 4. **Replies**, before any Prospect, so a Stop is in force before anything is drafted. A Stop keyword is caught in code; then the Decider reads each reply against its whole Thread and the Fact sheet. Questions the Fact sheet answers go into one Draft. Each question it doesn't answer, and every question on a Hand-off topic, becomes a Hand-off with a one-line summary.
 5. **New Prospects**: the Field rules and the Guarantees in code, then the Decider on each that passes, then the Writer for each it says to draft.
 6. **Checks.** Code sets the subject, appends the unsubscribe line and runs the code checks; then the Reviewer compares the Draft with the Fact sheet. A Draft that passes both is queued. One that fails either goes to a person as a Hand-off, with the Draft and the reason.
-7. **Withdrawals.** A queued Draft that no longer holds is withdrawn with a reason: its Business was Suppressed or put on the do-not-contact list, a new row says the Business has closed, or a Fact it used changed (it is then redrafted).
+7. **Withdrawals.** A queued Draft that no longer holds is withdrawn with a reason: its Business was Suppressed or put on the do-not-contact list, a new row says the Business has closed, or a Fact it used is no longer in force with the detail it was written from, whether a Fact change, an edit of the Fact sheet on Setup or a Fact deleted from it is why (it is then redrafted from the Facts in force). Every run checks every queued Draft for this, even a run of a date with nothing new in it.
 8. **Report**: every decision with its outcome, rule and one-line reason; the queue and the Hand-offs as the run left them; counts, calls, tokens and cost per role. Printed, and saved in `reports/`.
 
 Each item (a Prospect, a reply, a Fact change) is processed once per run date. A model error, or output that fails validation, defers that item only: the run carries on and ends "completed with deferred items", and running the same date again takes up only those items. Before saving, a run checks that nothing it planned against was changed by a person meanwhile (an approval, an edit, a Draft from Guidance); an item whose Thread changed is deferred, not overwritten.
@@ -217,14 +217,14 @@ Each Client has its own SQLite file in its own folder, so nothing is shared betw
 - the Outbox entries;
 - Hand-offs and Suppressions;
 - one decision per item per run;
-- the Facts in force at each run;
+- the Facts in force at each run, and those each Draft written from Guidance was written from;
 - each run's counts, calls, tokens and cost.
 
 Each day starts from everything the days before it recorded. A memory file an earlier version made is brought up to date the first time it opens: each Draft's kind is read from its subject (a Follow-up it wrote is taken for a reply), and each reply takes the identifier its run processed it by.
 
 ### Approval, editing and Guidance
 
-- **Approval** is one core function. In one transaction it marks the Draft approved, appends it to its Thread, marks the Business Contacted and records the Outbox entry, then appends the entry to `outbox.jsonl` (one JSON object per line). Nothing else writes to the Outbox. Approval re-checks the Guarantees, so a Draft whose Business was Suppressed after it was queued is refused. So is a Draft that used a Fact which has since changed, until it is redrafted.
+- **Approval** is one core function. In one transaction it marks the Draft approved, appends it to its Thread, marks the Business Contacted and records the Outbox entry, then appends the entry to `outbox.jsonl` (one JSON object per line). Nothing else writes to the Outbox. Approval re-checks the Guarantees, so a Draft whose Business was Suppressed after it was queued is refused. So is a Draft that used a Fact which has since changed or left the Fact sheet, read fresh as at the latest run date, until the next run redrafts it.
 - **Editing** changes a waiting Draft's body only. Every code check runs on the edit, and a failing edit is refused with its reason. The Writer's original is kept and the Draft is marked as edited.
 - **Guidance** answers a Hand-off. A person types what to say, the Writer drafts the email from the Fact sheet, the Thread and that Guidance, and the Draft goes through the same checks into the same queue. Approving it resolves the Hand-off. Guidance is used for that one Draft only, never becomes a Fact, and can't switch off a Guarantee or a code check. A Draft from Guidance that fails is recorded on its Hand-off with the reason, and the Draft waiting keeps its own Guidance. If the Thread changed while the Writer was drafting (an approval, an edit, a run's Draft), nothing is saved and the person is asked to draft again, so their action is never overwritten.
 

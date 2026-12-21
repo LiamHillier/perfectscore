@@ -63,6 +63,9 @@ The only source of answers about the credit repair business. Anything it does no
 **Fact**:
 One named entry in the Fact sheet, such as the booking time.
 
+**Facts in force**:
+The Fact sheet as the pipeline works from it: the Fact sheet file with every dated Fact change up to the latest date run applied, so a missed earlier date run late never goes back to a detail a change replaced. A Draft holds only while every Fact it used is still in force with the detail it was written from.
+
 **Draft**:
 A proposed email in a Thread, awaiting a person's approval. It is a first email, a reply or a Follow-up, decided once when it enters its Thread. It records which Facts it used, any Guidance it was written from, and whether a person edited its text (keeping the Writer's original).
 _Avoid_: Message, email (for something not yet approved)
