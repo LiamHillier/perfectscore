@@ -209,6 +209,8 @@ On the final code every item matches the expected answers. The first Day 1 found
 
 The API times were measured. A person's times are estimates: the rehearsal drove the dashboard's API, not its screens, so nobody was timed doing each step. Timing a person on the screens is for the live rehearsal. By these estimates both rule changes take under a minute, and Day 3's decisions show both.
 
+After the code review, the unseen Brief was also created on the screens: pasted into **New Client**, read ($0.045), checked and created, which opened its Setup. On that Client's Setup, changing the travel Field rule from 0-30 to 0-40 km took 20.8 seconds from **Edit** to saved, and adding a Judgement rule took 15.2 seconds. A browser driven by a script did these steps, so the times show the screens are quick, not how long a person takes.
+
 ### What the rehearsal fixed
 
 - **The Reviewer sees the business a first email is written to.** It was shown only the Fact sheet, so a first email saying the Client covers the business's area could not be checked, and three were failed. It is now given the business's fields as the Writer was, never its notes, and a claim about the Client that turns on that business is supported by that block and a Fact together; what an email says about the business itself is still not judged. A test checks the Reviewer gets that block without the notes. Probed on the real model, a coverage claim passed for a business in a region the Fact sheet names and failed for one in Western Sydney, and a Perfect Score first email still passed.
