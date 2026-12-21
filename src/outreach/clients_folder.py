@@ -8,8 +8,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from outreach.client import IDENTITY_FILE, ClientFolderError, read_identity
 from outreach.domain import NotFoundError
+from outreach.identity_file import read_identity
+from outreach.own_files import IDENTITY_FILE, ClientFolderError
 from outreach.paths import shown_path
 
 

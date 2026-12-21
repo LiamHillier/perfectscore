@@ -15,12 +15,15 @@ __pycache__/
 dashboard/node_modules/
 dashboard/.tanstack/
 
-# What a run writes into a Client folder. The Client's input files stay tracked.
+# What a run writes into a Client folder, and the lock file beside each Client folder. The
+# Client's input files stay tracked.
+clients/.*.lock
 clients/*/memory.sqlite3
 clients/*/memory.sqlite3-*
 clients/*/alerts/
 clients/*/reports/
 clients/*/outbox.jsonl
+tests/clients/.*.lock
 tests/clients/*/memory.sqlite3
 tests/clients/*/memory.sqlite3-*
 tests/clients/*/alerts/

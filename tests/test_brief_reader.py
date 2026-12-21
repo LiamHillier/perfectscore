@@ -9,14 +9,13 @@ from typing import Any
 import pytest
 
 from outreach import (
+    ClientPart,
     ModelError,
     NewClient,
-    NewClientPart,
     NewClientProblem,
     NewClientRefusedError,
     NewClientReview,
     Setup,
-    SetupIdentity,
     create_client,
     propose_setup,
     read_setup,
@@ -37,7 +36,7 @@ def reading_of(setup: Setup) -> dict[str, object]:
     assert setup.skill is not None
     return {
         "rules": asdict(setup.rules),
-        "identity": setup.identity.model_dump(),
+        "identity": asdict(setup.identity),
         "skill": asdict(setup.skill),
     }
 
@@ -59,7 +58,7 @@ def test_the_proposal_is_the_setup_the_brief_reader_read_with_what_reading_cost(
     assert proposal == NewClientReview(
         client=replace(
             by_code.client,
-            identity=SetupIdentity(**setup.identity.model_dump()),
+            identity=setup.identity,
             skill=setup.skill,
             rules=setup.rules,
         ),
@@ -108,7 +107,7 @@ def with_column(reading: dict[str, Any], field: str, column: str) -> dict[str, A
         pytest.param(
             lambda reading: with_field_rule(reading, field="region"),
             NewClientProblem(
-                NewClientPart.RULES,
+                ClientPart.RULES,
                 "field rule 'Not a competitor' uses field 'region', which [columns] does not map",
                 file="rules.toml",
             ),
@@ -117,7 +116,7 @@ def with_column(reading: dict[str, Any], field: str, column: str) -> dict[str, A
         pytest.param(
             lambda reading: with_column(reading, "region", "region"),
             NewClientProblem(
-                NewClientPart.RULES, "no column 'region'", file="inbox/2026-12-21/prospects.csv"
+                ClientPart.RULES, "no column 'region'", file="inbox/2026-12-21/prospects.csv"
             ),
             id="a column the business lists lack",
         ),

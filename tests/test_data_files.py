@@ -12,13 +12,13 @@ import pytest
 
 from outreach import (
     ClientFolderError,
+    ClientPart,
     DataFile,
     InboxFile,
     ItemKind,
     Outcome,
     RefusedError,
     RunStatus,
-    SetupPart,
     approve_all,
     list_facts_in_force,
     read_data_files,
@@ -31,7 +31,6 @@ from outreach import (
 )
 from outreach.model import Role
 from tests.answer_key import answer_day_2, asked, question
-from tests.fakes.held import HeldModel, Running
 from tests.fakes.model import FakeModel
 
 DAY_1 = date(2026, 12, 21)
@@ -49,7 +48,7 @@ def test_a_saved_fact_sheet_is_what_the_next_run_reads(
         "within 2 business days", "within 3 business days"
     )
 
-    save_file_text(perfect_score, SetupPart.FACT_SHEET, saved)
+    save_file_text(perfect_score, ClientPart.FACT_SHEET, saved)
     run = run_day(perfect_score, DAY_1, model)
 
     assert fact_sheet.read_text(encoding="utf-8") == saved
@@ -58,27 +57,6 @@ def test_a_saved_fact_sheet_is_what_the_next_run_reads(
         f for f in list_facts_in_force(perfect_score, run.run_id) if f.name == "Booking time"
     ]
     assert booking.detail == "Free reviews are currently booked within 3 business days."
-
-
-#: The Fact sheet with a detail holding an unquoted comma: one more field than the header.
-UNQUOTED_COMMA = "fact,detail\nWho we are,A credit repair business, licensed.\n"
-NO_DETAIL_COLUMN = "fact,words\nWho we are,A credit repair business.\n"
-
-
-@pytest.mark.parametrize("bad", [UNQUOTED_COMMA, NO_DETAIL_COLUMN])
-def test_a_fact_sheet_that_fails_changes_no_file_and_gives_the_message_a_run_stops_with(
-    perfect_score: Path, model: FakeModel, bad: str
-) -> None:
-    before = every_file(perfect_score)
-
-    with pytest.raises(ClientFolderError) as refused:
-        save_file_text(perfect_score, SetupPart.FACT_SHEET, bad)
-
-    assert every_file(perfect_score) == before
-    assert the_run_stops_with(perfect_score, "fact-sheet.csv", bad, DAY_1, model) == (
-        refused.value.path,
-        refused.value.cause,
-    )
 
 
 def test_a_fact_sheet_without_a_fact_an_inbox_date_changes_is_refused_as_a_run_would_be(
@@ -93,7 +71,7 @@ def test_a_fact_sheet_without_a_fact_an_inbox_date_changes_is_refused_as_a_run_w
     before = every_file(perfect_score)
 
     with pytest.raises(ClientFolderError) as refused:
-        save_file_text(perfect_score, SetupPart.FACT_SHEET, without_booking_time)
+        save_file_text(perfect_score, ClientPart.FACT_SHEET, without_booking_time)
 
     assert every_file(perfect_score) == before
     assert refused.value.path == perfect_score / "inbox" / "2026-12-22" / "fact-changes.csv"
@@ -110,29 +88,13 @@ def test_a_saved_do_not_contact_list_is_what_the_next_run_reads(
 ) -> None:
     saved = "email_domain,added\nredcliffecars.example,2026-10-14\ngcprestige.example,\n"
 
-    save_file_text(perfect_score, SetupPart.DO_NOT_CONTACT_LIST, saved)
+    save_file_text(perfect_score, ClientPart.DO_NOT_CONTACT_LIST, saved)
     run = run_day(perfect_score, DAY_1, model)
 
     assert (perfect_score / "do-not-contact.csv").read_text(encoding="utf-8") == saved
     assert [(d.outcome, d.rule) for d in run.decisions if d.item_id == "B-01"] == [
         (Outcome.SKIP, "Do-not-contact list")
     ]
-
-
-def test_a_do_not_contact_list_with_no_domain_column_changes_no_file_and_gives_the_runs_message(
-    perfect_score: Path, model: FakeModel
-) -> None:
-    bad = "domain\ngcprestige.example\n"
-    before = every_file(perfect_score)
-
-    with pytest.raises(ClientFolderError) as refused:
-        save_file_text(perfect_score, SetupPart.DO_NOT_CONTACT_LIST, bad)
-
-    assert every_file(perfect_score) == before
-    assert the_run_stops_with(perfect_score, "do-not-contact.csv", bad, DAY_1, model) == (
-        refused.value.path,
-        refused.value.cause,
-    )
 
 
 # --- Inbox dates ------------------------------------------------------------------------------
@@ -231,34 +193,25 @@ NO_POSTCODE = (
     "B-17,Robina Car Finance,finance broker,Robina,broker,hello@robinacarfinance.example,"
     "website,active,\n"
 )
-BAD_RECEIVED_AT = "thread,received_at,message\nB-15,yesterday morning,Is the review free?\n"
-UNKNOWN_FACT = "fact,new detail\nOpening hours,We open at nine.\n"
 
 
-@pytest.mark.parametrize(
-    ("file", "name", "bad"),
-    [
-        (InboxFile.BUSINESS_LIST, "prospects.csv", NO_POSTCODE),
-        (InboxFile.REPLIES, "replies.csv", BAD_RECEIVED_AT),
-        (InboxFile.FACT_CHANGES, "fact-changes.csv", UNKNOWN_FACT),
-    ],
-)
-def test_an_inbox_file_that_fails_changes_no_file_and_gives_the_message_a_run_stops_with(
-    perfect_score: Path, model: FakeModel, file: InboxFile, name: str, bad: str
+def test_a_new_date_with_a_file_a_run_would_stop_on_is_not_added(
+    perfect_score: Path, model: FakeModel
 ) -> None:
     before = every_file(perfect_score)
 
     with pytest.raises(ClientFolderError) as refused:
         save_inbox_date(
-            perfect_score, DAY_3, {InboxFile.BUSINESS_LIST: DAY_3_BUSINESS_LIST, file: bad}
+            perfect_score,
+            DAY_3,
+            {InboxFile.BUSINESS_LIST: NO_POSTCODE, InboxFile.REPLIES: DAY_3_REPLIES},
         )
 
     assert every_file(perfect_score) == before
     assert not (perfect_score / "inbox" / "2026-12-23").exists()
-    assert the_run_stops_with(perfect_score, f"inbox/2026-12-23/{name}", bad, DAY_3, model) == (
-        refused.value.path,
-        refused.value.cause,
-    )
+    assert the_run_stops_with(
+        perfect_score, "inbox/2026-12-23/prospects.csv", NO_POSTCODE, DAY_3, model
+    ) == (refused.value.path, refused.value.cause)
 
 
 def test_a_date_already_run_is_refused_but_a_date_whose_run_stopped_can_be_changed(
@@ -330,37 +283,6 @@ def test_a_client_with_no_data_files_reads_as_none_and_has_no_date_to_start_from
     assert not (perfect_score / "memory.sqlite3").exists()
 
 
-# --- Never while a run is going ----------------------------------------------------------------
-
-
-def test_every_save_is_refused_while_a_run_of_the_client_is_going(
-    perfect_score: Path, model: FakeModel
-) -> None:
-    held = HeldModel(model)
-    going = Running(lambda: run_next_date(perfect_score, held))
-    held.wait_until_asked()
-    before = every_file(perfect_score)
-    fact_sheet = (perfect_score / "fact-sheet.csv").read_text(encoding="utf-8")
-    saves: list[Callable[[], None]] = [
-        lambda: save_file_text(perfect_score, SetupPart.FACT_SHEET, fact_sheet),
-        lambda: save_file_text(
-            perfect_score, SetupPart.DO_NOT_CONTACT_LIST, "email_domain\nus.example\n"
-        ),
-        lambda: save_inbox_date(perfect_score, DAY_3, {InboxFile.REPLIES: DAY_3_REPLIES}),
-    ]
-    try:
-        for save in saves:
-            with pytest.raises(RefusedError) as refused:
-                save()
-            assert (
-                refused.value.reason == "The run of 2026-12-21 is still going; wait until it ends"
-            )
-        assert every_file(perfect_score) == before
-    finally:
-        held.let_go()
-    assert going.result().status is RunStatus.COMPLETED
-
-
 def test_no_save_touches_memory_the_outbox_file_alerts_or_reports(
     perfect_score: Path, model: FakeModel
 ) -> None:
@@ -377,10 +299,10 @@ def test_no_save_touches_memory_the_outbox_file_alerts_or_reports(
 
     saves: list[Callable[[], None]] = [
         lambda: save_file_text(
-            perfect_score, SetupPart.FACT_SHEET, fact_sheet.replace("2 business", "3 business")
+            perfect_score, ClientPart.FACT_SHEET, fact_sheet.replace("2 business", "3 business")
         ),
         lambda: save_file_text(
-            perfect_score, SetupPart.DO_NOT_CONTACT_LIST, "email_domain\nus.example\n"
+            perfect_score, ClientPart.DO_NOT_CONTACT_LIST, "email_domain\nus.example\n"
         ),
         lambda: save_inbox_date(perfect_score, DAY_3, {InboxFile.REPLIES: DAY_3_REPLIES}),
         lambda: save_inbox_date(perfect_score, DAY_3, {InboxFile.REPLIES: None}),

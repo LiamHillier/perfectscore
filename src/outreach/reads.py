@@ -4,11 +4,6 @@ runs and their decisions, Suppressions, Facts in force and Prospects."""
 from datetime import date
 from pathlib import Path
 
-from outreach.client import (
-    Identity,
-    require_client_folder,
-)
-from outreach.client import read_identity as read_identity_file
 from outreach.domain import (
     Decision,
     Draft,
@@ -23,7 +18,10 @@ from outreach.domain import (
     Thread,
     ThreadSummary,
 )
+from outreach.identity_file import Identity
+from outreach.identity_file import read_identity as read_identity_file
 from outreach.memory import open_memory
+from outreach.own_files import require_client_folder
 
 
 def read_identity(client_folder: Path) -> Identity:

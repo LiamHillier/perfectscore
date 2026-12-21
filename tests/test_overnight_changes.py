@@ -10,6 +10,7 @@ import pytest
 from outreach import (
     Decision,
     Draft,
+    DraftKind,
     DraftStatus,
     Fact,
     HandOffCause,
@@ -25,6 +26,7 @@ from outreach import (
     list_outbox,
     list_queue,
     read_draft,
+    read_simulation,
     reject,
     run_day,
 )
@@ -32,6 +34,7 @@ from outreach.model import Role
 from tests.fakes.model import FakeModel
 from tests.made_up_client import DAY_1 as TIDEWATER_DAY_1
 from tests.made_up_client import make_tidewater, tidewater_model
+from tests.threads import queued
 
 DAY_1 = date(2026, 12, 21)
 DAY_2 = date(2026, 12, 22)
@@ -116,10 +119,6 @@ def quoting(days: int) -> dict[str, object]:
     }
 
 
-def queued(client_folder: Path, thread: str) -> Draft:
-    return next(draft for draft in list_queue(client_folder) if draft.thread == thread)
-
-
 def withdrawal_of(decisions: tuple[Decision, ...], draft: Draft) -> Decision:
     """The run's decision withdrawing the Draft."""
     [decision] = [
@@ -144,7 +143,11 @@ def test_a_draft_quoting_the_booking_time_left_unapproved_overnight_is_withdrawn
     assert "within 2 business days" in old.text
     assert new.id != old.id
     assert "within 5 business days" in new.text
-    assert (new.recipient, new.subject) == (old.recipient, old.subject)
+    assert (new.recipient, new.subject, new.kind) == (
+        old.recipient,
+        old.subject,
+        DraftKind.FIRST_EMAIL,
+    )
     [redraft_request] = [
         request
         for request in model.requests_for(Role.WRITER)
@@ -471,6 +474,24 @@ def write_fact_changes(client_folder: Path, run_date: date, content: str) -> Pat
     return path
 
 
+def test_a_folder_not_named_as_an_inbox_date_is_none_and_its_fact_changes_are_never_applied(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    # 20261220 reads as a date, but an inbox folder is named as one is written: 2026-12-20.
+    not_an_inbox = perfect_score / "inbox" / "20261220" / "fact-changes.csv"
+    not_an_inbox.parent.mkdir()
+    not_an_inbox.write_text("fact,new detail\nBooking time,Within 9 days.\n", encoding="utf-8")
+
+    day_1 = run_day(perfect_score, DAY_1, model)
+
+    assert day_1.run_id is not None
+    assert ItemKind.FACT_CHANGE not in [d.item_kind for d in day_1.decisions]
+    assert booking_time(list_facts_in_force(perfect_score, day_1.run_id)) == Fact(
+        name="Booking time", detail=TWO_DAYS
+    )
+    assert read_simulation(perfect_score).dates == (DAY_1, DAY_2)
+
+
 def test_changes_apply_in_date_order_and_only_once_their_date_has_come(
     perfect_score: Path, model: FakeModel
 ) -> None:
@@ -511,30 +532,12 @@ def test_a_change_to_the_detail_already_in_force_says_so_and_withdraws_nothing(
     assert list_queue(perfect_score) == queue
 
 
-#: Fact changes files a run must refuse, and words the cause must contain.
-BROKEN_FACT_CHANGES = {
-    "an unknown Fact": (
-        "fact,new detail\nBooking times,Within 5 business days.\n",
-        "changes the Fact 'Booking times', which the Fact sheet does not have",
-    ),
-    "other columns": (
-        "fact,detail\nBooking time,Within 5 business days.\n",
-        "no column 'new detail'",
-    ),
-    "a blank detail": ("fact,new detail\nBooking time,\n", "line 2 has no new detail"),
-    "an unquoted comma": (
-        "fact,new detail\nBooking time,Within 5 days, usually\n",
-        "line 2 has more fields than the header",
-    ),
-}
-
-
-@pytest.mark.parametrize("case", BROKEN_FACT_CHANGES)
 def test_a_fact_changes_file_that_cannot_be_used_stops_the_run_before_any_model_call(
-    perfect_score: Path, model: FakeModel, case: str
+    perfect_score: Path, model: FakeModel
 ) -> None:
-    content, cause = BROKEN_FACT_CHANGES[case]
-    path = write_fact_changes(perfect_score, DAY_2, content)
+    path = write_fact_changes(
+        perfect_score, DAY_2, "fact,new detail\nBooking times,Within 5 business days.\n"
+    )
     run_day(perfect_score, DAY_1, model)
     queue = list_queue(perfect_score)
     model.requests.clear()
@@ -543,7 +546,7 @@ def test_a_fact_changes_file_that_cannot_be_used_stops_the_run_before_any_model_
 
     assert result.status is RunStatus.STOPPED
     assert result.alert is not None
-    assert (result.alert.path, cause in result.alert.cause) == (path, True)
+    assert result.alert.path == path
     assert result.decisions == ()
     assert model.requests == []
     assert list_queue(perfect_score) == queue

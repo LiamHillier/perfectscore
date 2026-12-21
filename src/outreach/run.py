@@ -9,22 +9,15 @@ from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 
-from outreach.client import (
-    Client,
-    ClientFolderError,
-    load_client,
-    read_fact_sheet_in_force,
-    read_inbox,
-    require_client_folder,
-    write_alert,
-)
+from outreach.client import Client, load_client, read_inbox, write_alert
+from outreach.csv_files import read_fact_sheet_in_force
 from outreach.domain import (
     Alert,
     Business,
     BusinessState,
     Decision,
     Draft,
-    DraftStatus,
+    DraftKind,
     FactChange,
     HandOffCause,
     HandOffRequest,
@@ -43,22 +36,20 @@ from outreach.drafting import (
     ReplyEmail,
     Waiting,
     Withdrawal,
-    add_first_email,
     check_failure,
     deferred_decision,
     first_email,
     follow_up_questions,
     guidance_on,
-    is_reply,
     replacement_reason,
     reply_email,
 )
 from outreach.handoffs import HandOffOpener, completed, open_in_memory, open_through
 from outreach.memory import Memory, open_memory
 from outreach.model import Model, ModelError
+from outreach.own_files import ClientFolderError, require_client_folder
 from outreach.replies import (
     ReadReply,
-    add_reply_email,
     answer_replies,
     messages_so_far,
     read_reply,
@@ -71,6 +62,14 @@ from outreach.rules import (
     check_prospects,
     closure,
     contact_refusal,
+)
+from outreach.thread_save import (
+    Change,
+    RunItem,
+    Snapshot,
+    ThreadSave,
+    saving,
+    snapshot,
 )
 
 
@@ -169,9 +168,11 @@ def run_day(
     except ClientFolderError as error:
         return _stop(client_folder, run_date, error)
     with open_memory(client_folder) as memory:
+        # What the run plans against: every Thread as it read it, before any model is asked.
+        planned = snapshot(memory)
         processed_replies = memory.processed(run_date, ItemKind.REPLY)
         processed = memory.processed(run_date, ItemKind.PROSPECT)
-        businesses = memory.businesses()
+        businesses = dict(planned.businesses)
         fact_changes = [
             change
             for change in fact_sheet.changes
@@ -180,9 +181,7 @@ def run_day(
         quoted = {change.fact: memory.outbox(using_fact=change.fact) for change in fact_changes}
         # Fact name -> the change this run applies to it, when the detail really changed.
         changed = {change.fact: change for change in fact_changes if change.detail != change.was}
-        waiting = _waiting(memory, changed, businesses)
-        # What the run plans against: the Draft waiting on each Thread as it read it.
-        planned = {item.business.thread: item.draft for item in waiting}
+        waiting = _waiting(memory, planned, changed, businesses)
         replies = [reply for reply in inbox.replies if reply.id not in processed_replies]
         threads = reply_threads(memory, businesses, {reply.thread for reply in replies})
         open_questions = tuple(
@@ -219,11 +218,6 @@ def run_day(
     read_replies = answered.reads
     replaced = {withdrawal.draft.id for withdrawal in answered.withdrawals}
     waiting = [item for item in waiting if item.draft.id not in replaced]
-    first_email_facts = {
-        name: detail
-        for name, detail in facts.items()
-        if name not in client.rules.first_email_leaves_out
-    }
     decisions = check_prospects(
         prospects, client.rules.field_rules, client.do_not_contact, businesses
     )
@@ -236,7 +230,7 @@ def run_day(
             decision = decide_prospect(meter, prospect, client.rules.judgement_rules)
             email = None
             if decision.outcome is Outcome.DRAFT:
-                email = first_email(meter, client, first_email_facts, prospect)
+                email = first_email(meter, client, facts, prospect)
         except ModelError as error:
             decisions[index] = deferred_decision(
                 ItemKind.PROSPECT, prospect.id, prospect.business_name, error
@@ -251,30 +245,25 @@ def run_day(
         elif decision.outcome is Outcome.HAND_OFF:
             handoffs.append(_NewHandOff(prospect, HandOffCause.DECIDER_UNSURE, decision.reason))
         decisions[index] = decision
-    withdrawals, not_redrafted = _withdrawals(
-        meter, client, facts, first_email_facts, waiting, prospects, run_date
-    )
+    withdrawals, not_redrafted = _withdrawals(meter, client, facts, waiting, prospects, run_date)
     withdrawals = [*answered.withdrawals, *withdrawals]
     reply_drafts = answered.drafts
     usage = meter.usage()
     # Every Hand-off the run opens, in the order it opens them.
     requests: list[HandOffRequest] = []
-    with open_memory(client_folder) as memory, memory.transaction():
+    with open_memory(client_folder) as memory, saving(memory, planned) as save:
         # A person may have approved, edited or rejected a Draft, or drafted from Guidance, while
         # the models were asked. What the run planned against a Thread that changed meanwhile is
         # deferred, so the next run of the date takes it up afresh; nothing they did is undone.
-        moved = _changed_threads(memory, planned)
-        held = _Held.of(moved, run_date, read_replies, reply_drafts, withdrawals, memory)
+        held = _Held.of(save, run_date, read_replies, reply_drafts, withdrawals, memory)
         read_replies, reply_drafts, withdrawals = held.reads, held.drafts, held.withdrawals
-        claimed = memory.businesses()
         for index, prospect in enumerate(prospects):
-            domain = prospect.domain
-            if domain is None or domain in businesses or domain not in claimed:
+            if prospect.domain is None or (moved := save.change(prospect.domain)) is None:
                 continue
             if any(email.prospect is prospect for email in queued) or any(
                 handoff.prospect is prospect and handoff.email is not None for handoff in handoffs
             ):
-                decisions[index] = _drafted_for_meanwhile(prospect, claimed[domain], run_date)
+                decisions[index] = _drafted_for_meanwhile(prospect, moved, run_date)
         kept = {d.item_id for d in decisions if d.outcome is not Outcome.DEFERRED}
         queued = [email for email in queued if email.prospect.id in kept]
         handoffs = [handoff for handoff in handoffs if handoff.prospect.id in kept]
@@ -312,16 +301,17 @@ def run_day(
         memory.mark_processed(
             run_date, ItemKind.REPLY, [read.reply.id for read in read_replies if not read.deferred]
         )
-        for written in reply_drafts:
-            requests += add_reply_email(memory, run_id, written)
+        for answer in reply_drafts:
+            requests += _enter(save, answer, RunItem(run_id, ItemKind.REPLY, answer.reply))
         memory.add_prospects(run_date, prospects)
         memory.add_decisions(run_id, decisions)
         for email in queued:
-            add_first_email(memory, run_id, email, DraftStatus.QUEUED)
+            _enter(save, email, RunItem(run_id, ItemKind.PROSPECT, email.prospect.id))
         for handoff in handoffs:
-            draft_id = None
             if handoff.email is not None:
-                draft_id = add_first_email(memory, run_id, handoff.email, DraftStatus.FAILED)
+                item = RunItem(run_id, ItemKind.PROSPECT, handoff.prospect.id)
+                requests += _enter(save, handoff.email, item)
+                continue
             requests.append(
                 HandOffRequest(
                     thread=handoff.prospect.id,
@@ -331,11 +321,14 @@ def run_day(
                     run_id=run_id,
                     item_kind=ItemKind.PROSPECT,
                     item_id=handoff.prospect.id,
-                    draft_id=draft_id,
                 )
             )
         for withdrawal in withdrawals:
-            requests += _add_withdrawal(memory, run_id, withdrawal)
+            # Withdrawn first: a Draft written in its place enters a Thread with none waiting.
+            save.withdraw(withdrawal.draft, withdrawal.reason)
+            if withdrawal.redraft is not None:
+                item = RunItem(run_id, ItemKind.DRAFT, str(withdrawal.draft.id))
+                requests += _enter(save, withdrawal.redraft, item)
         memory.mark_processed(
             run_date, ItemKind.PROSPECT, [p.id for p in prospects if p.id not in deferred]
         )
@@ -358,34 +351,22 @@ def run_day(
     )
 
 
-def _changed_threads(memory: Memory, planned: Mapping[str, Draft]) -> dict[str, str]:
-    """Each Thread whose waiting Draft changed since the run read it, with what changed: the Draft
-    the run planned against was approved, rejected, withdrawn or edited, or a Draft was queued on
-    a Thread that had none."""
-    now = {draft.thread: draft for draft in memory.queue()}
-    moved = {}
-    for thread in planned.keys() | now.keys():
-        before, after = planned.get(thread), now.get(thread)
-        if before is None:
-            assert after is not None
-            moved[thread] = f"Draft {after.id} was queued"
-        elif after is None or after.id != before.id:
-            found = memory.draft(before.id)
-            moved[thread] = f"Draft {before.id} was {found.status if found else 'removed'}"
-        elif after.edited_at != before.edited_at:
-            moved[thread] = f"Draft {before.id} was edited"
-    return moved
+def _enter(save: ThreadSave, email: FirstEmail | ReplyEmail, item: RunItem) -> list[HandOffRequest]:
+    """Add a Draft the run wrote for an item to its Thread. Returns the Hand-off to open for it
+    when it failed its checks."""
+    entered = save.enter(email, item)
+    return [] if entered.handoff is None else [entered.handoff]
 
 
-def _thread_changed(thread: str, what: str, run_date: date) -> str:
+def _thread_changed(change: Change, run_date: date) -> str:
     """Why an item is deferred when its Thread changed while the models were asked."""
     return (
-        f"Thread {thread} changed during the run ({what}), so nothing was saved for it; the next "
-        f"run of {run_date.isoformat()} takes it up"
+        f"Thread {change.thread} changed during the run ({change.what}), so nothing was saved for "
+        f"it; the next run of {run_date.isoformat()} takes it up"
     )
 
 
-def _drafted_for_meanwhile(prospect: Prospect, business: Business, run_date: date) -> Decision:
+def _drafted_for_meanwhile(prospect: Prospect, change: Change, run_date: date) -> Decision:
     """A Prospect whose Business was drafted for or contacted while the run drafted for it."""
     return Decision(
         item_kind=ItemKind.PROSPECT,
@@ -393,9 +374,8 @@ def _drafted_for_meanwhile(prospect: Prospect, business: Business, run_date: dat
         subject=prospect.business_name,
         outcome=Outcome.DEFERRED,
         rule=SystemRule.THREAD_CHANGED,
-        reason=f"{business.name} was drafted for or contacted during the run (Thread "
-        f"{business.thread}), so nothing was saved for it; the next run of "
-        f"{run_date.isoformat()} takes it up",
+        reason=f"{change.what} during the run (Thread {change.thread}), so nothing was saved for "
+        f"it; the next run of {run_date.isoformat()} takes it up",
     )
 
 
@@ -416,20 +396,20 @@ class _Held:
     @classmethod
     def of(
         cls,
-        moved: Mapping[str, str],
+        save: ThreadSave,
         run_date: date,
         reads: Sequence[ReadReply],
         drafts: Sequence[ReplyEmail],
         withdrawals: Sequence[Withdrawal],
         memory: Memory,
     ) -> _Held:
-        """Set aside each reply Draft and each replacement on a Thread in ``moved``, deferring
-        the replies it answers. A withdrawal that replaces nothing (its Business is Suppressed,
-        say) still withdraws its Draft if that is still queued."""
+        """Set aside each reply Draft and each replacement on a Thread that changed since the
+        run read it, deferring the replies it answers. A withdrawal that replaces nothing (its
+        Business is Suppressed, say) still withdraws its Draft if that is still queued."""
         reads = list(reads)
 
-        def defer(email: ReplyEmail, thread: str) -> None:
-            reason = _thread_changed(thread, moved[thread], run_date)
+        def defer(email: FirstEmail | ReplyEmail, change: Change) -> None:
+            reason = _thread_changed(change, run_date)
             answered = {question.reply for question in email.answers}
             for index, read in enumerate(reads):
                 if read.reply.id in answered and not read.deferred:
@@ -444,25 +424,25 @@ class _Held:
 
         kept_drafts = []
         for email in drafts:
-            if email.business.thread in moved:
-                defer(email, email.business.thread)
+            if (change := save.change(email.domain)) is not None:
+                defer(email, change)
             else:
                 kept_drafts.append(email)
         still_queued = {draft.id for draft in memory.queue()}
         kept: list[Withdrawal] = []
         dropped: list[Withdrawal] = []
+        changed: dict[int, str] = {}
         for withdrawal in withdrawals:
-            thread = withdrawal.draft.thread
-            if thread not in moved:
+            change = save.change(withdrawal.business.domain)
+            if change is None:
                 kept.append(withdrawal)
             elif withdrawal.redraft is None:
                 if withdrawal.draft.id in still_queued:
                     kept.append(withdrawal)
             else:
-                if isinstance(withdrawal.redraft, ReplyEmail):
-                    defer(withdrawal.redraft, thread)
+                defer(withdrawal.redraft, change)
                 dropped.append(withdrawal)
-        changed = {w.draft.id: moved[w.draft.thread] for w in dropped}
+                changed[withdrawal.draft.id] = change.what
         return cls(reads, kept_drafts, kept, dropped, changed)
 
 
@@ -483,21 +463,24 @@ def _handed_off(decision: Decision, handoff: _NewHandOff) -> Decision:
 
 
 def _waiting(
-    memory: Memory, changed: Mapping[str, FactChange], businesses: Mapping[str, Business]
+    memory: Memory,
+    planned: Snapshot,
+    changed: Mapping[str, FactChange],
+    businesses: Mapping[str, Business],
 ) -> list[Waiting]:
     """Every queued Draft, oldest first, with any Guidance it was written from, the changes this
     run applies to Facts it used, and what redrafting it takes when there are any: for a first
-    email, its Prospect; for a reply, its Thread and the questions still with a person from the
-    replies it answers."""
+    email, its Prospect; for a reply or a Follow-up, its Thread and the questions still with a
+    person from the replies it answers."""
     by_thread = {business.thread: business for business in businesses.values()}
     waiting = []
-    for draft in memory.queue():
+    for draft in planned.waiting.values():
         business = by_thread[draft.thread]
         used = [changed[name] for name in draft.facts_used if name in changed]
         guidance = guidance_on(memory, draft.guidance)
         if not used:
             waiting.append(Waiting(draft, business, used, None, guidance=guidance))
-        elif is_reply(draft):
+        elif draft.kind is not DraftKind.FIRST_EMAIL:
             thread = memory.thread(business.thread)
             follow_up = follow_up_questions(memory, draft.answers, guidance)
             waiting.append(Waiting(draft, business, used, None, thread, follow_up, guidance))
@@ -511,7 +494,6 @@ def _withdrawals(
     model: Model,
     client: Client,
     facts: Mapping[str, str],
-    first_email_facts: Mapping[str, str],
     waiting: Sequence[Waiting],
     prospects: Sequence[Prospect],
     run_date: date,
@@ -540,7 +522,7 @@ def _withdrawals(
         if not item.changes_used:
             continue
         try:
-            redraft = _redraft(model, client, facts, first_email_facts, item)
+            redraft = _redraft(model, client, facts, item)
         except ModelError as error:
             not_redrafted[item.draft.id] = error
             continue
@@ -570,7 +552,6 @@ def _redraft(
     model: Model,
     client: Client,
     facts: Mapping[str, str],
-    first_email_facts: Mapping[str, str],
     item: Waiting,
 ) -> FirstEmail | ReplyEmail:
     """A waiting Draft written again from the current Facts: a first email to the same
@@ -578,7 +559,7 @@ def _redraft(
     Guidance, if any."""
     if item.thread is None:
         assert item.prospect is not None
-        return first_email(model, client, first_email_facts, item.prospect, item.guidance)
+        return first_email(model, client, facts, item.prospect, item.guidance)
     answers = item.draft.answers
     return reply_email(
         model,
@@ -591,44 +572,6 @@ def _redraft(
         answers[-1].reply if answers else str(item.draft.id),
         item.guidance,
     )
-
-
-def _add_withdrawal(memory: Memory, run_id: int, withdrawal: Withdrawal) -> list[HandOffRequest]:
-    """Withdraw the Draft, and add any redraft to its Thread: queued when it passed its checks,
-    and otherwise failed. Returns the Hand-off to open for a failed one, carrying it."""
-    memory.withdraw_draft(withdrawal.draft.id, withdrawal.reason)
-    redraft = withdrawal.redraft
-    if redraft is None:
-        return []
-    draft_id = memory.add_draft(
-        run_id,
-        withdrawal.business.domain,
-        withdrawal.draft.recipient,
-        redraft.subject,
-        redraft.text,
-        redraft.facts_used,
-        redraft.checks,
-        DraftStatus.FAILED if redraft.failed else DraftStatus.QUEUED,
-        redraft.answers if isinstance(redraft, ReplyEmail) else (),
-        # A failed redraft goes to a person as a Hand-off of its own; the Hand-offs whose
-        # Guidance it kept are left to be answered again.
-        () if redraft.failed else redraft.guidance,
-    )
-    if not redraft.failed:
-        return []
-    cause, summary = check_failure(redraft.checks)
-    return [
-        HandOffRequest(
-            thread=withdrawal.business.thread,
-            business=withdrawal.business.name,
-            cause=cause,
-            summary=summary,
-            run_id=run_id,
-            item_kind=ItemKind.DRAFT,
-            item_id=str(withdrawal.draft.id),
-            draft_id=draft_id,
-        )
-    ]
 
 
 def _withdrawal_decision(withdrawal: Withdrawal) -> Decision:

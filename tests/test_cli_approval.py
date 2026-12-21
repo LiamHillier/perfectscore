@@ -1,25 +1,23 @@
 """The command line for approval: `approve`, `reject`, `outbox` and `thread`."""
 
+from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
-from outreach import Draft, approve, list_outbox, list_queue, run_day
+from outreach import approve, list_outbox, list_queue, now, run_day
 from outreach.cli import ExitCode, main
 from tests.fakes.model import FakeModel
+from tests.threads import queued
 
 DAY_1 = date(2026, 12, 21)
 APPROVED_AT = datetime(2026, 12, 21, 16, 30, tzinfo=timezone(timedelta(hours=10)))
 
 
-def outreach(clients_dir: Path, *args: str) -> int:
+def outreach(clients_dir: Path, *args: str, clock: Callable[[], datetime] = now) -> int:
     command, *rest = args
-    return main([command, "perfect-score", *rest, "--clients", str(clients_dir)])
-
-
-def queued(client_folder: Path, thread: str) -> Draft:
-    return next(draft for draft in list_queue(client_folder) if draft.thread == thread)
+    return main([command, "perfect-score", *rest, "--clients", str(clients_dir)], clock=clock)
 
 
 def test_approve_writes_one_draft_to_the_outbox_at_the_time_read_from_the_clock(
@@ -28,17 +26,14 @@ def test_approve_writes_one_draft_to_the_outbox_at_the_time_read_from_the_clock(
     folder = clients_dir / "perfect-score"
     run_day(folder, DAY_1, model)
     b01 = queued(folder, "B-01")
-    before = datetime.now().astimezone()
 
-    status = outreach(clients_dir, "approve", str(b01.id))
+    status = outreach(clients_dir, "approve", str(b01.id), clock=lambda: APPROVED_AT)
 
-    after = datetime.now().astimezone()
     [entry] = list_outbox(folder)
     out = capsys.readouterr().out
     assert status == ExitCode.COMPLETED
     assert entry.draft_id == b01.id
-    assert before <= entry.approved_at <= after
-    assert entry.approved_at.utcoffset() is not None
+    assert entry.approved_at == APPROVED_AT
     assert "B-01" in out
     assert "sales@gcprestige.example" in out
     assert "Outbox" in out

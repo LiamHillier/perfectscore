@@ -9,7 +9,7 @@ import pytest
 
 from outreach import (
     Decision,
-    Draft,
+    DraftKind,
     DraftStatus,
     HandOffCause,
     ItemKind,
@@ -19,7 +19,6 @@ from outreach import (
     RunResult,
     RunStatus,
     approve,
-    approve_all,
     edit_draft,
     list_handoffs,
     list_outbox,
@@ -30,6 +29,7 @@ from outreach import (
     run_day,
 )
 from outreach.model import Role
+from outreach.roles import ReplyVerdict
 from tests.answer_key import (
     B01_ANSWER,
     B01_ID,
@@ -49,6 +49,7 @@ from tests.answer_key import (
     question,
 )
 from tests.fakes.model import FakeModel
+from tests.threads import add_reply, day_1_approved, day_2_answered, queued
 
 DAY_1 = date(2026, 12, 21)
 DAY_2 = date(2026, 12, 22)
@@ -68,16 +69,6 @@ def reply_decision(result: RunResult, thread: str) -> Decision:
         if d.item_kind is ItemKind.REPLY and d.item_id.startswith(f"{thread} ")
     ]
     return decision
-
-
-def queued(client_folder: Path, thread: str) -> Draft:
-    [draft] = [draft for draft in list_queue(client_folder) if draft.thread == thread]
-    return draft
-
-
-def day_1_approved(client_folder: Path, model: FakeModel) -> None:
-    run_day(client_folder, DAY_1, model)
-    approve_all(client_folder, APPROVED_AT)
 
 
 def test_a_question_the_fact_sheet_covers_is_answered_in_a_draft_that_waits_for_approval(
@@ -224,7 +215,7 @@ def test_a_question_on_a_handoff_topic_goes_to_a_person_even_when_facts_are_name
         "Whether referral fees are paid",
         "do you pay referral fees?",
         ("Your customer",),
-        topic="Referral Fees",
+        topic="referral fees",
     )
     day_1_approved(perfect_score, model)
     model.script(Role.DECIDER, asked(fees), matching=B01_REPLY)
@@ -549,23 +540,6 @@ BOTH_ANSWERED: dict[str, object] = {
 }
 
 
-def add_reply(client_folder: Path, day: date, thread: str, received_at: str, text: str) -> None:
-    """Add a reply to a day's replies file, starting the file if there is none."""
-    replies = client_folder / "inbox" / day.isoformat() / "replies.csv"
-    replies.parent.mkdir(parents=True, exist_ok=True)
-    if not replies.exists():
-        replies.write_text("thread,received_at,message\n", encoding="utf-8")
-    with replies.open("a", encoding="utf-8") as file:
-        file.write(f'{thread},{received_at},"{text}"\n')
-
-
-def day_2_answered(client_folder: Path, model: FakeModel) -> None:
-    """Day 1 approved, then Day 2 run as the answer key says, its Drafts left waiting."""
-    day_1_approved(client_folder, model)
-    answer_day_2(model)
-    run_day(client_folder, DAY_2, model)
-
-
 def test_a_reply_while_a_draft_waits_on_its_thread_gets_one_draft_that_answers_both(
     perfect_score: Path, model: FakeModel
 ) -> None:
@@ -685,6 +659,7 @@ def test_a_waiting_reply_that_used_a_changed_fact_is_redrafted_by_the_reply_writ
     assert new.id != old.id
     assert "within 7 business days" in new.text
     assert (new.recipient, new.subject, new.answers) == (old.recipient, old.subject, old.answers)
+    assert (old.kind, new.kind) == (DraftKind.REPLY, DraftKind.REPLY)
     withdrawn = read_draft(perfect_score, old.id)
     assert withdrawn.withdrawn_reason == (
         "Used Booking time, which changed on 2026-12-23; redrafted from the current Facts"
@@ -791,7 +766,46 @@ def test_a_reply_on_a_thread_whose_first_email_still_waits_replaces_it_with_one_
     run_day(perfect_score, DAY_2, model)
 
     reply = queued(perfect_score, "B-03")
+    # Nothing has been sent in the Thread, but it answers the Business's reply: a reply.
+    assert (first_email.kind, reply.kind) == (DraftKind.FIRST_EMAIL, DraftKind.REPLY)
     assert reply.subject == "Re: Introducing Perfect Score"
     assert read_draft(perfect_score, first_email.id).status is DraftStatus.WITHDRAWN
     [writing] = [r for r in model.requests_for(Role.WRITER) if B03_REPLY in r.user]
     assert "introduce Perfect Score" in writing.instructions
+
+
+def test_the_decider_reading_a_reply_can_name_only_the_facts_in_force_and_the_handoff_topics(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    day_2_answered(perfect_score, model)
+
+    # The Decider answers in a shape that lists them, so the real model cannot name a Fact
+    # there is not, such as a Fact's name run together with its changed detail.
+    readings = [
+        request
+        for request in model.requests_for(Role.DECIDER)
+        if issubclass(request.output, ReplyVerdict)
+    ]
+    assert readings
+    for request in readings:
+        assert FIVE_DAYS in request.user
+        asked = request.output.model_json_schema()["$defs"]["AskedQuestion"]["properties"]
+        assert asked["facts"]["items"]["enum"] == [
+            "Who we are",
+            "Free education",
+            "Free review",
+            "What we do",
+            "What we can't do",
+            "Booking time",
+            "Your customer",
+            "How to refer",
+        ]
+        topics, nothing = asked["topic"]["anyOf"]
+        assert topics["enum"] == [
+            "referral fees",
+            "commissions",
+            "partnership terms",
+            "meetings",
+            "call-backs",
+        ]
+        assert nothing == {"type": "null"}

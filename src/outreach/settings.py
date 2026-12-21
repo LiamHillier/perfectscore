@@ -4,7 +4,8 @@ command line, the API and the MCP server share.
 The core never reads the clock: an adapter reads it here for a person's action (approving,
 editing, drafting from Guidance, logging a contact) and passes the time in. The environment file
 (.env; see .env.example) is read once, here, for both its settings: the real model's, and
-whether a run opens its Hand-offs through the MCP server.
+whether a run opens its Hand-offs through the MCP server. The command line and the API each set
+up the real model and a run's Hand-off opener from it here, the same way.
 """
 
 import math
@@ -18,7 +19,7 @@ from pydantic import SecretStr
 
 from outreach.handoffs import HandOffOpener
 from outreach.mcp_handoffs import McpHandOffs
-from outreach.model import RUN_ROLES, ModelSettings, Role, RoleSettings
+from outreach.model import RUN_ROLES, AnthropicModel, Model, ModelSettings, Role, RoleSettings
 from outreach.paths import CLIENTS_DIR, ENV_FILE, PROJECT_ROOT
 
 __all__ = [
@@ -85,6 +86,11 @@ class Settings:
                 output_usd_per_mtok=self._price(output_price),
             )
         return ModelSettings(api_key=SecretStr(self.values[API_KEY_SETTING]), roles=settings)
+
+    def real_model(self, roles: Sequence[Role] = RUN_ROLES) -> Model:
+        """The real model, set up for ``roles`` (by default the roles a run asks) from the
+        model's settings. Raises SettingsError as ``model`` does."""
+        return AnthropicModel(self.model(roles))
 
     def handoff_opener(self) -> HandOffOpener | None:
         """How a run opens its Hand-offs: through the MCP server when HANDOFFS_THROUGH_MCP_SERVER

@@ -7,7 +7,6 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Protocol
 
-from outreach.client import require_client_folder
 from outreach.domain import (
     HandOff,
     HandOffRequest,
@@ -16,6 +15,7 @@ from outreach.domain import (
     RefusedError,
 )
 from outreach.memory import Memory, open_memory
+from outreach.own_files import require_client_folder
 
 _log = logging.getLogger(__name__)
 

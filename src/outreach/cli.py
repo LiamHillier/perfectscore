@@ -12,20 +12,29 @@
     outreach draft <client> <hand-off> --guidance TEXT [--clients DIR]
     outreach runs <client> [--clients DIR]
     outreach decisions <client> [--run N] [--clients DIR]
-    outreach serve [client] [--clients DIR] [--host HOST] [--port PORT]
+    outreach serve [client] [--clients DIR] [--host HOST] [--port PORT] [--public-hosts NAMES]
 
 A Client is named by its folder under the clients folder. ``serve`` serves every Client in it; a
-Client named there is only the one the dashboard opens on. Approval, editing and drafting from a
-Hand-off read the clock and pass the time to the core, which never reads it. A run, and drafting
-from a Hand-off, ask the real model, set up from the project's environment file (.env; see
-.env.example). The same file says whether a run opens its Hand-offs through the MCP server
-(outreach-mcp) or directly.
+Client named there is only the one the dashboard opens on. It serves the MCP server for them
+too, over HTTP at /mcp, which answers requests made to this machine and to the host names
+``--public-hosts`` gives, comma-separated, such as the name a proxy serves it under. Without the
+option they are read from the environment variable OUTREACH_PUBLIC_HOSTS, in the same form, so
+a container can set them without changing its command.
+
+Approval, editing and drafting from a Hand-off read the clock and pass the time to the core,
+which never reads it. A run, and drafting from a Hand-off, ask the real model, set up from the
+project's environment file (.env; see .env.example). The same file says whether a run opens its
+Hand-offs through the MCP server (outreach-mcp) or directly. A run holds its Client while it
+lasts, as the dashboard's runs and saves do, so it is refused while one of those is going, and
+they are refused while it is.
 """
 
 import argparse
+import os
+import re
 import sys
-from collections.abc import Sequence
-from datetime import date
+from collections.abc import Callable, Sequence
+from datetime import date, datetime
 from enum import IntEnum
 from pathlib import Path
 from typing import assert_never
@@ -35,7 +44,6 @@ import uvicorn
 from outreach import (
     CLIENTS_DIR,
     ENV_FILE,
-    AnthropicModel,
     ClientFolderError,
     DraftStatus,
     Model,
@@ -63,10 +71,9 @@ from outreach import (
     render_runs,
     require_clients_folder,
     resolve_handoff,
-    run_day,
+    run_and_report,
     shown_path,
     usage_outside_runs,
-    write_run_report,
 )
 from outreach.api import create_app
 from outreach.cli_text import (
@@ -99,10 +106,12 @@ def main(
     *,
     model: Model | None = None,
     env_file: Path = ENV_FILE,
+    clock: Callable[[], datetime] = now,
 ) -> int:
-    """Run one command. ``model`` is the model a run asks; tests pass a fake.
+    """Run one command. ``model`` is the model a run asks, and ``clock`` reads the time of a
+    person's action; tests pass a fake and stop the clock.
 
-    Without one, a run asks the real model, set up from ``env_file``. A missing or
+    Without a model, a run asks the real model, set up from ``env_file``. A missing or
     incomplete environment file stops the command before the run starts.
     """
     args = _parser().parse_args(argv)
@@ -119,9 +128,11 @@ def main(
                 sys.stdout.write(render_queue(list_queue(folder)))
                 return ExitCode.COMPLETED
             case "approve":
-                return _approve_all(folder) if args.all else _approve(folder, args.draft)
+                if args.all:
+                    return _approve_all(folder, clock())
+                return _approve(folder, args.draft, clock())
             case "edit":
-                return _edit(folder, args.draft, args.file)
+                return _edit(folder, args.draft, args.file, clock)
             case "reject":
                 reject(folder, args.draft)
                 sys.stdout.write(
@@ -142,7 +153,8 @@ def main(
                 sys.stdout.write(f"Hand-off {resolved.id} resolved: {resolved.note}\n")
                 return ExitCode.COMPLETED
             case "draft":
-                return _draft(folder, args.handoff, args.guidance, model or _real_model(env_file))
+                writer = model or read_settings(env_file).real_model()
+                return _draft(folder, args.handoff, args.guidance, clock(), writer)
             case "runs":
                 sys.stdout.write(render_runs(list_runs(folder), usage_outside_runs(folder)))
                 return ExitCode.COMPLETED
@@ -150,7 +162,7 @@ def main(
                 return _decisions(folder, args.run)
         settings = read_settings(env_file)
         opener = settings.handoff_opener()
-        result = run_day(folder, args.run_date, model or AnthropicModel(settings.model()), opener)
+        report = run_and_report(folder, args.run_date, model or settings.real_model(), opener)
     except (ClientFolderError, SettingsError, NotFoundError) as error:
         sys.stderr.write(f"error: {error}\n")
         return ExitCode.ERROR
@@ -162,7 +174,7 @@ def main(
             f"error: the model gave no usable answer, so nothing was changed: {error}\n"
         )
         return ExitCode.ERROR
-    report = write_run_report(folder, result)
+    result = report.result
     if result.alert is not None:
         sys.stderr.write(
             f"error: run of {result.run_date.isoformat()} stopped: "
@@ -195,20 +207,16 @@ def _decisions(folder: Path, run_id: int | None) -> ExitCode:
     return ExitCode.COMPLETED
 
 
-def _real_model(env_file: Path) -> Model:
-    return AnthropicModel(read_settings(env_file).model())
-
-
-def _approve(folder: Path, draft_id: int) -> ExitCode:
-    """Approve one Draft at the time on the clock now: approval is a person's action."""
-    entry = approve(folder, draft_id, now())
+def _approve(folder: Path, draft_id: int, at: datetime) -> ExitCode:
+    """Approve one Draft at the time on the clock: approval is a person's action."""
+    entry = approve(folder, draft_id, at)
     sys.stdout.write(render_approved([entry]))
     return ExitCode.COMPLETED
 
 
-def _approve_all(folder: Path) -> ExitCode:
-    """Approve every queued Draft at the time on the clock now. Any refusal is an error."""
-    result = approve_all(folder, now())
+def _approve_all(folder: Path, at: datetime) -> ExitCode:
+    """Approve every queued Draft at the time on the clock. Any refusal is an error."""
+    result = approve_all(folder, at)
     if not result.approved and not result.refused:
         sys.stdout.write("The Approval queue is empty; nothing was approved.\n")
     sys.stdout.write(render_approved(result.approved))
@@ -217,31 +225,35 @@ def _approve_all(folder: Path) -> ExitCode:
     return ExitCode.ERROR if result.refused else ExitCode.COMPLETED
 
 
-def _edit(folder: Path, draft_id: int, body_file: Path | None) -> ExitCode:
+def _edit(
+    folder: Path, draft_id: int, body_file: Path | None, clock: Callable[[], datetime]
+) -> ExitCode:
     """Edit a queued Draft's body, read from a file or else standard input, at the time on the
-    clock now: editing is a person's action."""
+    clock once it is read: editing is a person's action."""
     try:
         body = sys.stdin.read() if body_file is None else body_file.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
         sys.stderr.write(f"error: cannot read the new body: {error}\n")
         return ExitCode.ERROR
-    sys.stdout.write(render_edited(edit_draft(folder, draft_id, body, now())))
+    sys.stdout.write(render_edited(edit_draft(folder, draft_id, body, clock())))
     return ExitCode.COMPLETED
 
 
-def _draft(folder: Path, handoff_id: int, guidance: str, model: Model) -> ExitCode:
-    """Draft from a Hand-off's Guidance at the time on the clock now: a person's action. A Draft
+def _draft(folder: Path, handoff_id: int, guidance: str, at: datetime, model: Model) -> ExitCode:
+    """Draft from a Hand-off's Guidance at the time on the clock: a person's action. A Draft
     that fails its checks is not queued, and ends with the warning code."""
-    result = draft_from_handoff(folder, handoff_id, guidance, now(), model)
+    result = draft_from_handoff(folder, handoff_id, guidance, at, model)
     sys.stdout.write(render_guidance_draft(handoff_id, result))
     return ExitCode.WARNING if result.draft.status is DraftStatus.FAILED else ExitCode.COMPLETED
 
 
 def server_config(argv: Sequence[str], *, env_file: Path = ENV_FILE) -> uvicorn.Config:
-    """The server ``outreach serve`` starts for the command line ``argv``: the API and the built
-    dashboard for every Client in the clients folder, opening on the Client it names, on the host
-    and port it names. Built, not started. Raises ClientFolderError when there is no clients
-    folder, and NotFoundError when it holds no Client by the name given."""
+    """The server ``outreach serve`` starts for the command line ``argv``: the API, the MCP
+    server at /mcp and the built dashboard for every Client in the clients folder, opening on the
+    Client it names, on the host and port it names, the MCP server answering the public host
+    names it gives (or else OUTREACH_PUBLIC_HOSTS gives). Built, not started. Raises
+    ClientFolderError when there is no clients folder, and NotFoundError when it holds no Client
+    by the name given."""
     args = _parser().parse_args(argv)
     if args.command != "serve":
         raise ValueError(f"not a serve command line: {' '.join(argv)}")
@@ -252,16 +264,19 @@ def _server_config(args: argparse.Namespace, env_file: Path) -> uvicorn.Config:
     clients_dir = require_clients_folder(args.clients)
     if args.client is not None:
         find_client(clients_dir, args.client)
-    app = create_app(clients_dir, env_file=env_file, opens_on=args.client)
+    app = create_app(
+        clients_dir, env_file=env_file, opens_on=args.client, public_hosts=args.public_hosts
+    )
     return uvicorn.Config(app, host=args.host, port=args.port, log_level="warning")
 
 
 def _serve(config: uvicorn.Config) -> ExitCode:
-    """Serve the API and the built dashboard for every Client in the clients folder until
-    stopped. No Node is needed. Drafting from a Hand-off through it asks the real model, set up
-    from the environment file when asked."""
+    """Serve the API, the MCP server and the built dashboard for every Client in the clients
+    folder until stopped. No Node is needed. Drafting from a Hand-off through it asks the real
+    model, set up from the environment file when asked."""
     sys.stdout.write(
         f"Serving the dashboard at http://{config.host}:{config.port}/\n"
+        f"and the MCP server at http://{config.host}:{config.port}/mcp\n"
         "Nothing is sent from here. Press Ctrl+C to stop.\n"
     )
     sys.stdout.flush()
@@ -370,7 +385,37 @@ def _parser() -> argparse.ArgumentParser:
     )
     serve.add_argument("--host", default="127.0.0.1", help="where to listen (default: %(default)s)")
     serve.add_argument("--port", type=int, default=8000, help="the port (default: %(default)s)")
+    serve.add_argument(
+        "--public-hosts",
+        metavar="NAMES",
+        type=_host_names,
+        default=os.environ.get(PUBLIC_HOSTS_VARIABLE, ""),
+        help="the host names this server is also reached at, comma-separated, such as the name a "
+        "proxy serves it under: the MCP server at /mcp answers requests made to them as well as "
+        f"to this machine (default: the environment variable {PUBLIC_HOSTS_VARIABLE}, or none)",
+    )
     return parser
+
+
+#: The process environment's variable naming the host names ``serve`` is also reached at, as
+#: ``--public-hosts`` takes them, when the option is not given.
+PUBLIC_HOSTS_VARIABLE = "OUTREACH_PUBLIC_HOSTS"
+
+_HOST_NAME = re.compile(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*")
+
+
+def _host_names(text: str) -> list[str]:
+    """Host names, comma-separated, such as ``outreach.example.com,www.example.com``: each name
+    alone, without a scheme, port or path. Spaces and empty entries are ignored."""
+    names = [name.strip() for name in text.split(",") if name.strip()]
+    for name in names:
+        if not _HOST_NAME.fullmatch(name):
+            raise argparse.ArgumentTypeError(
+                f"{name!r} is not a host name, such as outreach.example.com: give the name alone, "
+                f"without a scheme, port or path (from --public-hosts, or else "
+                f"{PUBLIC_HOSTS_VARIABLE})"
+            )
+    return names
 
 
 def _run_date(text: str) -> date:

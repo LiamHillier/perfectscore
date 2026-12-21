@@ -118,10 +118,10 @@ test('Runs lists every run, opens the latest, and shows what a picked run decide
 
   const decisions = await screen.findByRole('table', { name: 'Decisions' })
   expect(within(decisions).getAllByRole('row')).toHaveLength(9)
-  expect(within(decisions).getByRole('link', { name: 'Coastal Home Loans' })).toHaveAttribute(
-    'href',
-    '/clients/perfect-score/threads?filter=all&thread=B-03',
-  )
+  const b03 = within(decisions).getByRole('link', { name: 'Coastal Home Loans' })
+  expect(b03).toHaveAttribute('href', '/clients/perfect-score/threads?filter=all&thread=B-03')
+  // A reply's row shows the Thread it is on, as the row carries it.
+  expect(within(b03.closest('tr')!).getAllByRole('cell')[0]).toHaveTextContent(/^B-03$/)
   const nerangRow = within(decisions).getByText('Nerang Motors').closest('tr')!
   expect(within(nerangRow).queryByRole('link')).not.toBeInTheDocument()
   expect(nerangRow).toHaveTextContent('Car dealer · Nerang · 4211')

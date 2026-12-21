@@ -6,7 +6,7 @@ import { Pane, Scroll } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Pill } from '@/components/ui/pill'
-import { longDate, plural, time } from '@/lib/format'
+import { longDate, plural, sentence, time } from '@/lib/format'
 import { clientQueries, useApproveAll, useClient } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
@@ -16,7 +16,6 @@ import {
   DEFAULT_FILTER,
   FILTERS,
   type Filter,
-  outboxKinds,
   rowLine,
   rowPills,
   subtitle,
@@ -190,7 +189,6 @@ function RowPills({ row }: { row: ThreadRow }) {
 
 function OutboxRows({ outbox, picked }: { outbox: OutboxEntry[]; picked: string | undefined }) {
   const navigate = useNavigate({ from: '/clients/$client/threads' })
-  const kinds = outboxKinds(outbox)
   if (outbox.length === 0) return <Empty />
   return (
     <ul aria-label="Outbox" className="m-0 list-none p-0">
@@ -204,7 +202,7 @@ function OutboxRows({ outbox, picked }: { outbox: OutboxEntry[]; picked: string 
           >
             <span className="flex items-center justify-between gap-2">
               <span className="font-mono text-12 text-fg-muted">{entry.thread}</span>
-              <Pill tone="neutral">{kinds.get(entry.draft_id)}</Pill>
+              <Pill tone="neutral">{sentence(entry.kind)}</Pill>
             </span>
             <span className="text-14 leading-5 font-semibold">{entry.business}</span>
             <span className="text-13 text-fg-muted">

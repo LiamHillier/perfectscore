@@ -1,5 +1,5 @@
 """What a run and drafting from Guidance share: writing a Draft, checking it, and what
-waits on a Thread."""
+waits on a Thread. Saving it into its Thread is thread_save.py's."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -12,7 +12,6 @@ from outreach.domain import (
     CheckResult,
     Decision,
     Draft,
-    DraftStatus,
     FactChange,
     Guidance,
     HandOff,
@@ -74,6 +73,8 @@ class Meter:
 
 @dataclass(frozen=True)
 class FirstEmail:
+    """A first email written to a Prospect, with every check's result."""
+
     prospect: Prospect
     subject: str
     text: str
@@ -86,6 +87,22 @@ class FirstEmail:
     @property
     def failed(self) -> tuple[CheckResult, ...]:
         return tuple(check for check in self.checks if not check.passed)
+
+    @property
+    def domain(self) -> str:
+        """The Prospect's email domain: its Business. A Prospect without one is never drafted
+        for."""
+        assert self.prospect.domain is not None
+        return self.prospect.domain
+
+    @property
+    def recipient(self) -> str:
+        return self.prospect.email
+
+    @property
+    def answers(self) -> tuple[Question, ...]:
+        """A first email answers no question."""
+        return ()
 
 
 @dataclass(frozen=True)
@@ -108,6 +125,10 @@ class ReplyEmail:
     @property
     def failed(self) -> tuple[CheckResult, ...]:
         return tuple(check for check in self.checks if not check.passed)
+
+    @property
+    def domain(self) -> str:
+        return self.business.domain
 
 
 def reply_email(
@@ -150,10 +171,13 @@ def first_email(
     prospect: Prospect,
     guidance: Sequence[GuidanceOn] = (),
 ) -> FirstEmail:
-    """The Writer writes the email, from any Guidance as well; code sets the subject, appends
-    the unsubscribe line and runs the code checks; the Reviewer then checks it against the Facts
+    """The Writer writes the email from the Facts in force but those the Client's rules leave out
+    of a first email, and from any Guidance as well; code sets the subject, appends the
+    unsubscribe line and runs the code checks; the Reviewer then checks it against the same Facts
     and the Guidance it was written from. The Reviewer is not asked about an email a code check
     failed."""
+    leaves_out = client.rules.first_email_leaves_out
+    facts = {name: detail for name, detail in facts.items() if name not in leaves_out}
     written = write_first_email(
         model, client.skill.body, client.identity, facts, prospect, guidance
     )
@@ -213,21 +237,6 @@ FAILED_DRAFT_RULE = {
 }
 
 
-def add_first_email(
-    memory: Memory, run_id: int | None, email: FirstEmail, status: DraftStatus
-) -> int:
-    return memory.add_first_email(
-        run_id,
-        email.prospect,
-        email.subject,
-        email.text,
-        email.facts_used,
-        email.checks,
-        status,
-        email.guidance,
-    )
-
-
 def deferred_decision(kind: ItemKind, item_id: str, subject: str, error: ModelError) -> Decision:
     """An item a model gave no usable answer about: nothing done, and the error as the reason."""
     return Decision(
@@ -272,14 +281,8 @@ class Withdrawal:
     redraft: FirstEmail | ReplyEmail | None = None
 
 
-#: What code puts before a Thread's subject for a reply in it.
+#: What code puts before a Thread's subject for a reply or a Follow-up in it.
 _REPLY_SUBJECT = "Re: "
-
-
-def is_reply(draft: Draft) -> bool:
-    """Whether a Draft is a reply in its Thread, not a first email: code sets the subject of
-    every reply, and only of a reply, as the first email's after "Re: "."""
-    return draft.subject.startswith(_REPLY_SUBJECT)
 
 
 def guidance_on(memory: Memory, guidance: Sequence[Guidance]) -> tuple[GuidanceOn, ...]:

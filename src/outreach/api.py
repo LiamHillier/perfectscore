@@ -13,14 +13,21 @@ list and the inbox dates' files) are changed only through the core, which checks
 a run would read it; and a new Client is made only through the core, which checks every part the
 same way. Reviewing a Brief, and placing later days, is code and writes nothing; the Brief
 reader's proposal asks the real model, set up from the environment file's Brief reader
-settings, and writes nothing.
+settings, and writes nothing. A run, Start over, a save and Create each hold the Client in the
+core while they last, so each is refused (409) while another is going, whether it was asked for
+here or by ``outreach run`` on the command line.
 
-Everything outside ``/api`` is the dashboard's built files (``dashboard/dist``), with any other
-path answered by its ``index.html``, so a deep link opens the right screen.
+``/mcp`` is the MCP server (``outreach.mcp_server``) for the same clients folder, over MCP's
+Streamable HTTP transport, so an agent elsewhere reaches the same Clients through its tools.
+It answers requests made to this machine, or to the public host names the app is given.
+
+Everything else is the dashboard's built files (``dashboard/dist``), with any other path
+answered by its ``index.html``, so a deep link opens the right screen.
 """
 
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from contextlib import asynccontextmanager
 from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated, Any
@@ -35,10 +42,10 @@ from outreach import (
     ENV_FILE,
     FORMATS,
     PROJECT_ROOT,
-    AnthropicModel,
     ApproveAllResult,
     ClientFolderError,
     ClientNameError,
+    ClientPart,
     DataFiles,
     Draft,
     Formats,
@@ -67,7 +74,6 @@ from outreach import (
     SettingsError,
     Setup,
     SetupIdentity,
-    SetupPart,
     SetupRules,
     Simulation,
     Skill,
@@ -110,6 +116,7 @@ from outreach import (
     start_over,
     usage_outside_runs,
 )
+from outreach.mcp_server import create_server, over_http
 
 #: The dashboard: its built files are committed with the code, and so is the OpenAPI document
 #: its TypeScript types are generated from.
@@ -142,14 +149,14 @@ def get_settings(request: Request) -> Settings:
 def get_model(settings: Annotated[Settings, Depends(get_settings)]) -> Model:
     """The real model, set up from the environment file. Tests override this dependency with a
     fake. Raises SettingsError when the file is missing or incomplete."""
-    return AnthropicModel(settings.model())
+    return settings.real_model()
 
 
 def get_brief_reader(settings: Annotated[Settings, Depends(get_settings)]) -> Model:
     """The real model for the Brief reader alone, set up from the environment file: a run's
     settings are not needed, nor are the Brief reader's for a run. Tests override this
     dependency with a fake. Raises SettingsError when its settings are missing or invalid."""
-    return AnthropicModel(settings.model((Role.BRIEF_READER,)))
+    return settings.real_model((Role.BRIEF_READER,))
 
 
 def get_handoff_opener(
@@ -226,7 +233,7 @@ class HandOffNote(BaseModel):
 class FileText(BaseModel):
     """A file's new text for one part of the setup, word for word."""
 
-    part: SetupPart
+    part: ClientPart
     text: str
 
 
@@ -263,20 +270,34 @@ def create_app(
     env_file: Path = ENV_FILE,
     *,
     opens_on: str | None = None,
+    public_hosts: Sequence[str] = (),
 ) -> FastAPI:
-    """The API for every Client in ``clients_dir``, and the dashboard built into ``dashboard``,
-    which opens on the Client ``opens_on`` names, or else the first by name. Drafting from a
-    Hand-off asks the real model, set up from ``env_file`` each time it is asked."""
+    """The API for every Client in ``clients_dir``, the MCP server for them at ``/mcp``, and the
+    dashboard built into ``dashboard``, which opens on the Client ``opens_on`` names, or else the
+    first by name. Drafting from a Hand-off asks the real model, set up from ``env_file`` each
+    time it is asked. The MCP server answers requests made to this machine, or to one of
+    ``public_hosts``, the names the app is reached at from elsewhere; it serves while the app's
+    lifespan runs, as uvicorn runs it."""
+    mcp = create_server(clients_dir)
+    mcp_routes = over_http(mcp, public_hosts).routes
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        async with mcp.session_manager.run():
+            yield
+
     app = FastAPI(
         title="Partner outreach",
         summary="The dashboard's API. Nothing is sent from here.",
         version="0.1.0",
         generate_unique_id_function=_operation_id,
+        lifespan=lifespan,
     )
     app.state.clients_dir = clients_dir
     app.state.opens_on = opens_on
     app.state.env_file = env_file
     app.include_router(_api)
+    app.router.routes.extend(mcp_routes)
     _handle_core_errors(app)
     _serve_dashboard(app, dashboard)
     return app
@@ -614,7 +635,7 @@ def _serve_dashboard(app: FastAPI, dist: Path) -> None:
 
     @app.get("/{path:path}", include_in_schema=False)
     def dashboard(path: str) -> Response:
-        if path == "api" or path.startswith("api/"):
+        if path.partition("/")[0] in {"api", "mcp"}:
             return JSONResponse({"detail": "Not Found"}, status_code=404)
         index = dist / "index.html"
         if not index.is_file():

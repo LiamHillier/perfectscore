@@ -6,17 +6,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from outreach.client import (
-    Client,
-    ClientFolderError,
-    load_client,
-    read_fact_sheet_in_force,
-    require_client_folder,
-    write_refusal_alert,
-)
+from outreach.client import Client, load_client, write_refusal_alert
+from outreach.csv_files import read_fact_sheet_in_force
 from outreach.domain import (
     Business,
     Draft,
+    DraftKind,
     DraftStatus,
     HandOff,
     HandOffStatus,
@@ -32,21 +27,20 @@ from outreach.drafting import (
     FirstEmail,
     Meter,
     ReplyEmail,
-    add_first_email,
-    check_failure,
     first_email,
     follow_up_questions,
     guidance_on,
     guidance_on_handoff,
-    is_reply,
     replacement_reason,
     reply_email,
 )
 from outreach.memory import Memory, open_memory
 from outreach.model import Model
+from outreach.own_files import ClientFolderError, require_client_folder
 from outreach.paths import shown_path
 from outreach.roles import GuidanceOn
 from outreach.rules import contact_refusal
+from outreach.thread_save import OutsideRun, Snapshot, ThreadChangedError, saving, snapshot
 
 
 @dataclass(frozen=True)
@@ -82,16 +76,20 @@ def draft_from_handoff(
 
     A Draft that passes is queued, linked to every Hand-off whose Guidance it used; they stay
     open until it is approved, which resolves each with its Guidance as the note. A Draft that
-    fails is kept as failed: it opens no second Hand-off and replaces nothing, and why it failed
-    is recorded on this Hand-off, so the person can try again with different Guidance. The
-    calls, tokens and cost are recorded on the Draft.
+    fails is kept as failed: it opens no second Hand-off and replaces nothing, and it is linked
+    to this Hand-off alone, which records why it failed, so the person can try again with
+    different Guidance; the Draft waiting keeps its own Guidance. The calls, tokens and cost are
+    recorded on the Draft. The Draft enters its Thread as thread_save.py says, as a run's do.
 
     Raises RefusedError, changing nothing, for Guidance with nothing in it, a Hand-off that does
     not exist, is not open or already has a Draft from its Guidance waiting, whose Business the
     Guarantees forbid contacting, or whose Business was contacted outside the pipeline (a logged
-    contact, with no email to draft in); RefusedWithAlertError, after writing an alert as a run
-    would, when the Fact sheet or another Client file is missing or invalid; and ModelError,
-    changing nothing, when a model gives no usable answer.
+    contact, with no email to draft in); the same once the Writer has drafted, inside the
+    transaction that would save the Draft, and also when the Thread changed meanwhile (its
+    waiting Draft approved, rejected, withdrawn or edited, a Draft queued on it, or its Business
+    drafted for or contacted), so a person's action is never overwritten; RefusedWithAlertError,
+    after writing an alert as a run would, when the Fact sheet or another Client file is missing
+    or invalid; and ModelError, changing nothing, when a model gives no usable answer.
     """
     guidance = guidance.strip()
     if not guidance:
@@ -110,17 +108,13 @@ def draft_from_handoff(
             alert,
         ) from None
     with open_memory(client_folder) as memory:
-        plan = _plan(memory, client, handoff, guidance)
+        planned = snapshot(memory)
+        plan = _plan(memory, client, handoff, guidance, planned)
     meter = Meter(model)
     facts = fact_sheet.details()
     email: FirstEmail | ReplyEmail
     if plan.prospect is not None:
-        first_email_facts = {
-            name: detail
-            for name, detail in facts.items()
-            if name not in client.rules.first_email_leaves_out
-        }
-        email = first_email(meter, client, first_email_facts, plan.prospect, plan.guidance)
+        email = first_email(meter, client, facts, plan.prospect, plan.guidance)
     else:
         assert plan.thread is not None
         email = reply_email(
@@ -134,38 +128,24 @@ def draft_from_handoff(
             handoff.item_id,
             plan.guidance,
         )
-    with open_memory(client_folder) as memory, memory.transaction():
-        _still_planned(memory, client, plan)
-        status = DraftStatus.FAILED if email.failed else DraftStatus.QUEUED
-        if plan.business is None:
-            assert isinstance(email, FirstEmail)
-            draft_id = add_first_email(memory, None, email, status)
-        else:
-            draft_id = memory.add_draft(
-                None,
-                plan.business.domain,
-                email.prospect.email if isinstance(email, FirstEmail) else email.recipient,
-                email.subject,
-                email.text,
-                email.facts_used,
-                email.checks,
-                status,
-                email.answers if isinstance(email, ReplyEmail) else (),
-                email.guidance,
-            )
-        memory.written_outside_run(draft_id, drafted_at, as_at, meter.usage())
-        if email.failed:
-            memory.guidance_failed(draft_id, handoff.id, check_failure(email.checks)[1])
-        elif plan.waiting is not None:
-            reason = (
-                f"Guidance on Hand-off {handoff.id} is answered in one new Draft, which answers "
-                "everything this one did as well"
-            )
-            memory.withdraw_draft(plan.waiting.id, replacement_reason(plan.waiting, reason))
-        drafted = memory.draft(draft_id)
-        replaced = None if email.failed or plan.waiting is None else memory.draft(plan.waiting.id)
-    assert drafted is not None
-    return GuidanceDraft(draft=drafted, replaced=replaced)
+    replacing = None
+    if plan.waiting is not None:
+        replacing = replacement_reason(
+            plan.waiting,
+            f"Guidance on Hand-off {handoff.id} is answered in one new Draft, which answers "
+            "everything this one did as well",
+        )
+    written = OutsideRun(handoff.id, drafted_at, as_at, meter.usage())
+    with open_memory(client_folder) as memory, saving(memory, planned) as save:
+        _still_answerable(memory, client, handoff)
+        try:
+            entered = save.enter(email, written, replacing=replacing)
+        except ThreadChangedError as changed:
+            raise RefusedError(
+                f"Thread {handoff.thread} changed while the Writer was drafting "
+                f"({changed.change.what}); nothing was saved, so draft from Hand-off again"
+            ) from None
+    return GuidanceDraft(draft=entered.draft, replaced=entered.replaced)
 
 
 def _answerable(memory: Memory, handoff_id: int) -> HandOff:
@@ -189,9 +169,6 @@ class _Plan:
     """What drafting from a Hand-off's Guidance writes, worked out before any model is asked."""
 
     handoff: HandOff
-    #: The Business, when it has been drafted for. None for a Prospect never drafted for, whose
-    #: first email makes its Business Claimed.
-    business: Business | None
     #: Its Thread, when the Business has one.
     thread: Thread | None
     #: For a first email, the Prospect it is written to; None for a reply.
@@ -207,14 +184,17 @@ class _Plan:
     guidance: tuple[GuidanceOn, ...]
 
 
-def _plan(memory: Memory, client: Client, handoff: HandOff, guidance: str) -> _Plan:
+def _plan(
+    memory: Memory, client: Client, handoff: HandOff, guidance: str, planned: Snapshot
+) -> _Plan:
     """What to draft for a Hand-off, refusing when the Guarantees forbid contacting its Business
     or there is nothing to draft in.
 
     Once an email has been approved in the Thread, whatever comes next is a reply. Before, a
     Hand-off carrying a failed Draft gets one of the same kind in its place, one on a reply gets
-    a reply, and one on a Prospect (the Decider was unsure about it) gets a first email."""
-    businesses = memory.businesses()
+    a reply, and one on a Prospect (the Decider was unsure about it) gets a first email. The
+    Draft waiting is the one in ``planned``, the Threads as read before any model is asked."""
+    businesses = planned.businesses
     business = next((b for b in businesses.values() if b.thread == handoff.thread), None)
     if business is None:
         return _plan_first_contact(memory, client, handoff, guidance, businesses)
@@ -227,10 +207,7 @@ def _plan(memory: Memory, client: Client, handoff: HandOff, guidance: str) -> _P
             f"{business.name} was contacted outside the pipeline, so Thread {business.thread} "
             f"has no email to draft in; resolve Hand-off {handoff.id} with a note instead"
         )
-    waiting = next(
-        (written.draft for written in thread.drafts if written.draft.status is DraftStatus.QUEUED),
-        None,
-    )
+    waiting = planned.waiting.get(business.thread)
     kept = () if waiting is None else waiting.guidance
     answers = tuple(
         dict.fromkeys(
@@ -247,12 +224,11 @@ def _plan(memory: Memory, client: Client, handoff: HandOff, guidance: str) -> _P
     if any(message.kind is MessageKind.EMAIL for message in thread.messages):
         reply = True
     elif handoff.draft is not None:
-        reply = is_reply(handoff.draft)
+        reply = handoff.draft.kind is not DraftKind.FIRST_EMAIL
     else:
         reply = handoff.item_kind is ItemKind.REPLY
     return _Plan(
         handoff=handoff,
-        business=business,
         thread=thread,
         prospect=None if reply else memory.first_prospect(business),
         waiting=waiting,
@@ -289,7 +265,6 @@ def _plan_first_contact(
         raise RefusedError(f"{prospect.business_name} is on the do-not-contact list")
     return _Plan(
         handoff=handoff,
-        business=None,
         thread=None,
         prospect=prospect,
         waiting=None,
@@ -299,22 +274,10 @@ def _plan_first_contact(
     )
 
 
-def _still_planned(memory: Memory, client: Client, plan: _Plan) -> None:
-    """Refuse, inside the transaction that saves the new Draft, when what it was planned against
-    changed while the Writer was drafting: the Hand-off, the Draft waiting, or the Business."""
-    handoff = _answerable(memory, plan.handoff.id)
-    businesses = memory.businesses()
-    business = next((b for b in businesses.values() if b.thread == handoff.thread), None)
-    waiting = None
-    if business is not None:
-        waiting = next((d.id for d in memory.queue() if d.thread == business.thread), None)
-        if (refusal := contact_refusal(business, client.do_not_contact)) is not None:
-            raise RefusedError(refusal)
-    elif plan.prospect is not None and plan.prospect.domain in businesses:
-        business = businesses[plan.prospect.domain]
-    planned = None if plan.waiting is None else plan.waiting.id
-    if (business is None) != (plan.business is None) or waiting != planned:
-        raise RefusedError(
-            f"Thread {handoff.thread} changed while the Writer was drafting; nothing was saved, "
-            "so draft from Hand-off again"
-        )
+def _still_answerable(memory: Memory, client: Client, handoff: HandOff) -> None:
+    """Refuse, inside the transaction that saves the new Draft, when the Hand-off can no longer
+    be answered, or the Guarantees now forbid contacting its Business."""
+    _answerable(memory, handoff.id)
+    business = next((b for b in memory.businesses().values() if b.thread == handoff.thread), None)
+    if business is not None and (refusal := contact_refusal(business, client.do_not_contact)):
+        raise RefusedError(refusal)

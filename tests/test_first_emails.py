@@ -109,7 +109,7 @@ def test_the_facts_a_first_email_leaves_out_are_named_in_the_rules_file(
         assert "A free online credit education course" not in request.user
 
 
-def test_a_writer_naming_a_fact_it_was_not_given_is_deferred(
+def test_the_writer_of_a_first_email_can_name_only_the_facts_it_was_given(
     perfect_score: Path, model: FakeModel
 ) -> None:
     model.script(
@@ -120,10 +120,20 @@ def test_a_writer_naming_a_fact_it_was_not_given_is_deferred(
 
     (b02,) = [d for d in run_day(perfect_score, DAY_1, model).decisions if d.item_id == "B-02"]
 
-    assert (b02.outcome, b02.reason) == (
-        Outcome.DEFERRED,
-        "the Writer named Facts it was not given: Booking time",
-    )
+    # The Writer answers in a shape that lists the Facts it was given, so the real model cannot
+    # name another; an answer that does anyway gives no usable answer.
+    for request in model.requests_for(Role.WRITER):
+        schema = request.output.model_json_schema()
+        assert schema["properties"]["facts_used"]["items"]["enum"] == [
+            "Who we are",
+            "Free education",
+            "Free review",
+            "What we do",
+            "What we can't do",
+            "Your customer",
+            "How to refer",
+        ]
+    assert b02.outcome is Outcome.DEFERRED
     assert "B-02" not in [draft.thread for draft in list_queue(perfect_score)]
 
 

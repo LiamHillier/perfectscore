@@ -3,7 +3,7 @@ inbox date's business list, Fact changes and replies, each word for word; and la
 the Brief's shape, placed on dates before they are saved.
 
 Reading and placing change nothing. Saving is ``client_files``'s: each save is checked first by
-the readers a run uses.
+the check of a Client folder (``folder_check``).
 """
 
 from dataclasses import dataclass
@@ -11,19 +11,23 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from outreach.brief import split_brief
-from outreach.client import (
-    DO_NOT_CONTACT_FILE,
-    FACT_SHEET_FILE,
+from outreach.csv_files import (
     DataFile,
     InboxFile,
+    NewInboxFile,
     UndatedFile,
+    already_an_inbox_date,
     inbox_file_path,
     read_data_file,
+    unwritable_inbox_files,
+)
+from outreach.memory import dates_decided
+from outreach.own_files import (
+    DO_NOT_CONTACT_FILE,
+    FACT_SHEET_FILE,
     read_inbox_dates,
     require_client_folder,
 )
-from outreach.client_files import NewInboxFile, already_an_inbox_date, unwritable_inbox_files
-from outreach.memory import dates_decided
 
 
 @dataclass(frozen=True)
