@@ -243,3 +243,49 @@ def test_the_settings_never_show_the_key(env_file: Path) -> None:
 
     assert API_KEY not in repr(settings)
     assert API_KEY not in str(settings)
+
+
+BRIEF_READER_SETTINGS = """
+BRIEF_READER_MODEL=test-brief-reader-model
+BRIEF_READER_INPUT_USD_PER_MTOK=3
+BRIEF_READER_OUTPUT_USD_PER_MTOK=15
+"""
+
+
+def test_the_brief_reader_asks_its_own_model_at_its_own_prices(env_file: Path) -> None:
+    env_file.write_text(ENV_FILE + BRIEF_READER_SETTINGS, encoding="utf-8")
+    api = StandInAPI(200, message('{"verdict": "yes", "reason": "-"}', model="b-1"))
+    settings = read_settings(env_file).model((Role.BRIEF_READER,))
+
+    reply = AnthropicModel(settings, transport=httpx2.MockTransport(api.handle)).ask(
+        question(Role.BRIEF_READER)
+    )
+
+    assert api.sent()["model"] == "test-brief-reader-model"
+    # 1,000,000 tokens in at $3 a million, and 200,000 out at $15 a million.
+    assert (reply.usage.model, reply.usage.input_tokens, reply.usage.output_tokens) == (
+        "b-1",
+        1_000_000,
+        200_000,
+    )
+    assert reply.usage.cost_usd == pytest.approx(6.0)
+
+
+def test_a_run_needs_no_brief_reader_settings_and_the_brief_reader_needs_no_run_settings(
+    env_file: Path,
+) -> None:
+    only_the_brief_reader = f"ANTHROPIC_API_KEY={API_KEY}\n{BRIEF_READER_SETTINGS}"
+
+    read_settings(env_file).model()
+    env_file.write_text(only_the_brief_reader, encoding="utf-8")
+    read_settings(env_file).model((Role.BRIEF_READER,))
+
+
+def test_a_missing_brief_reader_setting_is_named(env_file: Path) -> None:
+    with pytest.raises(SettingsError) as error:
+        read_settings(env_file).model((Role.BRIEF_READER,))
+
+    assert error.value.cause == (
+        "no value for BRIEF_READER_MODEL, BRIEF_READER_INPUT_USD_PER_MTOK, "
+        "BRIEF_READER_OUTPUT_USD_PER_MTOK"
+    )

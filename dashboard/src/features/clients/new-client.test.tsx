@@ -19,16 +19,56 @@ const split: Schemas['SplitBrief'] = {
   unplaced: [{ text: 'name,phone\nAna,0400\n', line: 20, reason: 'Its header is none a Client’s files take' }],
 }
 
+/** The Brief reader's proposal for the bakery: its rules, identity and Skill, what reading the
+ * brief cost, and nothing that fails. */
+const proposal: Schemas['ProposedSetup'] = {
+  identity: {
+    name: 'Harbour Bakery',
+    sender_name: 'The Harbour Bakery team',
+    sign_off: 'Warm regards, Harbour Bakery',
+    unsubscribe_line: 'Reply stop and we will not write again.',
+    first_email_subject: 'Fresh bread for your cafe',
+    tagline: null,
+  },
+  skill: { name: 'harbour-bakery', description: 'How Harbour Bakery writes to cafes.', body: 'Write warmly.' },
+  rules: {
+    columns: [
+      { field: 'id', column: 'id' },
+      { field: 'business', column: 'name' },
+      { field: 'email', column: 'email' },
+      { field: 'postcode', column: 'postcode' },
+    ],
+    field_rules: [
+      {
+        name: 'Local',
+        field: 'postcode',
+        operator: 'in ranges',
+        value: ['2000-2099'],
+        reason: 'Postcode {value} is too far',
+        withdraws_queued_draft: true,
+      },
+    ],
+    judgement_rules: ['Skip a business that bakes its own bread.'],
+    first_email_leaves_out: [],
+    handoff_topics: ['prices'],
+    stop_keywords: ['stop'],
+    promise_wording: ['we guarantee'],
+  },
+  usage: { model: 'claude-test-5', input_tokens: 3210, output_tokens: 1450, cost_usd: 0.0287 },
+  problems: [],
+}
+
 async function bodyOf(requests: Request[], key: string): Promise<unknown> {
   const request = requests.findLast((made) => `${made.method} ${new URL(made.url).pathname}` === key)
   expect(request, `${key} was not requested`).toBeDefined()
   return request!.clone().json()
 }
 
-test('Step one reads a pasted Brief; the review shows every part in the forms, each block with its date', async () => {
+test('Step one reads a pasted Brief; the review shows every part in the forms, each block with its date, and what Claude proposed', async () => {
   const requests = stubApi({
     'GET /api/clients': clientList('tidewater'),
     'POST /api/briefs/split': json(200, split),
+    'POST /api/briefs/propose': json(200, proposal),
   })
   renderApp('/new-client')
 
@@ -41,6 +81,14 @@ test('Step one reads a pasted Brief; the review shows every part in the forms, e
 
   expect(await screen.findByRole('region', { name: 'Identity' })).toBeInTheDocument()
   expect(await bodyOf(requests, 'POST /api/briefs/split')).toEqual({ text: BRIEF })
+  expect(await bodyOf(requests, 'POST /api/briefs/propose')).toEqual({ text: BRIEF })
+  // What the Brief reader proposed, with the model, tokens and cost of reading the brief.
+  const reader = screen.getByRole('region', { name: 'Brief reader' })
+  expect(reader).toHaveTextContent('Proposed by Claude')
+  expect(reader).toHaveTextContent('claude-test-5')
+  expect(reader).toHaveTextContent('3,210 tokens in')
+  expect(reader).toHaveTextContent('1,450 out')
+  expect(reader).toHaveTextContent('$0.029')
   for (const part of ['Skill', 'Rules', 'Words and topics']) {
     expect(screen.getByRole('region', { name: part })).toBeInTheDocument()
   }
@@ -63,10 +111,82 @@ test('Step one reads a pasted Brief; the review shows every part in the forms, e
   expect(within(unplaced).getByText(/Ana,0400/)).toBeInTheDocument()
   expect(within(unplaced).getByText(/line 20/)).toBeInTheDocument()
 
-  // The rules, identity and Skill start empty; the folder follows the name as it is typed.
+  // The rules, identity and Skill are the proposal's; the folder follows the name as it changes.
   const identity = screen.getByRole('region', { name: 'Identity' })
-  await userEvent.type(within(identity).getByRole('textbox', { name: 'Name' }), 'Harbour Bakery & Co.')
+  const name = within(identity).getByRole('textbox', { name: 'Name' })
+  expect(name).toHaveValue('Harbour Bakery')
+  expect(within(identity).getByRole('textbox', { name: 'Sender' })).toHaveValue('The Harbour Bakery team')
+  expect(within(screen.getByRole('region', { name: 'Skill' })).getByDisplayValue('Write warmly.')).toBeInTheDocument()
+  const rules = screen.getByRole('region', { name: 'Rules' })
+  expect(within(rules).getByRole('textbox', { name: 'Name' })).toHaveValue('Local')
+  expect(within(rules).getByDisplayValue('Skip a business that bakes its own bread.')).toBeInTheDocument()
+  expect(screen.getByRole('textbox', { name: 'Folder' })).toHaveValue('harbour-bakery')
+  await userEvent.type(name, ' & Co.')
   expect(screen.getByRole('textbox', { name: 'Folder' })).toHaveValue('harbour-bakery-co')
+})
+
+test('A proposal that fails shows why beside its part, and the person fixes it in the form', async () => {
+  const unknownOperator = {
+    ...proposal,
+    rules: { ...proposal.rules, field_rules: [{ ...proposal.rules.field_rules[0]!, operator: 'is like' }] },
+    problems: [
+      {
+        part: 'rules',
+        cause: "field rule 'Local': unknown operator 'is like'",
+        file: 'rules.toml',
+        inbox_file: null,
+      },
+      { part: 'inbox', cause: "no column 'postcode'", file: 'inbox/2027-01-05/prospects.csv', inbox_file: 0 },
+    ],
+  } satisfies Schemas['ProposedSetup']
+  stubApi({
+    'GET /api/clients': clientList('tidewater'),
+    'POST /api/briefs/split': json(200, split),
+    'POST /api/briefs/propose': json(200, unknownOperator),
+  })
+  renderApp('/new-client')
+  await userEvent.click(await screen.findByRole('textbox', { name: 'Brief' }))
+  await userEvent.paste(BRIEF)
+  await userEvent.click(screen.getByRole('button', { name: 'Read brief' }))
+
+  const rules = await screen.findByRole('region', { name: 'Rules' })
+  expect(within(rules).getByRole('alert')).toHaveTextContent("rules.toml: field rule 'Local': unknown operator 'is like'")
+  const list = screen.getByRole('group', { name: 'Business list, Day 1' })
+  expect(within(list).getByRole('alert')).toHaveTextContent("no column 'postcode'")
+  // The operator the form has no test for is shown as it is, to be changed.
+  const test = within(rules).getByRole('combobox', { name: 'Test' })
+  expect(test).toHaveDisplayValue('is like (no such test)')
+
+  await userEvent.selectOptions(test, 'is one of')
+
+  expect(within(rules).queryByRole('alert')).not.toBeInTheDocument()
+  expect(test).toHaveDisplayValue('is one of')
+})
+
+test.each([
+  [502, 'the Brief reader gave no usable answer: it refused'],
+  [503, '.env: no value for BRIEF_READER_MODEL, BRIEF_READER_INPUT_USD_PER_MTOK, BRIEF_READER_OUTPUT_USD_PER_MTOK'],
+])('When the Brief reader cannot propose (%i), the review opens with the brief’s data and empty forms, and says why', async (status, detail) => {
+  stubApi({
+    'GET /api/clients': clientList('tidewater'),
+    'POST /api/briefs/split': json(200, split),
+    'POST /api/briefs/propose': json(status, { detail }),
+  })
+  renderApp('/new-client')
+  await userEvent.click(await screen.findByRole('textbox', { name: 'Brief' }))
+  await userEvent.paste(BRIEF)
+  await userEvent.click(screen.getByRole('button', { name: 'Read brief' }))
+
+  const reader = await screen.findByRole('region', { name: 'Brief reader' })
+  expect(within(reader).getByRole('alert')).toHaveTextContent('Claude could not propose the setup')
+  expect(within(reader).getByRole('alert')).toHaveTextContent(detail)
+  const factSheet = screen.getByRole('region', { name: 'Fact sheet' })
+  expect(within(factSheet).getByRole('textbox', { name: 'fact-sheet.csv' })).toHaveValue(FACT_SHEET)
+  const list = screen.getByRole('group', { name: 'Business list, Day 1' })
+  expect(within(list).getByRole('textbox', { name: 'prospects.csv' })).toHaveValue(DAY_1_LIST)
+  const identity = screen.getByRole('region', { name: 'Identity' })
+  expect(within(identity).getByRole('textbox', { name: 'Name' })).toHaveValue('')
+  expect(within(screen.getByRole('region', { name: 'Rules' })).queryByRole('textbox', { name: 'Name' })).not.toBeInTheDocument()
 })
 
 /** The API for the Client made: its screens answered as a new Client's would be. */
@@ -104,6 +224,7 @@ test('A refused Create shows each reason beside its part and keeps everything; o
     'GET /api/clients': () =>
       made ? clientList('tidewater', { client: 'harbour-bakery', name: 'Harbour Bakery' }) : clientList('tidewater'),
     'POST /api/briefs/split': json(200, split),
+    'POST /api/briefs/propose': json(503, { detail: '.env: no value for BRIEF_READER_MODEL' }),
     'POST /api/clients': () => {
       if (requests.filter((made) => made.method === 'POST' && new URL(made.url).pathname === '/api/clients').length === 1) {
         return json(422, refusal)

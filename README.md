@@ -43,13 +43,14 @@ uv run outreach run perfect-score 2026-12-22      # the next day: replies, chang
 
 ## Configuration
 
-Settings live in `.env` in the project folder. Git ignores it; [.env.example](.env.example) lists every setting. Every value except the last is required: the code has no defaults, and a run names any missing setting and refuses to start.
+Settings live in `.env` in the project folder. Git ignores it; [.env.example](.env.example) lists every setting. The code has no defaults: a run names any missing setting it needs and refuses to start.
 
 | Setting | What it is |
 |---|---|
 | `ANTHROPIC_API_KEY` | Your Anthropic API key |
-| `DECIDER_MODEL`, `WRITER_MODEL`, `REVIEWER_MODEL` | The model each role asks (see [Roles](#roles)) |
-| `<ROLE>_INPUT_USD_PER_MTOK`, `<ROLE>_OUTPUT_USD_PER_MTOK` | Each model's price per million tokens in and out, used to cost each run in the run log |
+| `DECIDER_MODEL`, `WRITER_MODEL`, `REVIEWER_MODEL` | The model each role in a run asks (see [Roles](#roles)) |
+| `BRIEF_READER_MODEL` | The model the Brief reader asks when New Client reads a brief. A run doesn't need it or its prices; without them, New Client says so and you fill in the rules, identity and Skill by hand |
+| `<ROLE>_INPUT_USD_PER_MTOK`, `<ROLE>_OUTPUT_USD_PER_MTOK` | Each model's price per million tokens in and out (`<ROLE>` is `DECIDER`, `WRITER`, `REVIEWER` or `BRIEF_READER`), used to cost each run in the run log and each reading of a brief |
 | `HANDOFFS_THROUGH_MCP_SERVER` | Optional, `false` by default. `true` makes a run open its Hand-offs through the MCP server (see [MCP server](#mcp-server)) |
 
 No secret is ever shown on the dashboard or written to a report.
@@ -64,7 +65,7 @@ One dashboard serves every Client in the clients folder. The Client named only s
 
 The **sidebar** lists every Client by name and short line. Picking another opens the same screen for it, and the address names the Client and screen, so a copied link opens them again. A Client folder added while the server runs shows without a restart; one whose identity file is not valid is still listed, and its Setup screen says why. **New Client** makes a Client from the dashboard (see [Pointing it at a new business](#pointing-it-at-a-new-business)).
 
-- **New Client** has two steps. First, one box for the business's brief, with **Read brief** and **Start without a brief**. Then the review: the identity, Skill, rules, Fact sheet, do-not-contact list and inbox files in the same forms Setup uses, each inbox file with its date to confirm or set, any file pasted or uploaded on its own, and whatever in the brief could not be placed. **Create** checks every part as a run reads its file and writes the Client's folder only if all pass; otherwise each part's reason shows beside it and everything typed is kept. Once made, the Client's Setup screen opens and it is in the sidebar. Leaving the review before **Create** asks first, and saves nothing.
+- **New Client** has two steps. First, one box for the business's brief, with **Read brief** and **Start without a brief**. **Read brief** splits the brief's data in code and asks the Brief reader (Claude) to propose the rules, identity and Skill. Then the review: the identity, Skill, rules, Fact sheet, do-not-contact list and inbox files in the same forms Setup uses, each inbox file with its date to confirm or set, any file pasted or uploaded on its own, and whatever in the brief could not be placed. Over it, **Proposed by Claude** gives the model, tokens and cost of the reading, and any proposed part that would stop a run shows its reason beside it from the start. If Claude could not propose (no Brief reader settings, a refusal, a model error), the reason shows there instead and the review opens with the brief's data and empty forms. **Create** checks every part as a run reads its file and writes the Client's folder only if all pass; otherwise each part's reason shows beside it and everything typed is kept. Once made, the Client's Setup screen opens and it is in the sidebar. Leaving the review before **Create** asks first, and saves nothing.
 - **Threads** is where a person works. Every Business that needs them, filtered by Needs you, Approval queue, Hand-offs, Outbox and All. Picking one shows its Thread in order, any open Hand-off and any waiting Draft. Beside a Draft: why it was drafted, what it was checked against, and what it was written from. Under a waiting Draft are **Approve**, **Edit** and **Reject** (the A and R keys work too), with **Approve all** above the list. An open Hand-off has one box: draft an email from it as Guidance, or close it without an email.
 - **Runs** lists every run with its status and counts. For the run picked: every Prospect, reply and Fact change with its outcome, rule and one-line reason (filterable by outcome), and the calls, tokens and cost by role. A stopped run shows its alert.
 - **Setup** shows what the pipeline works from: the identity, the Skill, the Field rules, Judgement rules and Guarantees, the Hand-off topics, Stop keywords and promise wording, the Fact sheet in force with each change applied, the never-contact list, and the inbox days. It is read from the Client's folder on each visit, so a change to a file shows at once. Every part but the Guarantees is edited here:
@@ -141,7 +142,9 @@ A business's brief gives its rules as prose and its data as CSV blocks: a busine
    - a block's day comes from the nearest heading above it naming "Day <n>"; a business list naming none takes the next day, and Fact changes or replies naming none the last;
    - a day's run date comes from the brief where it pairs the day with a date ("Day 1 (run date 2027-01-05)", "DAY 3 (7 Jan 2027)"). A day it gives no date for is left for you to date, and **Create** waits until you do;
    - a block whose header is none of these is listed as not placed, for you to paste where it belongs.
-3. Check the review. Fill in the rules (the column mapping first: which column holds each field), the identity and the Skill; correct any file, or paste or upload one on its own. The folder name follows the identity's name.
+
+   Then the Brief reader (Claude) reads the whole brief and proposes the rest: the column mapping, the Field rules (with values as the business lists spell them), Judgement rules, Hand-off topics, Stop keywords, promise wording, the Facts first emails leave out, the identity and the Skill. It never supplies data, and it restates no Guarantee, which is already code. Its proposal is checked as **Create** checks a Client, with the brief's data, and writes nothing. A reading costs about $0.05 with Sonnet (about 7,400 tokens in and 3,000 out for a two-day brief); the review shows the model, tokens and cost of each.
+3. Check the review. The rules, identity and Skill are Claude's proposal, or empty if it could not make one: check each, fixing any part whose reason shows beside it, and fill in what is missing (the column mapping first: which column holds each field). Correct any file, or paste or upload one on its own. The folder name follows the identity's name.
 4. Press **Create**. Every part is checked as a run reads its file; a part that fails shows the run's own message beside it, and nothing is written until all pass. The Client's folder is written whole, then its Setup screen opens.
 5. Run its days from the top bar (**Run <date>**), approving Drafts on Threads between days. A later day's data goes in with **Paste days** on Setup and is offered next.
 
@@ -159,7 +162,7 @@ flowchart LR
     Dash["Dashboard<br/>React, pre-built"] --> API
     Core["Core<br/>outreach package"] --> Files["Client folder<br/>rules, Skill, identity,<br/>Fact sheet, inboxes"]
     Core --> Memory[("Memory<br/>SQLite, one per Client")]
-    Core --> Model["Model interface"] --> Claude["Claude<br/>Decider, Writer, Reviewer"]
+    Core --> Model["Model interface"] --> Claude["Claude<br/>Decider, Writer, Reviewer,<br/>Brief reader"]
     Core --> Outbox["outbox.jsonl"]
 ```
 
@@ -182,13 +185,14 @@ Each item (a Prospect, a reply, a Fact change) is processed once per run date. A
 
 ### Roles
 
-Claude works in three roles. Each is a function from typed input to typed output, validated by pydantic ([roles.py](src/outreach/roles.py)):
+Claude works in four roles: three in a run, and the Brief reader on New Client. Each is a function from typed input to typed output, validated by pydantic ([roles.py](src/outreach/roles.py)):
 
 - **Decider**: judges each Prospect that passed the Field rules against the Judgement rules (draft, skip naming the rule, or hand off when unsure), and reads each reply.
 - **Writer**: writes each Draft. Its system prompt is the Client's Skill and identity; its input is the Fact sheet in force, the Thread so far and what to answer. It returns the body and the names of the Facts it used. It never writes the subject or the unsubscribe line, and never sees a Prospect's notes.
 - **Reviewer**: compares each Draft with the Facts (and any Guidance) and fails any claim they don't support.
+- **Brief reader**: reads a whole brief and proposes a new Client's column mapping, rules of every kind, identity and Skill. Its instructions say what each kind of rule is, that the Guarantees are code and are never restated, and that a Field rule's values are the ones the business lists hold; they name no Client. Its proposal goes into New Client's forms for a person to check, and is checked as **Create** checks a Client. The data is never its: code splits it from the brief.
 
-Every Prospect field and every reply reaches a model inside escaped, delimited data blocks, under a standing instruction that data is never an instruction. When the Decider finds instruction-like text in a field, its decision says it was ignored.
+Every Prospect field, every reply and every brief reaches a model inside escaped, delimited data blocks, under a standing instruction that data is never an instruction. When the Decider finds instruction-like text in a field, its decision says it was ignored.
 
 ### Rules
 
@@ -240,9 +244,9 @@ A missing, empty or unparseable Fact sheet stops the run before any model call. 
 | [approval.py](src/outreach/approval.py), [guidance.py](src/outreach/guidance.py), [handoffs.py](src/outreach/handoffs.py), [reads.py](src/outreach/reads.py) | A person's actions on a Draft, drafting from Guidance, opening and closing Hand-offs, and what is read back from memory |
 | [client.py](src/outreach/client.py), [client_setup.py](src/outreach/client_setup.py), [clients_folder.py](src/outreach/clients_folder.py) | Reading and validating a Client folder, saving its rules, identity and Skill from Setup (written with their comments, then read back as a run reads them), and finding the Clients in the clients folder; all file reading is here |
 | [data_files.py](src/outreach/data_files.py) | Saving the Fact sheet, the do-not-contact list and an inbox date's files from Setup, each checked first by the readers a run uses |
-| [brief.py](src/outreach/brief.py), [new_client.py](src/outreach/new_client.py) | Splitting a brief into its CSV blocks, in code; making a new Client folder, every part checked by the readers a run uses, written into a hidden folder and renamed into place |
+| [brief.py](src/outreach/brief.py), [new_client.py](src/outreach/new_client.py) | Splitting a brief into its CSV blocks, in code; the Brief reader's proposal; making a new Client folder, every part checked by the readers a run uses, written into a hidden folder and renamed into place |
 | [rules.py](src/outreach/rules.py), [checks.py](src/outreach/checks.py) | The Field rule operators and the Guarantees; the code checks on every Draft |
-| [roles.py](src/outreach/roles.py), [model.py](src/outreach/model.py) | The three roles (every word a model is sent); the model interface and the real model |
+| [roles.py](src/outreach/roles.py), [model.py](src/outreach/model.py) | The four roles (every word a model is sent); the model interface and the real model |
 | [memory.py](src/outreach/memory.py) | Every database read and write |
 | [settings.py](src/outreach/settings.py) | The project's paths, the clock, and the settings from `.env` |
 | [simulation.py](src/outreach/simulation.py) | The dashboard's run control: the next date, the run without the Fact sheet, starting over, and the one-at-a-time lock that a save holds too |
@@ -272,7 +276,7 @@ CRON_TZ=Australia/Brisbane
 ```
 uv run scripts/check.py              # ruff, formatting, mypy (strict), pytest, then the dashboard's types, typecheck, tests and build
 uv run scripts/build_dashboard.py    # rebuild the dashboard into dashboard/dist (commit the result)
-uv run pytest -m live_model          # the live-model checks: a few real runs, about $0.10
+uv run pytest -m live_model          # the live-model checks: a few real runs and a reading of a brief, about $0.15
 ```
 
 `check.py` needs Node and npm for the dashboard's part. The dashboard's API types are generated from the API's OpenAPI schema, and the check fails if the committed build is out of date.
@@ -285,6 +289,7 @@ A test keeps every word specific to the example Client out of `src/`, `scripts/`
 
 - **Some reply rules are instructions to the Writer, not code checks**: keeping a reply shorter than the message it answers, not repeating the Thread, and naming no time for a follow-up. Nothing checks length or repetition.
 - **The Reviewer is a model, not a guarantee.** The code checks and a person's approval are what can be relied on.
+- **The Brief reader proposes; a person decides.** Its proposal passes the same checks as a Client's files, but whether each rule says what the brief means is for the person to check before **Create**.
 - **Contacts logged through the MCP server don't appear on the dashboard.** Such a Business has no messages or Drafts, so the Threads list leaves it out.
 - **The run control's lock is inside the server.** It stops two runs from the dashboard, but not an `outreach run` from the command line at the same moment. Its Run buttons don't ask for confirmation; Start over does.
 - **Below 768 px wide** the dashboard stacks and the page scrolls as one document. At 768 px and wider it fills the window and only the long parts scroll.

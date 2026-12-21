@@ -356,6 +356,19 @@ export function useSplitBrief() {
   })
 }
 
+/**
+ * Ask the Brief reader (Claude) to propose a new Client's rules, identity and Skill from a whole
+ * Brief: the proposal, what reading the Brief cost, and every part that fails as Create checks
+ * it. Nothing is written. A model with no usable answer, or no Brief reader settings, is an
+ * error carrying its reason.
+ */
+export function useProposeSetup() {
+  return useMutation({
+    mutationFn: async (brief: Schemas['WholeBrief']) =>
+      unwrap(await api.POST('/api/briefs/propose', { body: brief })),
+  })
+}
+
 /** A new Client the API refused, with every part that fails. Nothing was written. */
 export class CreateRefusedError extends ApiError {
   readonly problems: Schemas['NewClientProblem'][]

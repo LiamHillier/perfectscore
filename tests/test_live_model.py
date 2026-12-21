@@ -1,11 +1,12 @@
 """Live-model checks: Day 1, then Day 2, replayed against the real model, set up from the
-project's .env.
+project's .env; and the Brief reader's proposal from the brief.
 
-They call the Anthropic API at a small cost (about $0.10 for both days), so the default test
-run skips them. Run them with ``uv run pytest -m live_model``. They assert outcomes only, never
-wording.
+They call the Anthropic API at a small cost (about $0.10 for both days, and about as much again
+for the Brief reader), so the default test run skips them. Run them with
+``uv run pytest -m live_model``. They assert outcomes only, never wording.
 """
 
+import logging
 import shutil
 from datetime import date, datetime
 from pathlib import Path
@@ -19,14 +20,18 @@ from outreach import (
     RunStatus,
     SettingsError,
     approve_all,
+    create_client,
     list_handoffs,
     list_queue,
     list_runs,
+    propose_setup,
     read_settings,
     run_day,
 )
+from outreach.client import read_inbox_files, read_rules
 from outreach.model import Role
 from tests.conftest import CLIENTS, REPO, RUNTIME_FILES
+from tests.test_brief_reader import BRIEF, made_from
 
 pytestmark = pytest.mark.live_model
 
@@ -181,3 +186,42 @@ def test_day_2_queues_four_drafts_and_opens_two_hand_offs(day_2: tuple[Path, Run
     ]
     b09 = next(draft for draft in queue if draft.thread == "B-09")
     assert "How to refer" in b09.facts_used  # declined: customers book directly
+
+
+# --- The Brief reader ------------------------------------------------------------------------
+
+#: The Prospects of both days that the Field rules alone skip, by the answer key. B-10, B-13 and
+#: B-16 are skipped too, but by the Guarantees, which are code and never Field rules.
+SKIPPED_BY_FIELD_RULES = {"B-05", "B-06", "B-07", "B-08", "B-11", "B-12"}
+PASSED_BY_FIELD_RULES = {f"B-{n:02}" for n in range(1, 17)} - SKIPPED_BY_FIELD_RULES
+
+
+def test_the_brief_readers_proposal_validates_and_its_field_rules_skip_as_the_answer_key_says(
+    tmp_path: Path,
+) -> None:
+    try:
+        settings = read_settings(REPO / ".env").model((Role.BRIEF_READER,))
+    except SettingsError as error:
+        pytest.skip(f"the Brief reader's check needs its settings in .env: {error.cause}")
+
+    proposal = propose_setup(AnthropicModel(settings), BRIEF)
+
+    logging.getLogger(__name__).info("Brief reader: %s, %s", proposal.usage, proposal.rules)
+    assert proposal.problems == ()
+    clients = tmp_path / "clients"
+    clients.mkdir()
+    create_client(clients, made_from("from-the-brief", proposal))
+    folder = clients / "from-the-brief"
+    rules = read_rules(folder)
+    prospects = [
+        prospect
+        for run_date in (DAY_1, DAY_2)
+        for prospect in read_inbox_files(folder, rules.columns, run_date).prospects
+    ]
+    skipped = {
+        prospect.id
+        for prospect in prospects
+        if any(rule.failure(prospect) is not None for rule in rules.field_rules)
+    }
+    assert skipped == SKIPPED_BY_FIELD_RULES
+    assert {prospect.id for prospect in prospects} - skipped == PASSED_BY_FIELD_RULES

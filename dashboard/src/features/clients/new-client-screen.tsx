@@ -4,13 +4,14 @@ import { type ReactNode, useCallback, useId, useRef, useState } from 'react'
 import { Scroll } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { count, dollars } from '@/features/runs/runs'
 import { CsvBox } from '@/features/setup/csv-box'
 import { DatedFile } from '@/features/setup/dated-file'
 import { IdentityForm, RulesForm, SkillForm, WordsForm } from '@/features/setup/forms'
 import { Section } from '@/features/setup/section'
 import { INBOX_FILES } from '@/features/setup/setup'
 import { plural } from '@/lib/format'
-import { CreateRefusedError, useCreateClient, useSplitBrief } from '@/lib/queries'
+import { CreateRefusedError, useCreateClient, useProposeSetup, useSplitBrief } from '@/lib/queries'
 
 import {
   factNamesOf,
@@ -18,17 +19,22 @@ import {
   type InboxFile,
   newClientOf,
   type NewClientPart,
+  type NewClientProblem,
+  type Reading,
   type Review,
   type ReviewInboxFile,
   reviewFrom,
 } from './new-client'
 
 /**
- * New Client, in two steps. First the Brief, pasted whole into one box: "Read brief" splits it,
- * or the person starts without one. Then the review: every part of the new Client in the forms
- * Setup uses, each day's file with its date, and what the Brief held that could not be placed.
- * Nothing is written until Create, which makes the Client's folder and opens its Setup screen; a
- * refused Create shows why beside each part and keeps everything as typed.
+ * New Client, in two steps. First the Brief, pasted whole into one box: "Read brief" splits it
+ * and asks the Brief reader (Claude) to propose the rules, identity and Skill, or the person
+ * starts without one. Then the review: every part of the new Client in the forms Setup uses,
+ * filled from the proposal, with what reading the Brief cost or why there is no proposal; each
+ * day's file with its date; and what the Brief held that could not be placed. A proposal's
+ * failing parts show beside each from the start. Nothing is written until Create, which makes
+ * the Client's folder and opens its Setup screen; a refused Create shows why beside each part and
+ * keeps everything as typed.
  */
 export function NewClientScreen() {
   const [brief, setBrief] = useState('')
@@ -71,14 +77,30 @@ function BriefStep({
 }) {
   const id = useId()
   const split = useSplitBrief()
+  const propose = useProposeSetup()
+  // The data is split by code; the Brief reader proposes the rest. Without a proposal, the
+  // review still opens with the data, and says why.
   const read = () =>
-    split.mutate({ text: brief }, { onSuccess: (found) => onRead(reviewFrom(found)) })
+    split.mutate(
+      { text: brief },
+      {
+        onSuccess: (found) =>
+          propose.mutate(
+            { text: brief },
+            {
+              onSuccess: (proposal) => onRead(reviewFrom(found, { proposal })),
+              onError: (error) => onRead(reviewFrom(found, { failure: error.message })),
+            },
+          ),
+      },
+    )
+  const pending = split.isPending || propose.isPending
   return (
     <>
       <Heading>
         Paste the business&rsquo;s brief whole: its rules as prose and its data as CSV blocks under
-        headings naming each day. Code copies each block word for word; you check every part before
-        anything is written.
+        headings naming each day. Code copies each block word for word, and Claude proposes the
+        rules, identity and Skill; you check every part before anything is written.
       </Heading>
       <Section label="Brief" note="Nothing is saved from here">
         <div className="flex flex-col gap-3.5 px-5 pb-5">
@@ -100,16 +122,17 @@ function BriefStep({
             </div>
           )}
           <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
-            <p className="m-0 flex-[1_1_260px] text-13 text-fg-muted">
-              Each CSV block is found by its header row; each day&rsquo;s date comes from the brief
-              where it names one. Any file can be pasted or uploaded on its own in the next step.
+            <p role="status" className="m-0 flex-[1_1_260px] text-13 text-fg-muted">
+              {propose.isPending
+                ? 'Claude is reading the brief and proposing the rules, identity and Skill. This can take a minute.'
+                : 'Each CSV block is found by its header row; each day’s date comes from the brief where it names one. Any file can be pasted or uploaded on its own in the next step.'}
             </p>
             <div className="flex gap-2.5">
-              <Button variant="secondary" onClick={() => onRead(reviewFrom(null))}>
+              <Button variant="secondary" disabled={pending} onClick={() => onRead(reviewFrom(null))}>
                 Start without a brief
               </Button>
-              <Button disabled={brief.trim() === '' || split.isPending} onClick={read}>
-                {split.isPending ? 'Reading…' : 'Read brief'}
+              <Button disabled={brief.trim() === '' || pending} onClick={read}>
+                {pending ? 'Reading…' : 'Read brief'}
               </Button>
             </div>
           </div>
@@ -141,7 +164,12 @@ function ReviewStep({
 }) {
   const navigate = useNavigate()
   const create = useCreateClient()
-  const [shown, setShown] = useState<Shown[]>([])
+  // A proposal's failing parts show beside each from the start, as a refused Create's would.
+  const [shown, setShown] = useState<Shown[]>(() =>
+    review.reading !== null && 'proposal' in review.reading
+      ? shownOf(review.reading.proposal.problems, review.inbox)
+      : [],
+  )
   const [refusal, setRefusal] = useState<string>()
   const [askingBack, setAskingBack] = useState(false)
   const created = useRef(false)
@@ -167,16 +195,7 @@ function ReviewStep({
       },
       onError: (error) => {
         setRefusal(error.message)
-        setShown(
-          error instanceof CreateRefusedError
-            ? error.problems.map((problem) => ({
-                part: problem.part,
-                cause: problem.cause,
-                file: problem.file ?? null,
-                key: problem.inbox_file == null ? null : (sent[problem.inbox_file]?.key ?? null),
-              }))
-            : [],
-        )
+        setShown(error instanceof CreateRefusedError ? shownOf(error.problems, sent) : [])
       },
     })
   }
@@ -200,6 +219,7 @@ function ReviewStep({
         Check every part of the new Client, and change anything here. Nothing is written until
         Create, which checks each part as a run reads its file.
       </Heading>
+      {review.reading !== null && <BriefReader reading={review.reading} />}
       <div className="flex flex-wrap items-start gap-6">
         <div className="flex min-w-0 flex-[3_1_520px] flex-col gap-6">
           <Section label="Rules" note="Saved as the rules file">
@@ -284,6 +304,74 @@ function ReviewStep({
         }}
       />
     </>
+  )
+}
+
+/** Each problem beside its part; an inbox file's by the key of the file it was found in, among
+ * the inbox files `inbox` lists in the order checked. */
+function shownOf(problems: NewClientProblem[], inbox: ReviewInboxFile[]): Shown[] {
+  return problems.map((problem) => ({
+    part: problem.part,
+    cause: problem.cause,
+    file: problem.file ?? null,
+    key: problem.inbox_file == null ? null : (inbox[problem.inbox_file]?.key ?? null),
+  }))
+}
+
+/**
+ * What the Brief reader made of the Brief, over the review: that Claude proposed the rules,
+ * identity and Skill, with the model, tokens and cost of reading it; or why it could not, with
+ * the forms left empty to fill in.
+ */
+function BriefReader({ reading }: { reading: Reading }) {
+  if ('failure' in reading) {
+    return (
+      <section aria-label="Brief reader">
+        <div
+          role="alert"
+          className="flex flex-col gap-1.5 rounded-md border border-warn-line-soft bg-warn-bg px-5 py-[18px] text-warn-deep"
+        >
+          <div className="serif text-24">Claude could not propose the setup</div>
+          <p className="m-0 text-13 leading-5 [overflow-wrap:anywhere]">{reading.failure}</p>
+          <p className="m-0 text-13 leading-5">
+            The brief&rsquo;s data is below as it was split. Fill in the rules, identity and Skill
+            by hand, or go back and read the brief again.
+          </p>
+        </div>
+      </section>
+    )
+  }
+  const { usage, problems } = reading.proposal
+  const chips = [
+    usage.model,
+    `${count(usage.input_tokens)} tokens in · ${count(usage.output_tokens)} out`,
+    dollars(usage.cost_usd),
+  ]
+  return (
+    <section
+      aria-label="Brief reader"
+      className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 rounded-md border border-line bg-surface-alt px-5 py-[18px]"
+    >
+      <div className="min-w-0 flex-[1_1_420px]">
+        <div className="serif text-24 text-ink">Proposed by Claude</div>
+        <p className="mt-1.5 mb-0 text-13 leading-5 text-fg-secondary">
+          The rules, identity and Skill below are the Brief reader&rsquo;s proposal from the brief:
+          check each before Create. The data is the brief&rsquo;s own, copied word for word by code.
+          {problems.length > 0 &&
+            ` ${plural(problems.length, 'part')} would stop a run: see why beside ${problems.length === 1 ? 'it' : 'each'}.`}
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {chips.map((chip) => (
+          <span
+            key={chip}
+            className="rounded border border-line bg-white px-2.5 py-1.5 font-mono text-12 [overflow-wrap:anywhere] text-fg-body"
+          >
+            {chip}
+          </span>
+        ))}
+      </div>
+    </section>
   )
 }
 

@@ -375,6 +375,13 @@ function FieldRuleEditor({
     value: field,
     label: fields.includes(field) ? field : `${field || 'None'} (not mapped)`,
   }))
+  // An operator none of the tests is, as a proposal may give, is shown as it is, to be changed.
+  const operatorOptions = [
+    ...((OPERATORS as readonly string[]).includes(rule.operator)
+      ? []
+      : [{ value: rule.operator, label: `${rule.operator || 'None'} (no such test)` }]),
+    ...OPERATORS.map((operator) => ({ value: operator, label: operator })),
+  ]
   const kind = takes(rule.operator)
   const listed = Array.isArray(rule.value) ? rule.value : []
 
@@ -420,7 +427,7 @@ function FieldRuleEditor({
         <Select
           label="Test"
           value={rule.operator}
-          options={OPERATORS.map((operator) => ({ value: operator, label: operator }))}
+          options={operatorOptions}
           onChange={(operator) =>
             set({ operator, value: valueFor(operator as Operator, rule.value) })
           }

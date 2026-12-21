@@ -11,7 +11,8 @@ date is always the Client's next inbox date, never the clock. No endpoint reads 
 setting. A Client's rules, identity, Skill and data files (the Fact sheet, the do-not-contact
 list and the inbox dates' files) are changed only through the core, which checks each change as
 a run would read it; and a new Client is made only through the core, which checks every part the
-same way. Splitting a Brief is code and writes nothing.
+same way. Splitting a Brief is code and writes nothing; the Brief reader's proposal asks the
+real model, set up from the environment file's Brief reader settings, and writes nothing.
 
 Everything outside ``/api`` is the dashboard's built files (``dashboard/dist``), with any other
 path answered by its ``index.html``, so a deep link opens the right screen.
@@ -50,7 +51,9 @@ from outreach import (
     NewClientRefusedError,
     NotFoundError,
     OutboxEntry,
+    ProposedSetup,
     RefusedError,
+    Role,
     RoleUsage,
     Run,
     RunDecision,
@@ -77,6 +80,7 @@ from outreach import (
     list_runs,
     list_threads,
     now,
+    propose_setup,
     read_data_files,
     read_identity,
     read_settings,
@@ -130,6 +134,13 @@ def get_model(settings: Annotated[Settings, Depends(get_settings)]) -> Model:
     """The real model, set up from the environment file. Tests override this dependency with a
     fake. Raises SettingsError when the file is missing or incomplete."""
     return AnthropicModel(settings.model())
+
+
+def get_brief_reader(settings: Annotated[Settings, Depends(get_settings)]) -> Model:
+    """The real model for the Brief reader alone, set up from the environment file: a run's
+    settings are not needed, nor are the Brief reader's for a run. Tests override this
+    dependency with a fake. Raises SettingsError when its settings are missing or invalid."""
+    return AnthropicModel(settings.model((Role.BRIEF_READER,)))
 
 
 def get_handoff_opener(
@@ -214,6 +225,12 @@ class BriefText(BaseModel):
     undated_from: date | None = None
 
 
+class WholeBrief(BaseModel):
+    """A whole Brief, as a person pasted it into New Client."""
+
+    text: str
+
+
 class CreateRefusal(BaseModel):
     """Why a new Client was not made: every part that fails, each with the cause a run would
     stop with. Nothing was written."""
@@ -263,6 +280,7 @@ def client_folder(client: str, request: Request) -> Path:
 ClientFolder = Annotated[Path, Depends(client_folder)]
 ClockDep = Annotated[Clock, Depends(get_clock)]
 ModelDep = Annotated[Model, Depends(get_model)]
+BriefReaderDep = Annotated[Model, Depends(get_brief_reader)]
 HandOffOpenerDep = Annotated[HandOffOpener | None, Depends(get_handoff_opener)]
 
 _NOT_FOUND: dict[int | str, dict[str, Any]] = {400: {"model": Problem}, 404: {"model": Problem}}
@@ -305,6 +323,16 @@ def split_a_brief(brief: BriefText) -> SplitBrief:
     date, and whatever could not be placed. Code only: no model reads it, and nothing is
     written."""
     return split_brief(brief.text, undated_from=brief.undated_from)
+
+
+@_api.post("/briefs/propose", responses={502: {"model": Problem}, 503: {"model": Problem}})
+def propose_a_setup(brief: WholeBrief, model: BriefReaderDep) -> ProposedSetup:
+    """The Brief reader's proposal of a new Client's rules, identity and Skill from a whole
+    Brief, with what reading it cost, and every part that fails as Create checks a Client made
+    from it with the Brief's data. The data is never the model's: it comes from splitting the
+    Brief. Nothing is written. A model with no usable answer is 502, and no Brief reader
+    settings 503."""
+    return propose_setup(model, brief.text)
 
 
 @_api.get("/clients/{client}", responses=_NOT_FOUND)

@@ -54,6 +54,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/briefs/propose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose A Setup
+         * @description The Brief reader's proposal of a new Client's rules, identity and Skill from a whole
+         *     Brief, with what reading it cost, and every part that fails as Create checks a Client made
+         *     from it with the Brief's data. The data is never the model's: it comes from splitting the
+         *     Brief. Nothing is written. A model with no usable answer is 502, and no Brief reader
+         *     settings 503.
+         */
+        post: operations["propose_a_setup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/clients/{client}": {
         parameters: {
             query?: never;
@@ -1109,6 +1133,19 @@ export interface components {
             detail: string;
         };
         /**
+         * ProposedSetup
+         * @description The Brief reader's proposal for a new Client's rules, identity and Skill, for a person to
+         *     check and change before Create, with what reading the Brief cost.
+         */
+        ProposedSetup: {
+            identity: components["schemas"]["SetupIdentity"];
+            skill: components["schemas"]["Skill"];
+            rules: components["schemas"]["SetupRules"];
+            usage: components["schemas"]["Usage"];
+            /** Problems */
+            problems: components["schemas"]["NewClientProblem"][];
+        };
+        /**
          * ProspectField
          * @description One of a Prospect's fields as a person is shown it: its name, as the Client's rules file
          *     maps it, and its value as the list gave it.
@@ -1146,7 +1183,7 @@ export interface components {
          * @description Who is asking. Each role has its own model ID, set in the environment.
          * @enum {string}
          */
-        Role: "decider" | "writer" | "reviewer";
+        Role: "decider" | "writer" | "reviewer" | "brief_reader";
         /**
          * RoleUsage
          * @description What one role's calls in a run cost, with the model that answered them.
@@ -1525,6 +1562,20 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /**
+         * Usage
+         * @description What one call cost: the model that answered, the tokens in and out, and the price.
+         */
+        Usage: {
+            /** Model */
+            model: string;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Cost Usd */
+            cost_usd: number;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1537,6 +1588,14 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /**
+         * WholeBrief
+         * @description A whole Brief, as a person pasted it into New Client.
+         */
+        WholeBrief: {
+            /** Text */
+            text: string;
         };
         _Text: string;
     };
@@ -1630,6 +1689,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    propose_a_setup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WholeBrief"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposedSetup"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };

@@ -130,6 +130,7 @@ export const ROLE_DOES: Record<Schemas['Role'], string> = {
   decider: 'Judges Prospects and reads replies',
   writer: 'Writes first emails and replies',
   reviewer: 'Checks each Draft against the Fact sheet',
+  brief_reader: 'Reads a brief and proposes a new Client’s setup',
 }
 
 /** The alert file's path inside the Client's folder, when it is there; else the whole path. */

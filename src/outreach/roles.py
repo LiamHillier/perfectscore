@@ -1,9 +1,10 @@
-"""Roles: the Decider, the Writer and the Reviewer. Each is a function from typed input to typed
-output over the model interface, and these are the only words a model is sent.
+"""Roles: the Decider, the Writer, the Reviewer and the Brief reader. Each is a function from
+typed input to typed output over the model interface, and these are the only words a model is
+sent.
 
-Every Prospect field and every reply reaches a model as data, in a data block. A Prospect's
-notes go to the Decider only: neither the Writer nor the Reviewer receives them, nor anything the
-Decider said about a Prospect, which may repeat them.
+Every Prospect field and every reply reaches a model as data, in a data block, and so does a
+Brief. A Prospect's notes go to the Decider only: neither the Writer nor the Reviewer receives
+them, nor anything the Decider said about a Prospect, which may repeat them.
 """
 
 import json
@@ -27,7 +28,7 @@ from outreach.domain import (
     Question,
     Reply,
 )
-from outreach.model import DataBlock, Model, ModelError, ModelRequest, Role
+from outreach.model import DataBlock, Model, ModelError, ModelReply, ModelRequest, Role
 from outreach.rules import SystemRule
 
 # --- The Decider ----------------------------------------------------------------------------
@@ -509,6 +510,170 @@ def review_draft(
     return CheckResult(
         name=SystemRule.REVIEWER, passed=review.verdict == "pass", reason=_one_line(review.reason)
     )
+
+
+# --- The Brief reader -----------------------------------------------------------------------
+
+
+class ProposedColumn(BaseModel):
+    """One line of the column mapping."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    field: str = Field(description="The field's name, as the rules use it: lower case, with _.")
+    column: str = Field(description="The column's heading, exactly as the business lists give it.")
+
+
+class ProposedFieldRule(BaseModel):
+    """One Field rule, as the rules file writes it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(description="What the rule is called, in a few words.")
+    field: str = Field(description="The mapped field it checks.")
+    operator: str = Field(
+        description='One of "is one of", "is not one of", "in ranges", "equals", "is not empty".'
+    )
+    value: str | list[str] | None = Field(
+        description=(
+            'A list for "is one of", "is not one of" and "in ranges"; one value for "equals"; '
+            'null for "is not empty".'
+        )
+    )
+    reason: str = Field(
+        description="Why a row is skipped, in one short line; {value} is its value."
+    )
+    withdraws_queued_draft: bool = Field(
+        description="False for a rule about the contact rather than the business; else true."
+    )
+
+
+class ProposedIdentity(BaseModel):
+    """How the Client appears in every email."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(description="The Client's name, as every email must give it.")
+    sender_name: str = Field(description="Who the emails are from.")
+    sign_off: str = Field(description="How every email is signed off.")
+    unsubscribe_line: str = Field(description="The sentence code adds to the end of every email.")
+    first_email_subject: str = Field(description="The subject of every first email.")
+    tagline: str | None = Field(description="A short line shown under the name, or null.")
+
+
+class ProposedSkill(BaseModel):
+    """The Skill the Writer reads before writing every email."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(description="Lower-case letters, digits and hyphens.")
+    description: str = Field(description="What it is for and when to use it, in one line.")
+    body: str = Field(description="Markdown: the business rules and the tone of the emails.")
+
+
+class BriefReading(BaseModel):
+    """The Brief reader's proposal: a new Client's rules, identity and Skill."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    columns: list[ProposedColumn]
+    field_rules: list[ProposedFieldRule] = Field(description="In the order they run.")
+    judgement_rules: list[str] = Field(description="Each one plain sentence.")
+    first_email_leaves_out: list[str] = Field(
+        description="Names of Facts no first email uses, exactly as the fact sheet names them."
+    )
+    handoff_topics: list[str]
+    stop_keywords: list[str]
+    promise_wording: list[str]
+    identity: ProposedIdentity
+    skill: ProposedSkill
+
+
+_BRIEF_READER = """\
+You are the Brief reader in a pipeline that introduces a business, the Client, by email to other
+local businesses that could refer people to it, and carries on the conversation with each. A
+person approves every email. The "brief" data block describes a new Client: its business rules
+as prose, and its data as CSV blocks: business lists (one row for each contact at a business), a
+fact sheet, perhaps a do-not-contact list, fact changes and replies. Code copies the data into
+the Client's files; you never copy or change it. Propose the Client's setup from the brief. A
+person checks and edits every part of it before the Client is made.
+
+The column mapping: a field name for each column of the business lists that the rules use, with
+the column's heading exactly as the lists give it. Field names are short, lower case, with
+underscores. Map id (the column identifying each row), business (the business's name) and email
+(the contact's email address), and map notes to a column of free-text notes if there is one. Map
+only columns that every business list has.
+
+Each business rule in the brief becomes one of three kinds of rule, or part of the identity or
+the Skill:
+
+1. A Field rule is a rule that can be checked exactly against one field of a row: its value is
+   one of a list, is not one of a list, is a whole number in a range, equals one value, or is not
+   empty. Give each a short name, the field, the operator and its value:
+   - "is one of" and "is not one of": a list of values;
+   - "in ranges": a list of ranges such as "1000-1999", both ends included;
+   - "equals": one value;
+   - "is not empty": null.
+   Values are compared ignoring case and the space around them. Use the values the business lists
+   actually hold, spelt as they spell them: a rule to skip businesses that have closed checks
+   that the status field holds the value the lists give a business that is open. The reason is
+   one short line saying why a row is skipped; {value} in it becomes the row's value of the
+   field. withdraws_queued_draft is false for a rule about the contact rather than the business
+   itself, such as where the email address came from or whether there is one, and true
+   otherwise. The first Field rule a row fails is the reason it is skipped, so order them from
+   the most telling.
+2. A Judgement rule is a rule that needs judgement rather than an exact check of one field. Write
+   each as one plain sentence saying which businesses to skip, for the Decider to apply to each
+   row that passes the Field rules. The Decider sees one row at a time, so a Judgement rule can
+   only be about what that row says. Where a field's value could hide what a business really is,
+   add a Judgement rule as well as the Field rule.
+3. The Guarantees are already code, for every Client: never contacting a business twice (one
+   contact per email domain), a request not to be contacted being permanent, honouring the
+   do-not-contact list, only a person's approval releasing an email, and no fact sheet meaning no
+   emails. Never restate one, or any part of one, as a rule of either kind, in any words.
+
+Hand-off topics: what the brief says a reply may ask about that a person must answer rather than
+the fact sheet, each in a few words.
+
+Stop keywords: words and phrases that, in a reply, can only mean the business asks not to be
+contacted again, including any the brief quotes. They are matched as whole words, ignoring case,
+and make a reply a Stop before anyone reads it, so leave out any that could appear in another
+reply.
+
+Promise wording: phrases no email may use, because they promise what the brief says the Client
+must never promise, each as a sentence would use it, such as "we guarantee". They are matched as
+whole words, ignoring case.
+
+First-email Facts to leave out: the names of Facts, exactly as the fact sheet names them, that a
+first email should not use: any the brief says to leave out, and any its fact changes change,
+since a first email already sent cannot be corrected.
+
+The identity: the Client's name as every email must give it; who the emails are from; how each
+is signed off; an unsubscribe line, one sentence that code adds to every email, telling the
+reader how to stop them by replying with one of the Stop keywords; the subject of every first
+email, plain and short; and a tagline, a short line shown under the name, such as a licence
+number, or null.
+
+The Skill, which the Writer reads before writing every email: a name of lower-case letters,
+digits and hyphens; a one-line description of what it is for and when to use it; and a Markdown
+body of no more than 500 words holding the business rules as the brief gives them, and the tone
+of the emails, with what a first email and a reply should and should not say. The Writer is told
+separately whom it writes as and how to sign off, uses only the fact sheet, and never writes the
+subject or the unsubscribe line.
+
+Take every part from the brief, and propose nothing it does not support."""
+
+
+def read_brief(model: Model, brief: str) -> ModelReply[BriefReading]:
+    """The Brief reader's proposal of a new Client's rules, identity and Skill, from a whole
+    Brief given to it in a data block; and what reading it cost."""
+    request = ModelRequest(
+        role=Role.BRIEF_READER,
+        instructions=_BRIEF_READER,
+        data=(DataBlock("brief", brief),),
+        output=BriefReading,
+    )
+    return model.ask(request)
 
 
 # --- Shared ---------------------------------------------------------------------------------
