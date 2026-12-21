@@ -110,6 +110,33 @@ class FactSheet:
         return {fact.name: fact.detail for fact in self.facts}
 
 
+@dataclass(frozen=True)
+class FactsNoLongerInForce:
+    """The Facts a Draft used that are no longer in force with the detail it was written from,
+    each in the order the Draft named them. A Draft holds only while there are none: it is true
+    when there are any."""
+
+    #: Still on the Fact sheet in force, with another detail.
+    changed: tuple[str, ...] = ()
+    #: No longer on the Fact sheet in force.
+    removed: tuple[str, ...] = ()
+
+    def __bool__(self) -> bool:
+        return bool(self.changed or self.removed)
+
+    def said(self) -> str:
+        """What the Draft used, as said after "used": "A and B, which have changed since it was
+        written, and C, which is no longer on the Fact sheet"."""
+        parts = []
+        if self.changed:
+            have = "has" if len(self.changed) == 1 else "have"
+            parts.append(f"{', '.join(self.changed)}, which {have} changed since it was written")
+        if self.removed:
+            are = "is" if len(self.removed) == 1 else "are"
+            parts.append(f"{', '.join(self.removed)}, which {are} no longer on the Fact sheet")
+        return ", and ".join(parts)
+
+
 class Outcome(StrEnum):
     """What a run decided for an item."""
 
