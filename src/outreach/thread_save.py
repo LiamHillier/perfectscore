@@ -15,11 +15,19 @@ one transaction, which first compares every Thread with the snapshot. Through th
   Drafts waiting, and a second one is refused.
 - a Draft that failed its checks is kept as failed, replaces nothing, and goes to a person. One
   written outside a run from Guidance is recorded on the Hand-off it answers, with why it failed;
-  one a run wrote opens a Hand-off of its own on the run's item, carrying it.
+  one a run wrote comes back with a Hand-off of its own to open on the run's item, carrying it
+  (the run opens its Hand-offs itself, or through an opener once everything else is saved).
 - a Draft records the Guidance it was written from. A failed one records only the Guidance given
   on the Hand-off it answers: Guidance it carried over from the Draft waiting stays with that
   Draft, so a Hand-off's latest Draft changes only when a person answers that Hand-off.
 - the first Draft for a Business makes it Claimed, whether it passed or failed.
+
+A Draft the run withdraws because it no longer holds (its Business Suppressed, a Fact it used
+changed) goes through :meth:`ThreadSave.withdraw`, before any Draft written in its place enters.
+
+The interface is :func:`snapshot` before the model calls, :func:`saving` after, and the
+``change``, ``enter`` and ``withdraw`` of the :class:`ThreadSave` it yields. It is internal to
+the core: run.py and guidance.py use it, and its tests drive it against a real memory.
 """
 
 from collections.abc import Iterator, Mapping
