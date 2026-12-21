@@ -62,7 +62,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className="flex min-h-dvh flex-col bg-page md:h-dvh md:flex-row">
       <nav
         aria-label="Main"
-        className="flex shrink-0 flex-col gap-7 bg-ink px-3 py-5 text-white md:w-52 md:overflow-y-auto"
+        className="relative flex shrink-0 flex-col gap-7 bg-ink px-3 py-5 text-white md:w-52 md:overflow-y-auto"
       >
         <div className="px-3 pt-1">
           <span className="serif text-24">Outreach</span>

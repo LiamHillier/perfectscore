@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 
 import type { Schemas } from '@/lib/api/client'
-import { clientList, formats, json, renderApp, stubApi } from '@/test/harness'
+import { clientList, expectEveryScrollingPartToHoldItsContent, formats, json, renderApp, stubApi } from '@/test/harness'
 
 const CLIENT = '/api/clients/tidewater'
 
@@ -181,6 +181,8 @@ test('Setup shows what the pipeline works from, with Edit on every part but the 
       .map((button) => button.textContent),
   ).toEqual(['Edit', 'Edit', 'Edit', 'Paste days', 'Add a date', 'Edit', 'Show less', 'Edit', 'Edit'])
   expect(within(page).queryByRole('textbox')).not.toBeInTheDocument()
+  // The inbox days table's header holds a label only a screen reader reads.
+  expectEveryScrollingPartToHoldItsContent()
 })
 
 test('A file a run would stop on shows the message the run stops with', async () => {

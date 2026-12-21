@@ -486,7 +486,7 @@ function ColumnsEditor({
   const TD = 'border-b border-line-subtle px-3 py-2 align-middle'
   return (
     <div className="flex flex-col gap-2">
-      <div className="overflow-x-auto rounded-md border border-line">
+      <div className="relative overflow-x-auto rounded-md border border-line">
         <table aria-label="Columns" className="w-full min-w-[420px] border-separate border-spacing-0 text-13 [&_tbody_tr:last-child>*]:border-b-0">
           <thead>
             <tr>

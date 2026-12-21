@@ -574,7 +574,7 @@ function UnplacedSection({ unplaced }: { unplaced: Review['unplaced'] }) {
             <span className="text-12 text-fg-muted">
               From line {text.line}: {text.reason}
             </span>
-            <pre className="m-0 overflow-x-auto rounded border border-line-subtle bg-page px-3 py-2.5 font-mono text-12 leading-5 text-fg-body">
+            <pre className="relative m-0 overflow-x-auto rounded border border-line-subtle bg-page px-3 py-2.5 font-mono text-12 leading-5 text-fg-body">
               {text.text}
             </pre>
           </div>

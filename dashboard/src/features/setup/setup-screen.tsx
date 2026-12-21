@@ -230,7 +230,7 @@ function RulesSection({ setup }: { setup: Setup }) {
               note="Checked in code, in this order. The first one a Prospect fails decides the skip. A row in a later list that fails one marked to withdraw withdraws its Business's waiting Draft."
             />
           </div>
-          <div className="overflow-x-auto border-y border-line-subtle">
+          <div className="relative overflow-x-auto border-y border-line-subtle">
             <table aria-label="Field rules" className={cn(TABLE, 'min-w-[680px]')}>
               <thead>
                 <tr>
@@ -362,7 +362,7 @@ function FactSheetSection({ setup }: { setup: Setup }) {
           </NotShown>
         )
       ) : (
-        <div className="overflow-x-auto border-t border-line-subtle">
+        <div className="relative overflow-x-auto border-t border-line-subtle">
           <table className={cn(TABLE, 'min-w-[600px]')}>
             <thead>
               <tr>
@@ -416,7 +416,7 @@ function NeverContactSection({ setup }: { setup: Setup }) {
       </p>
       {editing && <DoNotContactEditor onDone={() => setEditing(false)} />}
       {problem && <NotShown problem={problem} />}
-      <div className="overflow-x-auto border-t border-line-subtle">
+      <div className="relative overflow-x-auto border-t border-line-subtle">
         <table className={cn(TABLE, 'min-w-[520px]')}>
           <thead>
             <tr>

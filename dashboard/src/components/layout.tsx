@@ -16,6 +16,10 @@ import { cn } from '@/lib/utils'
  * In a window narrower than the `md` breakpoint the shell stacks, as the design's wrapping does, and
  * the window scrolls as one page: with no fixed height above them, Panes and Scrolls are as tall as
  * their content.
+ *
+ * Every part that scrolls, these and any box inside one that scrolls a wide table, is `relative`:
+ * the containing block of what it holds. Without it, something absolutely positioned inside, such
+ * as a label only a screen reader reads, is placed against the page and makes the page scroll.
  */
 
 /**
@@ -26,7 +30,7 @@ export function Scroll({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
       data-slot="scroll"
-      className={cn('min-h-24 min-w-0 flex-1 overflow-y-auto', className)}
+      className={cn('relative min-h-24 min-w-0 flex-1 overflow-y-auto', className)}
       {...props}
     />
   )
@@ -40,7 +44,7 @@ export function Pane({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
       data-slot="pane"
-      className={cn('flex min-h-0 min-w-0 flex-col overflow-y-auto', className)}
+      className={cn('relative flex min-h-0 min-w-0 flex-col overflow-y-auto', className)}
       {...props}
     />
   )

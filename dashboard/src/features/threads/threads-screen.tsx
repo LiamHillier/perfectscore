@@ -267,7 +267,7 @@ function ApproveAll({
         // A long list of refusals scrolls on its own, so it never pushes the list out of view.
         <div
           role="alert"
-          className="flex max-h-48 flex-col gap-1 overflow-y-auto rounded bg-danger-bg px-3.5 py-3"
+          className="relative flex max-h-48 flex-col gap-1 overflow-y-auto rounded bg-danger-bg px-3.5 py-3"
         >
           <span className="text-12 font-medium text-danger-fg">
             {plural(refused.length, 'Draft was', 'Drafts were')} refused and{' '}

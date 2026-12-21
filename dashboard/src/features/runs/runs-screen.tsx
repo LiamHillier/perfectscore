@@ -122,7 +122,7 @@ const tdNum = cn(td, 'text-right tabular-nums')
 
 function Table({ label, minWidth, children }: { label: string; minWidth: number; children: ReactNode }) {
   return (
-    <div className="overflow-x-auto rounded-md border border-line bg-white">
+    <div className="relative overflow-x-auto rounded-md border border-line bg-white">
       <table aria-label={label} className="w-full border-collapse" style={{ minWidth }}>
         {children}
       </table>

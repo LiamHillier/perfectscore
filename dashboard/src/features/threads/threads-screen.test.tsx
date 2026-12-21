@@ -4,7 +4,7 @@ import { expect, test } from 'vitest'
 
 import type { Schemas } from '@/lib/api/client'
 import { time } from '@/lib/format'
-import { clientList, json, renderApp, stubApi } from '@/test/harness'
+import { clientList, expectEveryScrollingPartToHoldItsContent, json, renderApp, stubApi } from '@/test/harness'
 
 const CLIENT = '/api/clients/perfect-score'
 
@@ -150,6 +150,7 @@ test('Threads lists what needs a person and approves the Draft shown', async () 
   )
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   expect(posts(requests)).toEqual([`POST ${CLIENT}/drafts/1/approve`])
+  expectEveryScrollingPartToHoldItsContent()
 })
 
 /** The writes the dashboard made, in order. */
