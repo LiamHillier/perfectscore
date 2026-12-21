@@ -123,3 +123,27 @@ test('A Field rule is moved up and changed in place, and the whole rules file is
     ],
   }])
 })
+
+test('A refused save shows the reason beside the buttons and keeps what was typed', async () => {
+  const user = userEvent.setup()
+  const reason = "/clients/tidewater/rules.toml: field rule 'Melbourne': 'equals' needs a single value"
+  answer({ [`PUT ${CLIENT}/setup/rules`]: () => json(422, { detail: reason }) })
+  renderApp('/clients/tidewater/setup')
+
+  const section = await screen.findByRole('region', { name: 'Rules' })
+  await user.click(within(section).getByRole('button', { name: 'Edit' }))
+  const melbourne = within(section).getByRole('group', { name: 'Field rule 2' })
+  await user.clear(within(melbourne).getByLabelText('Name'))
+  await user.type(within(melbourne).getByLabelText('Name'), 'Inner Melbourne')
+  await user.click(within(section).getByRole('button', { name: 'Save' }))
+
+  const refusal = await within(section).findByRole('alert')
+  expect(refusal).toHaveTextContent('Not saved · the file is unchanged')
+  expect(refusal).toHaveTextContent(reason)
+  expect(within(melbourne).getByLabelText('Name')).toHaveValue('Inner Melbourne')
+  expect(within(section).getByRole('button', { name: 'Save' })).toBeEnabled()
+
+  await user.click(within(section).getByRole('button', { name: 'Cancel' }))
+  expect(within(section).queryByRole('alert')).not.toBeInTheDocument()
+  expect(within(section).getByRole('table', { name: 'Field rules' })).toHaveTextContent('Melbourne')
+})
