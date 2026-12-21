@@ -30,3 +30,6 @@ tests/clients/*/memory.sqlite3-*
 tests/clients/*/alerts/
 tests/clients/*/reports/
 tests/clients/*/outbox.jsonl
+
+# Local issues and specs (see docs/agents/issue-tracker.md)
+.scratch/
