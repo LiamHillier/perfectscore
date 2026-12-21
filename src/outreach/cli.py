@@ -12,18 +12,26 @@
     outreach draft <client> <hand-off> --guidance TEXT [--clients DIR]
     outreach runs <client> [--clients DIR]
     outreach decisions <client> [--run N] [--clients DIR]
-    outreach serve [client] [--clients DIR] [--host HOST] [--port PORT]
+    outreach serve [client] [--clients DIR] [--host HOST] [--port PORT] [--public-hosts NAMES]
 
 A Client is named by its folder under the clients folder. ``serve`` serves every Client in it; a
-Client named there is only the one the dashboard opens on. Approval, editing and drafting from a
-Hand-off read the clock and pass the time to the core, which never reads it. A run, and drafting
-from a Hand-off, ask the real model, set up from the project's environment file (.env; see
-.env.example). The same file says whether a run opens its Hand-offs through the MCP server
-(outreach-mcp) or directly. A run holds its Client while it lasts, as the dashboard's runs and
-saves do, so it is refused while one of those is going, and they are refused while it is.
+Client named there is only the one the dashboard opens on. It serves the MCP server for them
+too, over HTTP at /mcp, which answers requests made to this machine and to the host names
+``--public-hosts`` gives, comma-separated, such as the name a proxy serves it under. Without the
+option they are read from the environment variable OUTREACH_PUBLIC_HOSTS, in the same form, so
+a container can set them without changing its command.
+
+Approval, editing and drafting from a Hand-off read the clock and pass the time to the core,
+which never reads it. A run, and drafting from a Hand-off, ask the real model, set up from the
+project's environment file (.env; see .env.example). The same file says whether a run opens its
+Hand-offs through the MCP server (outreach-mcp) or directly. A run holds its Client while it
+lasts, as the dashboard's runs and saves do, so it is refused while one of those is going, and
+they are refused while it is.
 """
 
 import argparse
+import os
+import re
 import sys
 from collections.abc import Callable, Sequence
 from datetime import date, datetime
@@ -240,10 +248,12 @@ def _draft(folder: Path, handoff_id: int, guidance: str, at: datetime, model: Mo
 
 
 def server_config(argv: Sequence[str], *, env_file: Path = ENV_FILE) -> uvicorn.Config:
-    """The server ``outreach serve`` starts for the command line ``argv``: the API and the built
-    dashboard for every Client in the clients folder, opening on the Client it names, on the host
-    and port it names. Built, not started. Raises ClientFolderError when there is no clients
-    folder, and NotFoundError when it holds no Client by the name given."""
+    """The server ``outreach serve`` starts for the command line ``argv``: the API, the MCP
+    server at /mcp and the built dashboard for every Client in the clients folder, opening on the
+    Client it names, on the host and port it names, the MCP server answering the public host
+    names it gives (or else OUTREACH_PUBLIC_HOSTS gives). Built, not started. Raises
+    ClientFolderError when there is no clients folder, and NotFoundError when it holds no Client
+    by the name given."""
     args = _parser().parse_args(argv)
     if args.command != "serve":
         raise ValueError(f"not a serve command line: {' '.join(argv)}")
@@ -254,16 +264,19 @@ def _server_config(args: argparse.Namespace, env_file: Path) -> uvicorn.Config:
     clients_dir = require_clients_folder(args.clients)
     if args.client is not None:
         find_client(clients_dir, args.client)
-    app = create_app(clients_dir, env_file=env_file, opens_on=args.client)
+    app = create_app(
+        clients_dir, env_file=env_file, opens_on=args.client, public_hosts=args.public_hosts
+    )
     return uvicorn.Config(app, host=args.host, port=args.port, log_level="warning")
 
 
 def _serve(config: uvicorn.Config) -> ExitCode:
-    """Serve the API and the built dashboard for every Client in the clients folder until
-    stopped. No Node is needed. Drafting from a Hand-off through it asks the real model, set up
-    from the environment file when asked."""
+    """Serve the API, the MCP server and the built dashboard for every Client in the clients
+    folder until stopped. No Node is needed. Drafting from a Hand-off through it asks the real
+    model, set up from the environment file when asked."""
     sys.stdout.write(
         f"Serving the dashboard at http://{config.host}:{config.port}/\n"
+        f"and the MCP server at http://{config.host}:{config.port}/mcp\n"
         "Nothing is sent from here. Press Ctrl+C to stop.\n"
     )
     sys.stdout.flush()
@@ -372,7 +385,37 @@ def _parser() -> argparse.ArgumentParser:
     )
     serve.add_argument("--host", default="127.0.0.1", help="where to listen (default: %(default)s)")
     serve.add_argument("--port", type=int, default=8000, help="the port (default: %(default)s)")
+    serve.add_argument(
+        "--public-hosts",
+        metavar="NAMES",
+        type=_host_names,
+        default=os.environ.get(PUBLIC_HOSTS_VARIABLE, ""),
+        help="the host names this server is also reached at, comma-separated, such as the name a "
+        "proxy serves it under: the MCP server at /mcp answers requests made to them as well as "
+        f"to this machine (default: the environment variable {PUBLIC_HOSTS_VARIABLE}, or none)",
+    )
     return parser
+
+
+#: The process environment's variable naming the host names ``serve`` is also reached at, as
+#: ``--public-hosts`` takes them, when the option is not given.
+PUBLIC_HOSTS_VARIABLE = "OUTREACH_PUBLIC_HOSTS"
+
+_HOST_NAME = re.compile(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*")
+
+
+def _host_names(text: str) -> list[str]:
+    """Host names, comma-separated, such as ``outreach.example.com,www.example.com``: each name
+    alone, without a scheme, port or path. Spaces and empty entries are ignored."""
+    names = [name.strip() for name in text.split(",") if name.strip()]
+    for name in names:
+        if not _HOST_NAME.fullmatch(name):
+            raise argparse.ArgumentTypeError(
+                f"{name!r} is not a host name, such as outreach.example.com: give the name alone, "
+                f"without a scheme, port or path (from --public-hosts, or else "
+                f"{PUBLIC_HOSTS_VARIABLE})"
+            )
+    return names
 
 
 def _run_date(text: str) -> date:

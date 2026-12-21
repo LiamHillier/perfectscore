@@ -2,7 +2,7 @@
 
 A daily outreach pipeline with a person in the loop. For each Client (the business the outreach is for), it checks new Prospects against the Client's rules, writes first emails and replies with Claude, remembers every Thread, and hands anything it can't answer from the Client's Fact sheet to a person. A person approves every email. Nothing is ever sent: approved emails are written to an Outbox file.
 
-It runs from the command line or from a local dashboard. The words used here (Client, Prospect, Business, Thread, Draft, Hand-off, Stop, Guidance and so on) are defined in [GLOSSARY.md](GLOSSARY.md).
+It runs from the command line or from a dashboard, locally or hosted at https://perfectscore.pixeldev.com.au (see [Hosting](#hosting)). The words used here (Client, Prospect, Business, Thread, Draft, Hand-off, Stop, Guidance and so on) are defined in [GLOSSARY.md](GLOSSARY.md).
 
 ## Contents
 
@@ -14,6 +14,7 @@ It runs from the command line or from a local dashboard. The words used here (Cl
   - [Making a new Client](#making-a-new-client)
 - [Architecture](#architecture)
 - [MCP server](#mcp-server)
+- [Hosting](#hosting)
 - [Scheduling](#scheduling)
 - [Development](#development)
 - [Limitations](#limitations)
@@ -55,13 +56,15 @@ Settings live in `.env` in the project folder. Git ignores it; [.env.example](.e
 
 No secret is ever shown on the dashboard or written to a report.
 
+One thing is read from the process's environment rather than `.env`: `OUTREACH_PUBLIC_HOSTS`, the host names `outreach serve` is reached at besides this machine, when its `--public-hosts` option isn't given (see [The command line](#the-command-line)).
+
 ## The dashboard
 
 ```
 uv run outreach serve [client] [--port 8000] [--clients DIR]
 ```
 
-One dashboard serves every Client in the clients folder. The Client named only says which one it opens on; without one it opens on the first by name. The dashboard is served by the same Python process from committed, pre-built files (React and Vite). It needs no Node, loads nothing from another site, and runs locally for one person. Actions that can't be undone ask first.
+One dashboard serves every Client in the clients folder. The Client named only says which one it opens on; without one it opens on the first by name. The dashboard is served by the same Python process from committed, pre-built files (React and Vite), beside the [MCP server](#mcp-server) at `/mcp`. It needs no Node, loads nothing from another site, and has no login of its own: run locally it is for one person, and hosted it is behind the site's password (see [Hosting](#hosting)). Actions that can't be undone ask first.
 
 The **sidebar** lists every Client by name and short line. Picking another opens the same screen for it, and the address names the Client and screen, so a copied link opens them again. A Client folder added while the server runs shows without a restart; one whose identity file is not valid is still listed, and its Setup screen says why. **New Client** makes a Client from the dashboard (see [Making a new Client](#making-a-new-client)).
 
@@ -102,8 +105,8 @@ Every command takes the Client's name (its folder under `clients/`) and `--clien
 | `outreach draft <client> <hand-off> --guidance TEXT` | Answers a Hand-off: the Writer drafts an email from your Guidance, and it goes through the same checks into the queue |
 | `outreach runs <client>` | The run log: each run's status, what it read, counts, calls, tokens and cost per role |
 | `outreach decisions <client> [--run N]` | One run's decisions (the latest run's by default): each item's outcome, rule and one-line reason |
-| `outreach serve [client]` | The dashboard and its API, for every Client in the clients folder. It opens on the Client named, or else the first by name |
-| `outreach-mcp [--clients DIR]` | The MCP server |
+| `outreach serve [client] [--host HOST] [--port PORT] [--public-hosts NAMES]` | The dashboard and its API, and the MCP server at `/mcp`, for every Client in the clients folder. It opens on the Client named, or else the first by name. `--public-hosts` names the hosts it is reached at besides this machine, comma-separated, such as a proxy's; the MCP server refuses any other. Without it, the environment variable `OUTREACH_PUBLIC_HOSTS` gives them in the same form |
+| `outreach-mcp [--clients DIR]` | The MCP server over stdio |
 
 `outreach run` exits with **0** when the run completed, **3** when it completed with deferred items (a model call failed; run the same date again to pick up only those), and **1** when it stopped (an alert in the Client's `alerts/` says why) or could not start, such as while the dashboard runs the same Client (it says why). Running a date that has already run reports "nothing new" and changes nothing.
 
@@ -150,7 +153,7 @@ The Guarantees and the code checks hold whatever the file says.
 flowchart LR
     CLI["Command line<br/>outreach"] --> Core
     API["Dashboard API<br/>FastAPI"] --> Core
-    MCP["MCP server<br/>outreach-mcp"] --> Core
+    MCP["MCP server<br/>/mcp or outreach-mcp"] --> Core
     Dash["Dashboard<br/>React, pre-built"] --> API
     Core["Core<br/>outreach package"] --> Files["Client folder<br/>rules, Skill, identity,<br/>Fact sheet, inboxes"]
     Core --> Memory[("Memory<br/>SQLite, one per Client")]
@@ -266,9 +269,32 @@ The hold is an operating-system lock on a lock file beside the Client folder, `c
 
 ## MCP server
 
-`outreach-mcp` is a small stdio MCP server over the same core. It lets a Claude agent log a contact made outside the pipeline, or open a Hand-off, for a named Client. Both are subject to the Guarantees, and neither can approve a Draft or write to the Outbox. A run can also open its own Hand-offs through it.
+The MCP server is a small adapter over the same core. It lets a Claude agent log a contact made outside the pipeline, or open a Hand-off, for a named Client. Both are subject to the Guarantees, and neither can approve a Draft or write to the Outbox. A run can also open its own Hand-offs through it.
+
+`outreach serve` serves it over MCP's Streamable HTTP transport at `/mcp`, beside the dashboard and over the same Clients: hosted, at https://perfectscore.pixeldev.com.au/mcp, behind the site's password. `outreach-mcp` serves it over stdio, for an agent on the machine that holds the clients folder.
 
 Setting it up with Claude Code or Claude Desktop: [docs/mcp-server.md](docs/mcp-server.md).
+
+## Hosting
+
+The app is hosted at **https://perfectscore.pixeldev.com.au**: the dashboard, and the MCP server at `/mcp`.
+
+- **The login.** Traefik, the proxy in front of the app, asks for a username and password before anything on the domain, the dashboard and the MCP server alike. The app has no login of its own. Cloudflare proxies the domain.
+- **The service.** The app runs as the Docker Swarm service `perfectscore` on the Dokploy server (`ssh vultrserver`), on Dokploy's `dokploy-network`, from the image the repository's [Dockerfile](Dockerfile) builds: `outreach serve` for every Client in `/app/clients`, on port 8000, as a user with no root rights (uid 10001). The service sets `OUTREACH_PUBLIC_HOSTS=perfectscore.pixeldev.com.au`, the name the MCP server answers to besides the container's own. Docker asks the app for its Clients every 30 seconds and replaces the container if it stops answering.
+- **The Clients.** The Docker volume `perfectscore-clients`, mounted at `/app/clients`, holds the Clients' folders and everything a run writes into them: memory, Outbox file, reports and alerts. Docker filled it from the repository's `clients/` folder when the service first started. Since then the volume is the truth: changing `clients/` in the repository, and redeploying, no longer changes the hosted Clients. Change them on the hosted dashboard (Setup, New Client).
+- **Settings.** The environment file is `/etc/dokploy/perfectscore/perfectscore.env` on the server, mounted read-only at `/app/.env` in the container, and readable by its user. It holds the same settings as a local `.env` (see [Configuration](#configuration)). Set or change the site's login and the Anthropic API key with:
+
+  ```
+  ssh -t vultrserver /etc/dokploy/perfectscore/secrets.sh
+  ```
+
+  It prompts for each; nothing is typed on the command line. A first deploy starts locked: Traefik refuses every login until this sets one. The app reads the file each time it needs a setting, so a change needs no restart if the file is changed in place. A tool that writes a new file in its place instead (such as `sed -i`) leaves the app reading the old one until `docker service update --force perfectscore` restarts it.
+- **Redeploying.** `bash deploy/deploy.sh` deploys the checked-out commit: it uploads `git archive HEAD` (committed files only, so commit first), builds the image on the server and updates the service. The volume is kept, so the Clients and their memory carry over.
+- **The command line**, on the hosted Clients, runs inside the service's container. For example:
+
+  ```
+  ssh vultrserver 'docker exec $(docker ps -q -f name=perfectscore) outreach runs perfect-score'
+  ```
 
 ## Scheduling
 
@@ -300,6 +326,7 @@ A test keeps every word specific to the example Client out of `src/`, `scripts/`
 - **Some reply rules are instructions to the Writer, not code checks**: keeping a reply shorter than the message it answers, not repeating the Thread, and naming no time for a follow-up. Nothing checks length or repetition.
 - **The Reviewer is a model, not a guarantee.** The code checks and a person's approval are what can be relied on. Its verdict on the same wording can differ from run to run, so an answerable reply now and then goes to a person instead of the queue.
 - **The Brief reader proposes; a person decides.** Its proposal passes the same checks as a Client's files, but whether each rule says what the brief means is for the person to check before **Create**. A proposed Skill can also leave out guidance a hand-written one would give.
+- **One login for everyone, and it is the proxy's.** The app has no login of its own. Hosted, one username and password guards the whole site, the dashboard and the MCP server alike; everyone who has it can do everything, on every Client, and nothing records which person did what. Served locally, the dashboard and the MCP server have no login at all, so they listen only on this machine unless `--host` says otherwise.
 - **Contacts logged through the MCP server don't appear on the dashboard.** Such a Business has no messages or Drafts, so the Threads list leaves it out.
 - **The run control's Run buttons don't ask for confirmation**; Start over does.
 - **A Client is held by the operating system's file lock.** A Client folder on a network share, run from two machines at once, is held between them only if the share honours file locks.

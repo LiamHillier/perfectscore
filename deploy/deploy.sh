@@ -26,7 +26,8 @@ fi
 
 ARCHIVE="$(mktemp)"
 trap 'rm -f "$ARCHIVE"' EXIT
-git archive --format=tar.gz -o "$ARCHIVE" HEAD
+# Committed bytes, whatever core.autocrlf does to this checkout.
+git -c core.autocrlf=false archive --format=tar.gz -o "$ARCHIVE" HEAD
 
 echo "Uploading $SHA to $HOST..."
 ssh "$HOST" "sudo mkdir -p $REMOTE && sudo chown \"\$(id -un)\": $REMOTE"
@@ -63,7 +64,9 @@ else
     --mount type=volume,src=perfectscore-clients,dst=/app/clients \
     --mount "type=bind,src=$REMOTE/perfectscore.env,dst=/app/.env,readonly" \
     --env "OUTREACH_PUBLIC_HOSTS=$DOMAIN" \
+    --env TZ=Australia/Brisbane \
     --restart-condition any \
+    --update-order stop-first \
     --label traefik.enable=true \
     --label traefik.swarm.network=dokploy-network \
     --label "traefik.http.routers.perfectscore-web.rule=Host(\`$DOMAIN\`)" \

@@ -51,7 +51,7 @@ if [ -n "$key" ]; then
     printf 'ANTHROPIC_API_KEY=%s\n' "$key"
   } | sudo tee "$ENV_FILE" >/dev/null
   unset key others
-  echo "Restarting the app so it reads the new key..."
-  docker service update --quiet --force "$SERVICE" >/dev/null
+  # The app reads the environment file each time it needs a setting, and the file was written in
+  # place, so the running app uses the new key without a restart.
   echo "The API key is set."
 fi

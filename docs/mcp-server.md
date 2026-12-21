@@ -1,20 +1,27 @@
 # Setting up the MCP server
 
-`outreach-mcp` is a small [MCP](https://modelcontextprotocol.io) server over the same core as the command line and the dashboard. It lets a Claude agent (Claude Code, Claude Desktop, or any MCP client) record two things in a Client's memory: a contact made outside the pipeline, and a Hand-off for a person. It speaks MCP over stdio, needs no API key (neither tool asks a model), and never sends anything.
+The partner outreach MCP server is a small [MCP](https://modelcontextprotocol.io) server over the same core as the command line and the dashboard. It lets a Claude agent (Claude Code, Claude Desktop, or any MCP client) record two things in a Client's memory: a contact made outside the pipeline, and a Hand-off for a person. It needs no API key (neither tool asks a model), and never sends anything.
+
+It is served by the hosted app, beside the dashboard and over the same Clients, at:
+
+```
+https://perfectscore.pixeldev.com.au/mcp
+```
 
 - [What it offers](#what-it-offers)
-- [Before you start](#before-you-start)
-- [1. Check that it starts](#1-check-that-it-starts)
+- [Before you start: the login as a token](#before-you-start-the-login-as-a-token)
+- [1. Check that it answers](#1-check-that-it-answers)
 - [2. Add it to Claude Code](#2-add-it-to-claude-code)
 - [3. Add it to Claude Desktop](#3-add-it-to-claude-desktop)
 - [4. Use it](#4-use-it)
 - [5. Optional: a run's own Hand-offs through the server](#5-optional-a-runs-own-hand-offs-through-the-server)
+- [Running it locally](#running-it-locally)
 - [Troubleshooting](#troubleshooting)
 - [Limits](#limits)
 
 ## What it offers
 
-Every tool names the Client by its folder under `clients/` (for example `perfect-score`).
+Every tool names the Client by its folder name (for example `perfect-score`), as the dashboard's address does.
 
 | Tool | Arguments | What it does |
 |---|---|---|
@@ -23,44 +30,75 @@ Every tool names the Client by its folder under `clients/` (for example `perfect
 
 Both go through the core's public interface, so the Guarantees hold. No tool approves a Draft or writes to the Outbox.
 
-## Before you start
+## Before you start: the login as a token
 
-1. Install [uv](https://docs.astral.sh/uv/) and run `uv sync` in the project folder.
-2. Note the project folder's full path, for example `C:/Users/you/projects/perfectscore` or `/Users/you/projects/perfectscore`. The examples below write it as `/path/to/perfectscore`. On Windows, forward slashes work everywhere below and need no escaping in JSON.
-
-## 1. Check that it starts
+The whole site, the dashboard and the MCP server alike, is behind one username and password (see [Hosting](../README.md#hosting)). The server itself has no login. An MCP client sends the username and password with every request, in the header
 
 ```
-uv run --directory /path/to/perfectscore outreach-mcp
+Authorization: Basic <token>
 ```
 
-It prints nothing and waits for an MCP client on standard input. That is correct: press Ctrl+C to stop it. An error here (a missing package, an unknown folder) will stop Claude starting it too, so fix it first.
+where `<token>` is `username:password` in base64. Make it with one of these. Each asks for the username and password, so neither is typed on the command line or kept in your shell's history.
 
-`--clients DIR` serves another folder of Clients instead of the project's `clients/`:
+PowerShell:
 
-```
-uv run --directory /path/to/perfectscore outreach-mcp --clients /path/to/other/clients
+```powershell
+$c = Get-Credential; [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("$($c.UserName):$($c.GetNetworkCredential().Password)"))
 ```
 
-To see the tools and call them by hand before involving Claude, the MCP Inspector (needs Node) starts the server and opens a page in your browser:
+bash or zsh (Linux, macOS, Git Bash):
 
+```bash
+printf 'Username: '; read -r u; printf 'Password: '; stty -echo; read -r p; stty echo; echo; printf '%s:%s' "$u" "$p" | base64 | tr -d '\n'; echo
 ```
-npx @modelcontextprotocol/inspector uv run --directory /path/to/perfectscore outreach-mcp
+
+It prints the token. The commands below write it as `<token>`. Keep it as you would the password: it opens the whole dashboard. When the password changes, make a new token and replace it wherever you put it.
+
+## 1. Check that it answers
+
+Ask it for its tools, with the token in place of `<token>`.
+
+bash:
+
+```bash
+curl -s https://perfectscore.pixeldev.com.au/mcp -H "Authorization: Basic <token>" -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
+
+PowerShell:
+
+```powershell
+(Invoke-RestMethod https://perfectscore.pixeldev.com.au/mcp -Method Post -Headers @{Authorization = "Basic <token>"} -ContentType application/json -Body '{"jsonrpc":"2.0","id":1,"method":"tools/list"}').result.tools.name
+```
+
+The answer names `log_contact` and `create_hand_off`. Anything else is in [Troubleshooting](#troubleshooting): `curl -i` shows the status code.
 
 ## 2. Add it to Claude Code
 
 ```
-claude mcp add partner-outreach -- uv run --directory /path/to/perfectscore outreach-mcp
+claude mcp add --transport http partner-outreach https://perfectscore.pixeldev.com.au/mcp --header "Authorization: Basic <token>"
 ```
 
-`--directory` lets uv find the project whatever folder Claude Code starts in. Choose who gets it with `--scope`:
+Choose who gets it with `--scope`:
 
 | Scope | Where it is saved | Who gets it |
 |---|---|---|
 | `local` (the default) | Your Claude Code settings, for this project | You, in this project |
 | `project` | `.mcp.json` in the project's root, committed with the code | Everyone who opens the project (each person approves it once) |
 | `user` | Your Claude Code settings | You, in every project |
+
+The header is saved with it as written, so a token added with `local` or `user` is in your own settings file. Never commit a token in `.mcp.json`: for `project`, write the header from an environment variable instead, which each person sets to their own token:
+
+```json
+{
+  "mcpServers": {
+    "partner-outreach": {
+      "type": "http",
+      "url": "https://perfectscore.pixeldev.com.au/mcp",
+      "headers": { "Authorization": "Basic ${OUTREACH_MCP_TOKEN}" }
+    }
+  }
+}
+```
 
 Check it:
 
@@ -72,25 +110,34 @@ claude mcp list
 
 ## 3. Add it to Claude Desktop
 
+Claude Desktop reaches a server over HTTP with a password header through [mcp-remote](https://www.npmjs.com/package/mcp-remote), which it starts with `npx`. It needs [Node.js](https://nodejs.org) 18 or later: check with `node --version`.
+
 1. In Claude Desktop, open **Settings**, then **Developer**, then **Edit Config**. This opens `claude_desktop_config.json`.
-2. Add the server under `mcpServers` (keep any servers already there):
+2. Add the server under `mcpServers` (keep any servers already there), with the token in place of `<token>`:
 
    ```json
    {
      "mcpServers": {
        "partner-outreach": {
-         "command": "uv",
-         "args": ["run", "--directory", "/path/to/perfectscore", "outreach-mcp"]
+         "command": "npx",
+         "args": [
+           "-y",
+           "mcp-remote",
+           "https://perfectscore.pixeldev.com.au/mcp",
+           "--header",
+           "Authorization:${AUTH_HEADER}"
+         ],
+         "env": { "AUTH_HEADER": "Basic <token>" }
        }
      }
    }
    ```
 
+   This is `npx mcp-remote <url> --header "Authorization: Basic <token>"`, written as mcp-remote recommends: the header's value comes from `env`, because Claude Desktop on Windows breaks an argument that holds a space.
+
 3. Quit Claude Desktop fully and open it again. The server's two tools appear in the chat's tools menu.
 
-Claude Desktop does not always see the same `PATH` as your terminal. If the server fails to start, give `uv`'s full path as `command`: find it with `where uv` (Windows) or `which uv` (macOS and Linux), for example `"C:/Users/you/.local/bin/uv.exe"`.
-
-A `.mcp.json` written by hand for Claude Code takes the same `mcpServers` entry.
+If the server fails to start, give `npx`'s full path as `command`: find it with `where npx` (Windows) or `which npx` (macOS and Linux).
 
 ## 4. Use it
 
@@ -102,31 +149,69 @@ Ask in plain words, naming the Client. For example:
 
 Claude calls the tool and tells you what happened, or the reason it was refused (for example, the Business is already Contacted). What changed shows straight away:
 
-- `uv run outreach handoffs perfect-score`, or the dashboard's Threads screen with the Hand-offs filter, for a new Hand-off.
-- `uv run outreach thread perfect-score examplemotors.test` for a logged contact. Its Thread is named by its email domain.
+- A new Hand-off: on the dashboard's Threads screen, with the Hand-offs filter.
+- A logged contact: not on the dashboard (see [Limits](#limits)), but in its Thread, named by its email domain, which the command line shows inside the hosted app:
+
+  ```
+  ssh vultrserver 'docker exec $(docker ps -q -f name=perfectscore) outreach thread perfect-score examplemotors.test'
+  ```
 
 ## 5. Optional: a run's own Hand-offs through the server
 
-By default a run opens its Hand-offs itself, directly through the core. To have it open them through this server instead, set in `.env`:
+By default a run opens its Hand-offs itself, directly through the core. To have it open them through this server instead, set in the environment file (on the hosted app, `/etc/dokploy/perfectscore/perfectscore.env` on the server; locally, `.env`):
 
 ```
 HANDOFFS_THROUGH_MCP_SERVER=true
 ```
 
-Then `outreach run` starts the server over stdio once its other changes are saved, and opens each Hand-off through `create_hand_off`. The Hand-offs are the same either way. If the server can't be started, or a call fails, the run opens the rest directly and prints a warning, so none is lost. Any value other than `true` or `false` stops the command with an error naming the setting. Nothing needs registering for this: the run starts the server itself.
+Then a run, from the dashboard's **Run** or from `outreach run`, starts its own copy of the server over stdio once its other changes are saved, on the same machine (or in the same container), and opens each Hand-off through `create_hand_off`. It does not go through the address above, so it needs no login. The Hand-offs are the same either way. If the server can't be started, or a call fails, the run opens the rest directly and warns, so none is lost. Any value other than `true` or `false` stops the run with an error naming the setting. Nothing needs registering for this: the run starts the server itself.
+
+## Running it locally
+
+For development, the server runs against a local clients folder in two ways.
+
+`uv run outreach serve` serves it over HTTP at `http://127.0.0.1:8000/mcp`, beside the local dashboard, with no login:
+
+```
+claude mcp add --transport http partner-outreach-local http://127.0.0.1:8000/mcp
+```
+
+`outreach-mcp` serves it over stdio, started by the agent itself, so nothing needs to be running first:
+
+```
+claude mcp add partner-outreach-local -- uv run --directory /path/to/perfectscore outreach-mcp
+```
+
+Write the project folder's full path for `/path/to/perfectscore` (forward slashes work on Windows too). `--directory` lets uv find the project whatever folder Claude Code starts in. Run the same command yourself to check it: it prints nothing and waits for an MCP client on standard input, which is correct (press Ctrl+C to stop it). `--clients DIR` serves another folder of Clients instead of the project's `clients/`. For Claude Desktop, the same command goes in `claude_desktop_config.json` as `"command": "uv"` with `"args": ["run", "--directory", "/path/to/perfectscore", "outreach-mcp"]`.
+
+To see the tools and call them by hand, the MCP Inspector (needs Node) starts the stdio server and opens a page in your browser:
+
+```
+npx @modelcontextprotocol/inspector uv run --directory /path/to/perfectscore outreach-mcp
+```
+
+Local servers record into the local Clients, never the hosted ones.
 
 ## Troubleshooting
 
-| What you see | What to do |
+Check with the request in [step 1](#1-check-that-it-answers), using `curl -i` to see the status code.
+
+| What you see | What it means, and what to do |
 |---|---|
-| `claude mcp list` shows the server failed, or Claude Desktop says it couldn't connect | Run the command from step 1 yourself, with the same path. It must wait silently. Any error it prints is the cause. |
-| `uv` not found, from Claude Desktop only | Use `uv`'s full path as `command` (step 3). |
-| A tool says the Client is unknown | The name is the Client's folder under `clients/` (or under `--clients`), such as `perfect-score`, not its display name. |
+| `401 Unauthorized` | The username or password is wrong, or the header is missing. Make the token again (it is `username:password`, in base64, after `Basic `) and replace it. |
+| `421`, `Invalid Host header` | The app does not answer to the name it was reached at. The service's `OUTREACH_PUBLIC_HOSTS` must include `perfectscore.pixeldev.com.au` (see [Hosting](../README.md#hosting)). |
+| `403`, `Invalid Origin header` | The request came from a web page on another site. Use Claude Code, Claude Desktop or curl instead. |
+| `400`, `Invalid Content-Type header` | A request by hand without `-H "Content-Type: application/json"`. |
+| `405 Method Not Allowed`, or `404` | The server answers POST at `/mcp` exactly, with no trailing slash. A GET to `/mcp` is refused with 405, and that is normal: a client asking for an event stream is told there is none, and carries on. |
+| `502`, `503` or `504`, or a Cloudflare error page | The app is not running. On the server, `docker service ps perfectscore` shows why, and `docker service logs perfectscore` its log. |
+| A tool says the Client is unknown | The name is the Client's folder name, such as `perfect-score`, not its display name. |
 | Changes don't show on the dashboard | The dashboard reads memory on each request: refresh the page. A logged contact never shows there (see [Limits](#limits)). |
 | Claude Desktop's logs | Settings, then Developer, shows each server's status and opens its log folder. The server's own log is `mcp-server-partner-outreach.log`. |
 
 ## Limits
 
+- The server has no login of its own. Hosted, the site's one username and password, which the proxy checks, is the only lock, and everyone who has it can use both tools on every Client.
+- Over HTTP each request is answered on its own: there are no sessions, and the server sends nothing unasked. Neither tool needs more.
 - A logged contact is not shown on the dashboard: its Business has no messages or Drafts, so the Threads list leaves it out. `outreach thread <client> <domain>` shows the Business as Contacted. The summary is kept in memory, but nothing shows it yet.
 - A reply naming a logged contact's Thread goes to a person as a Hand-off, since the pipeline has no email in that Thread to answer in. A Stop in such a reply still Suppresses the Business.
 - For the same reason, drafting from Guidance is refused on a Hand-off about a logged contact's Thread; the person closes it with a note instead. On a Thread the pipeline has emailed in, Guidance on an agent's Hand-off drafts a reply as on any other Hand-off.
