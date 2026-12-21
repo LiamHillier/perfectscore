@@ -9,6 +9,7 @@ reads or rewrites the data. Whatever it cannot place is returned for a person to
 
 import csv
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from enum import StrEnum
@@ -73,12 +74,19 @@ def split_brief(text: str, *, undated_from: date | None = None) -> SplitBrief:
     run date; and whatever data could not be placed.
 
     A block is a header row and the rows under it, up to the first blank line, or line with no
-    comma, outside a quoted field. Its kind comes from the header: ``fact,detail`` is the Fact
-    sheet, ``fact,new detail`` Fact changes, a header starting ``email_domain`` the do-not-contact
-    list, ``thread,received_at,message`` replies, and any other header of three or more columns a
-    business list. A block's day comes from the nearest line above it naming one "Day <n>"; a
-    business list naming none takes the next day, and Fact changes and replies naming none the
-    last. A day's run date comes from the Brief's own text where it pairs "Day <n>" with a date.
+    comma, outside a quoted field; a do-not-contact list of the one column ``email_domain`` runs
+    to the first line that is not a domain. Its kind comes from the header: ``fact,detail`` is
+    the Fact sheet, ``fact,new detail`` Fact changes, a header starting ``email_domain`` the
+    do-not-contact list, ``thread,received_at,message`` replies, and any other header of three or
+    more columns a business list. A header of any other kind needs a first row with as many
+    fields as it has columns, so a line of prose is never taken for one. A block's day comes from
+    the nearest line above it naming one "Day <n>"; a business list naming none takes the next
+    day, and Fact changes and replies naming none the last. A day's run date comes from the
+    Brief's own text where it pairs "Day <n>" with a date.
+
+    Nothing that looks like data is dropped: lines that read as CSV (a header and rows that
+    disagree, or a line of short fields and rows as wide) but are in no block are returned as not
+    placed, with why.
 
     ``undated_from``: the date a day whose run date the Brief does not give starts at, each such
     day taking the next free date in day order. Without it, such a day has no run date.
@@ -87,7 +95,7 @@ def split_brief(text: str, *, undated_from: date | None = None) -> SplitBrief:
     found = _blocks(lines)
     run_dates = _run_dates(_outside(lines, found))
     blocks: list[BriefBlock] = []
-    unplaced: list[UnplacedText] = []
+    unplaced: list[UnplacedText] = list(_tabular_outside(lines, found))
     placed: set[BlockKind] = set()
     last_list_day = 0
     last_day: int | None = None
@@ -127,7 +135,7 @@ def split_brief(text: str, *, undated_from: date | None = None) -> SplitBrief:
             block if block.day is None else replace(block, run_date=dated.get(block.day))
             for block in blocks
         ),
-        unplaced=tuple(unplaced),
+        unplaced=tuple(sorted(unplaced, key=lambda text: text.line)),
     )
 
 
@@ -140,8 +148,22 @@ _ONE_ONLY = {
     BlockKind.DO_NOT_CONTACT_LIST: "A second do-not-contact list: only the first is used",
 }
 
-#: A column name in a header row: a word or a few, with no sentence punctuation.
-_COLUMN_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_ /&-]{0,39}")
+_NO_HEADER = (
+    "It reads as CSV, but its first line is not a header row: a column name is a few words, "
+    "with no @ or quotes"
+)
+#: A column name in a header row: up to 40 characters of words and ordinary punctuation, such as
+#: "phone (mobile)", "no." or "#", starting with a letter, ``_`` or a ``#`` that is not a
+#: Markdown heading's.
+_COLUMN_NAME = re.compile(r"(?:[^\W\d]|_|#(?![#\s]))[\w /&().#'+%$-]{0,39}")
+#: The most words a column name has, so a clause of a sentence is not taken for one.
+_COLUMN_WORDS = 4
+#: The one column a do-not-contact list may have alone.
+_DOMAIN_COLUMN = "email_domain"
+#: A row of a one-column do-not-contact list: one email domain.
+_DOMAIN_ROW = re.compile(r"[^\s,\"`]+\.[^\s,\"`]+")
+#: A line of Markdown prose that is never data: a bullet, a numbered item, a table row or a quote.
+_PROSE_LINE = re.compile(r"(?:[-*+\u2022|>]|\d+[.)])\s")
 #: A Markdown code fence, such as the line before and after each CSV block in the brief.
 _FENCE = re.compile(r"(```|~~~)\w*")
 #: "Day 2", "DAY 3", "day2".
@@ -195,10 +217,15 @@ def _blocks(lines: list[str]) -> list[_Found]:
 def _block_end(lines: list[str], start: int) -> int | None:
     """Where the block whose header is ``lines[start]`` ends, or None when no block starts there.
 
-    A business list or an unknown header needs at least one row, and a first row with no more
-    fields than it has columns, so a line of prose that happens to look like a header, such as a
-    heading with a comma, is not taken for one."""
+    A business list or an unknown header needs at least one row, with as many fields as it has
+    columns, so a line of prose that happens to look like a header, such as a heading with a
+    comma, is not taken for one. A header a Client's file always has needs no row."""
     header = lines[start]
+    if header.lower() == _DOMAIN_COLUMN:
+        end = start + 1
+        while end < len(lines) and _DOMAIN_ROW.fullmatch(lines[end]):
+            end += 1
+        return end
     if not _is_header(header):
         return None
     end = start + 1
@@ -210,9 +237,8 @@ def _block_end(lines: list[str], start: int) -> int | None:
         if line.count('"') % 2:
             quoted = not quoted
         end += 1
-    kind = _kind(header)
-    if kind in {BlockKind.BUSINESS_LIST, None} and (
-        end == start + 1 or _field_count(lines[start + 1]) > len(header.split(","))
+    if _kind(header) in {BlockKind.BUSINESS_LIST, None} and (
+        end == start + 1 or _field_count(lines[start + 1]) != _field_count(header)
     ):
         return None
     return end
@@ -220,8 +246,11 @@ def _block_end(lines: list[str], start: int) -> int | None:
 
 def _is_header(line: str) -> bool:
     """Whether a line reads as a CSV header row: two or more column names, comma-separated."""
-    columns = line.split(",")
-    return len(columns) > 1 and all(_COLUMN_NAME.fullmatch(column.strip()) for column in columns)
+    columns = [column.strip() for column in line.split(",")]
+    return len(columns) > 1 and all(
+        _COLUMN_NAME.fullmatch(column) and len(column.split()) <= _COLUMN_WORDS
+        for column in columns
+    )
 
 
 def _field_count(row: str) -> int:
@@ -250,6 +279,38 @@ def _named_day(above: list[str]) -> int | None:
         days = {int(match[1]) for match in _DAY.finditer(line)}
         if len(days) == 1:
             return days.pop()
+    return None
+
+
+def _tabular_outside(lines: list[str], found: list[_Found]) -> Iterator[UnplacedText]:
+    """Every run of lines in no block that reads as CSV, with why it is not a block: lines that
+    hold commas, one after another, at least two, the first a header, or a line of short fields
+    with as many as the next. Markdown bullets, numbered items, table rows and quotes are prose,
+    never data."""
+    inside = {index for block in found for index in range(block.start, block.end)}
+    run: list[int] = []
+    for index in [*range(len(lines)), len(lines)]:
+        line = lines[index] if index < len(lines) else ""
+        if index not in inside and "," in line and not _PROSE_LINE.match(line):
+            run.append(index)
+            continue
+        if len(run) >= 2 and (reason := _why_not_a_block(lines[run[0]], lines[run[1]])):
+            yield UnplacedText("\n".join(lines[run[0] : run[-1] + 1]) + "\n", run[0] + 1, reason)
+        run = []
+
+
+def _why_not_a_block(first: str, second: str) -> str | None:
+    """Why two lines that start a run of CSV-like lines are no block, or None when they do not
+    read as CSV."""
+    if _is_header(first):
+        return (
+            f"Its first row has {_field_count(second)} fields and its header "
+            f"{_field_count(first)}: a field holding a comma must be in double quotes"
+        )
+    fields = next(csv.reader([first]), [])
+    short = all(len(field) <= 40 and len(field.split()) <= _COLUMN_WORDS for field in fields)
+    if short and len(fields) == _field_count(second):
+        return _NO_HEADER
     return None
 
 
