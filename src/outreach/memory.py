@@ -696,7 +696,8 @@ class Memory:
         return sorted(totals.values(), key=lambda usage: list(Role).index(usage.role))
 
     def latest_run_date(self) -> date | None:
-        """The date of the latest run, whatever its status. None before the first run."""
+        """The date of the latest run, whatever its status: the date the Facts in force are read
+        as at between runs (see ``read_fact_sheet_in_force``). None before the first run."""
         (latest,) = self._db.execute("SELECT MAX(run_date) FROM runs").fetchone()
         return None if latest is None else date.fromisoformat(latest)
 

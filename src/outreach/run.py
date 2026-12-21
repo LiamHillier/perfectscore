@@ -114,7 +114,8 @@ def run_day(
 ) -> RunResult:
     """Run the pipeline for one Client and one run date, and remember what it decided.
 
-    The Fact sheet is checked first, before anything else. A Fact sheet that is missing,
+    The Fact sheet is checked first, before anything else but the Client's latest run date,
+    which says which Fact changes are in force. A Fact sheet that is missing,
     empty or unparseable, or a Client file that fails validation, stops the run: an alert
     is written, the run is logged as stopped, and nothing else in memory changes. Raises
     ClientFolderError only when there is no Client folder to stop in.
@@ -122,10 +123,13 @@ def run_day(
     Every item is processed once per run date. When every item for the date already has
     been, the run reports nothing new: nothing is decided, changed or logged.
 
-    The run works from the effective Fact sheet: the Fact sheet file with every Fact change
-    dated on or before the run date applied. Each Fact change not yet recorded is recorded
-    as a decision, naming the queued Drafts and the approved emails that used the old
-    detail. The Facts in force are kept with the run.
+    The run works from the Facts in force: the Fact sheet file with every Fact change dated on
+    or before the run date applied, or on or before the Client's latest run date when that is
+    later. So a missed earlier date run after a later one writes from the newest Facts already
+    in force, never from a detail a Fact change has replaced. Each Fact change not yet recorded
+    is recorded as a decision, naming the queued Drafts and the approved emails that used the
+    old detail. The Facts in force are kept with the run, as what every Draft it writes was
+    written from.
 
     Replies come next, before any Prospect. Each is appended to its Thread and checked for a
     Stop: the Client's Stop keywords in code, then the Decider. A Stop Suppresses the
@@ -161,8 +165,10 @@ def run_day(
     rest is saved, and the opener opens them; any it cannot open, the run opens directly.
     """
     require_client_folder(client_folder)
+    with open_memory(client_folder) as memory:
+        latest = memory.latest_run_date()
     try:
-        fact_sheet = read_fact_sheet_in_force(client_folder, run_date)
+        fact_sheet = read_fact_sheet_in_force(client_folder, max(run_date, latest or run_date))
         client = load_client(client_folder)
         inbox = read_inbox(client, run_date)
     except ClientFolderError as error:
