@@ -64,8 +64,11 @@ The only source of answers about the credit repair business. Anything it does no
 One named entry in the Fact sheet, such as the booking time.
 
 **Draft**:
-A proposed email in a Thread, awaiting a person's approval. It records which Facts it used, any Guidance it was written from, and whether a person edited its text (keeping the Writer's original).
+A proposed email in a Thread, awaiting a person's approval. It is a first email, a reply or a Follow-up, decided once when it enters its Thread. It records which Facts it used, any Guidance it was written from, and whether a person edited its text (keeping the Writer's original).
 _Avoid_: Message, email (for something not yet approved)
+
+**Follow-up**:
+A Draft written when its Thread's latest message is the Client's own approved email, so it follows that email up instead of answering a new reply, as when a person answers a Hand-off after the reply Draft for the same reply was approved. It does not repeat what that email said.
 
 **Hand-off**:
 A reply, or part of a reply, passed to a person because the Fact sheet does not cover it, with a one-line summary. A person closes it with a note, or answers it with Guidance.
