@@ -22,6 +22,7 @@ import {
   closeConfirmation,
   type Decided,
   type Draft,
+  type DraftKind,
   draftConfirmation,
   draftLines,
   draftStatus,
@@ -110,7 +111,6 @@ export function ThreadView({
                       clientName={clientName}
                       businessName={thread.business.name}
                       message={item.message}
-                      first={item.first}
                       folded={item.folded}
                       marks={item.marks}
                     />
@@ -121,7 +121,6 @@ export function ThreadView({
                       key={item.key}
                       clientName={clientName}
                       draft={item.written.draft}
-                      first={item.first}
                     />
                   )
                 case 'failed':
@@ -130,7 +129,6 @@ export function ThreadView({
                       key={item.key}
                       clientName={clientName}
                       draft={item.draft}
-                      first={item.first}
                     />
                   )
                 case 'handoff':
@@ -160,7 +158,6 @@ export function ThreadView({
                       clientName={clientName}
                       unsubscribeLine={thread.unsubscribe_line}
                       written={item.written}
-                      first={item.first}
                       decided={decided.get(item.written.draft.id)}
                       onDecided={onDecided}
                     />
@@ -189,19 +186,18 @@ export function ThreadView({
   )
 }
 
-/** An email the Client approved, or a reply the Business sent, which has no subject. */
+/** An email the Client approved, named by its Draft's kind, or a reply the Business sent, which
+ * has no subject. */
 function EmailCard({
   clientName,
   businessName,
   message,
-  first,
   folded: foldedAtFirst,
   marks = [],
 }: {
   clientName: string
   businessName: string
   message: Message
-  first: boolean
   folded: boolean
   marks?: string[]
 }) {
@@ -220,7 +216,7 @@ function EmailCard({
         <span className="text-ink">
           {received
             ? `${businessName} · reply received`
-            : `${clientName} · ${first ? 'first email' : 'reply'}`}
+            : `${clientName} · ${message.draft_kind ?? 'email'}`}
         </span>
         <span className="text-fg-muted">
           {received ? `Received ${when}` : `Approved ${when} · in the Outbox`}
@@ -289,14 +285,12 @@ function DraftCard({
   clientName,
   unsubscribeLine,
   written,
-  first,
   decided,
   onDecided,
 }: {
   clientName: string
   unsubscribeLine: string
   written: ThreadDraft
-  first: boolean
   decided: Decided | undefined
   onDecided: (draftId: number, result: Decided) => void
 }) {
@@ -350,7 +344,7 @@ function DraftCard({
       className="flex flex-col gap-3.5 rounded-md border border-dashed border-brand bg-white p-5 shadow-draft"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-12 font-medium text-ink">{kindOf(clientName, first)}</span>
+        <span className="text-12 font-medium text-ink">{kindOf(clientName, draft.kind)}</span>
         <Pill tone={pill.tone}>{pill.label}</Pill>
       </div>
       <Addressed draft={draft} />
@@ -390,7 +384,7 @@ function DraftCard({
                 onOpenChange={(open) => {
                   if (!open) setAsking(undefined)
                 }}
-                {...draftConfirmation(asking ?? 'approved', draft, first)}
+                {...draftConfirmation(asking ?? 'approved', draft)}
                 onConfirm={() => {
                   if (asking) act(asking)
                 }}
@@ -511,9 +505,6 @@ function Aside({
   runDates: ReadonlyMap<number, string>
 }) {
   const prospects = prospectLines(thread)
-  const first =
-    written !== undefined &&
-    thread.messages.every((message) => message.kind !== 'email' || message.draft_id === written.draft.id)
   return (
     <aside className="flex flex-col gap-7 px-6 pt-7 pb-8">
       <div className="flex flex-col gap-3">
@@ -550,7 +541,7 @@ function Aside({
         </div>
       )}
       {thread.stop && <StopLines stop={thread.stop} />}
-      {written && <DraftLines heading={heading} written={written} first={first} />}
+      {written && <DraftLines heading={heading} written={written} />}
     </aside>
   )
 }
@@ -574,16 +565,8 @@ function StopLines({ stop }: { stop: Stop }) {
   )
 }
 
-function DraftLines({
-  heading,
-  written,
-  first,
-}: {
-  heading: string
-  written: ThreadDraft
-  first: boolean
-}) {
-  const lines = draftLines(written, first)
+function DraftLines({ heading, written }: { heading: string; written: ThreadDraft }) {
+  const lines = draftLines(written)
   if (lines === null) return null
   return (
     <div className="flex flex-col gap-3">
@@ -616,9 +599,10 @@ function Line({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-/** The heading of a card for an email the Client wrote: a first email or a reply. */
-function kindOf(clientName: string, first: boolean): string {
-  return `${clientName} · ${first ? 'first email' : 'draft reply'}`
+/** The heading of a card for a Draft the Client wrote, from its kind: a first email, a draft
+ * reply or a draft follow-up. */
+function kindOf(clientName: string, kind: DraftKind): string {
+  return `${clientName} · ${kind === 'first email' ? kind : `draft ${kind}`}`
 }
 
 function Addressed({ draft }: { draft: Draft }) {
@@ -634,15 +618,7 @@ function Addressed({ draft }: { draft: Draft }) {
 
 /** A Draft that never went out (withdrawn, rejected, or failed and no longer on an open
  * Hand-off), folded, with the design's neutral pill. */
-function EarlierDraftCard({
-  clientName,
-  draft,
-  first,
-}: {
-  clientName: string
-  draft: Draft
-  first: boolean
-}) {
+function EarlierDraftCard({ clientName, draft }: { clientName: string; draft: Draft }) {
   const [folded, setFolded] = useState(true)
   const failed = draft.status === 'failed' ? failure(draft) : undefined
   return (
@@ -651,7 +627,7 @@ function EarlierDraftCard({
       className="flex flex-col gap-2.5 rounded-md border border-line bg-white px-5 py-[18px]"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-12 font-medium text-ink">{kindOf(clientName, first)}</span>
+        <span className="text-12 font-medium text-ink">{kindOf(clientName, draft.kind)}</span>
         <Pill>{sentence(draft.status)}</Pill>
       </div>
       <div className="text-14 font-medium">{draft.subject}</div>
@@ -678,15 +654,7 @@ function EarlierDraftCard({
 }
 
 /** A Draft that failed a check, shown in full above its Hand-off. It cannot be approved. */
-function FailedDraftCard({
-  clientName,
-  draft,
-  first,
-}: {
-  clientName: string
-  draft: Draft
-  first: boolean
-}) {
+function FailedDraftCard({ clientName, draft }: { clientName: string; draft: Draft }) {
   const failed = failure(draft)
   return (
     <article
@@ -694,7 +662,7 @@ function FailedDraftCard({
       className="flex flex-col gap-3.5 rounded-md border border-danger-line-strong bg-white p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-12 font-medium text-ink">{kindOf(clientName, first)}</span>
+        <span className="text-12 font-medium text-ink">{kindOf(clientName, draft.kind)}</span>
         <Pill tone="red">Cannot be approved</Pill>
       </div>
       {failed && (

@@ -104,12 +104,12 @@ export function subtitle(filter: Filter, counts: Record<Filter, number>): string
 
 /**
  * What Approve all asks first, with the number of Drafts it approves. Approving a first email
- * (its Business is Claimed) is what makes the Business Contacted.
+ * is what makes its Business Contacted.
  */
 export function approveAllConfirmation(rows: ThreadRow[]): Confirmation {
   const waiting = rows.filter(hasDraftWaiting)
   const count = waiting.length
-  const firsts = waiting.filter((row) => row.business.state === 'claimed').length
+  const firsts = waiting.filter((row) => row.waiting_draft?.kind === 'first email').length
   const each = count === 1 ? 'It is' : 'Each is'
   const description =
     firsts === count
@@ -124,23 +124,13 @@ export function approveAllConfirmation(rows: ThreadRow[]): Confirmation {
   }
 }
 
-/** Each Outbox entry is a first email when it is the first one written for its Thread. */
-export function outboxKinds(outbox: OutboxEntry[]): Map<number, 'First email' | 'Reply'> {
-  const seen = new Set<string>()
-  const kinds = new Map<number, 'First email' | 'Reply'>()
-  for (const entry of outbox) {
-    kinds.set(entry.draft_id, seen.has(entry.thread) ? 'Reply' : 'First email')
-    seen.add(entry.thread)
-  }
-  return kinds
-}
-
-/** The line under a Business's name in the list, composed from what is stored. */
+/** The line under a Business's name in the list, composed from what is stored: a waiting Draft
+ * and an approved email are named by the kind their Draft stored. */
 export function rowLine(row: ThreadRow): string {
   const toAnswer = handOffsToAnswer(row)
   const waiting = row.waiting_draft
   if (waiting !== null) {
-    const kind = row.message_count === 0 ? 'First email' : 'Reply'
+    const kind = sentence(waiting.kind)
     if (waiting.guidance.length > 0) return `${kind} drafted from your answer`
     const questions = toAnswer.filter((handOff) => handOff.question).length
     if (questions > 0) {
@@ -148,14 +138,14 @@ export function rowLine(row: ThreadRow): string {
       return `${kind} drafted. ${need} your answer.`
     }
     if (toAnswer.length > 0) return `${kind} drafted. A Hand-off needs your answer.`
-    return row.message_count === 0 ? 'First email to a new Prospect' : 'Reply drafted'
+    return waiting.kind === 'first email' ? 'First email to a new Prospect' : `${kind} drafted`
   }
   if (toAnswer[0] !== undefined) return toAnswer[0].summary
   if (row.business.state === 'suppressed' && row.last_message?.kind === 'reply') {
     return 'Asked to be removed. No reply drafted.'
   }
   if (row.last_message?.kind === 'email') {
-    return row.message_count === 1
+    return row.last_message.draft_kind === 'first email'
       ? 'First email approved. No reply yet.'
       : 'Email approved. No reply yet.'
   }

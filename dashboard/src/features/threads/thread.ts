@@ -13,6 +13,7 @@ import { HAND_OFF_CAUSES, type HandOffSeen } from './lists'
 export type Thread = Schemas['Thread']
 export type ThreadDraft = Schemas['ThreadDraft']
 export type Draft = Schemas['Draft']
+export type DraftKind = Schemas['DraftKind']
 export type Message = Schemas['Message']
 export type DraftStatus = Schemas['DraftStatus']
 export type CheckResult = Schemas['CheckResult']
@@ -37,10 +38,10 @@ export function shownDraft(
 
 export type TimelineItem =
   | { kind: 'date'; key: string; label: string }
-  | { kind: 'email'; key: string; message: Message; first: boolean; folded: boolean; marks: string[] }
-  | { kind: 'draft'; key: string; written: ThreadDraft; first: boolean }
-  | { kind: 'earlier'; key: string; written: ThreadDraft; first: boolean }
-  | { kind: 'failed'; key: string; draft: Draft; first: boolean }
+  | { kind: 'email'; key: string; message: Message; folded: boolean; marks: string[] }
+  | { kind: 'draft'; key: string; written: ThreadDraft }
+  | { kind: 'earlier'; key: string; written: ThreadDraft }
+  | { kind: 'failed'; key: string; draft: Draft }
   | { kind: 'handoff'; key: string; handOff: HandOff; state: HandOffState; failedAbove: boolean; marked: boolean }
   | { kind: 'stop'; key: string; stop: Stop }
 
@@ -92,14 +93,14 @@ function markIn(message: Message, handOff: HandOff): string | undefined {
  * a reply, and the Draft shown. A Draft approved here is shown as the Draft, with its result, not
  * again as an email. Earlier Drafts that never went out (withdrawn, rejected or failed) sit where
  * they were written, folded. Every email but the last thing on the Thread is folded; a reply is
- * never folded.
+ * never folded. A Hand-off or a Stop is placed after the reply it names by the reply's id; each
+ * card says what its email is from the kind its Draft stored.
  */
 export function timeline(
   thread: Thread,
   shown: ThreadDraft | undefined,
   runDates: ReadonlyMap<number, string> = new Map(),
 ): TimelineItem[] {
-  const firstEmail = thread.messages.find((message) => message.kind === 'email')
   const messages = thread.messages.filter(
     (message) => shown === undefined || message.draft_id !== shown.draft.id,
   )
@@ -132,7 +133,6 @@ export function timeline(
 
   const items: TimelineItem[] = []
   let lastDate: string | undefined
-  let emailed = false
   const dated = (date: string | null | undefined, key: string) => {
     const label = date ? longDate(date) : undefined
     if (label !== undefined && label !== lastDate) items.push({ kind: 'date', key, label })
@@ -140,14 +140,14 @@ export function timeline(
   }
   const putEarlier = (written: ThreadDraft) => {
     dated(written.run_date ?? written.draft.written_at, `date-earlier-${written.draft.id}`)
-    items.push({ kind: 'earlier', key: `earlier-${written.draft.id}`, written, first: !emailed })
+    items.push({ kind: 'earlier', key: `earlier-${written.draft.id}`, written })
   }
   const putHandOff = (handOff: HandOff, marked: boolean) => {
     const runDate = handOff.run_id === null ? undefined : runDates.get(handOff.run_id)
     dated(runDate, `date-handoff-${handOff.id}`)
     const failed = inFull.get(handOff.id)
     if (failed !== undefined) {
-      items.push({ kind: 'failed', key: `failed-${failed.id}`, draft: failed, first: !emailed })
+      items.push({ kind: 'failed', key: `failed-${failed.id}`, draft: failed })
     }
     items.push({
       kind: 'handoff',
@@ -175,11 +175,9 @@ export function timeline(
       kind: 'email',
       key: `message-${index}`,
       message,
-      first: message === firstEmail,
       folded: message.kind === 'email' && (index < messages.length - 1 || shown !== undefined),
       marks,
     })
-    if (message.kind === 'email') emailed = true
     if (stop !== undefined && (stopAt === index || (stopAt < 0 && index === messages.length - 1))) {
       items.push({ kind: 'stop', key: 'stop', stop })
     }
@@ -189,12 +187,7 @@ export function timeline(
   for (const handOff of unplaced) putHandOff(handOff, false)
   if (shown !== undefined) {
     dated(shown.run_date ?? shown.draft.written_at, 'date-draft')
-    items.push({
-      kind: 'draft',
-      key: `draft-${shown.draft.id}`,
-      written: shown,
-      first: messages.every((message) => message.kind !== 'email'),
-    })
+    items.push({ kind: 'draft', key: `draft-${shown.draft.id}`, written: shown })
   }
   return items
 }
@@ -239,9 +232,10 @@ export function threadAddress(thread: Thread): string | undefined {
 /** The Business's details beside the Thread: its state, then each of the Client's own fields that
  * has a value, in the order its rules file maps them, then its domain. */
 export function businessDetails(thread: Thread): { label: string; value: string; mono?: boolean }[] {
-  const firstEmail = thread.messages.find((message) => message.kind === 'email')
+  // The first email approved in the Thread, whatever its kind, is when the Business was Contacted.
+  const contacted = thread.messages.find((message) => message.kind === 'email')
   const details: { label: string; value: string; mono?: boolean }[] = [
-    { label: 'State', value: stateLine(thread.business.state, firstEmail?.at, thread.stop?.suppressed_on) },
+    { label: 'State', value: stateLine(thread.business.state, contacted?.at, thread.stop?.suppressed_on) },
   ]
   for (const field of describingFields(ownProspect(thread)?.fields ?? [])) {
     details.push({ label: fieldLabel(field.name), value: field.value })
@@ -282,11 +276,8 @@ export function prospectLines(thread: Thread): string[] {
  * it was written from. Only what is stored is shown. A Draft with a failed check has no lines:
  * a failed check is never folded into them; the Thread shows it in full. A Draft a person edited
  * says so: its code checks ran on the edit, and the Reviewer's verdict is on the Writer's text.
- * A Draft written from Guidance names it. */
-export function draftLines(
-  written: ThreadDraft,
-  first = false,
-): {
+ * A Draft written from Guidance names it, and what kind of email it is. */
+export function draftLines(written: ThreadDraft): {
   why: string | null
   checked: string
   facts: string[]
@@ -300,7 +291,7 @@ export function draftLines(
   return {
     why:
       written.reason ??
-      (guided ? `You answered the Hand-off, so ${first ? 'a first email' : 'a reply'} was drafted` : null),
+      (guided ? `You answered the Hand-off, so a ${written.draft.kind} was drafted` : null),
     checked: checkedLine(checks, Boolean(editedAt)),
     facts,
     writtenFrom: editedAt
@@ -343,15 +334,13 @@ export function draftStatus(status: DraftStatus): { label: string; tone: 'green'
 }
 
 /**
- * What approving or rejecting a waiting Draft asks first, naming its Business. Approving a first
- * email is what makes the Business Contacted; a reply's Business is Contacted already.
+ * What approving or rejecting a waiting Draft asks first, naming its kind and its Business.
+ * Approving a first email is what makes the Business Contacted; a reply's or a Follow-up's
+ * Business is Contacted already.
  */
-export function draftConfirmation(
-  action: 'approved' | 'rejected',
-  draft: Draft,
-  first: boolean,
-): Confirmation {
-  const what = `the ${first ? 'first email' : 'reply'} to ${draft.business}`
+export function draftConfirmation(action: 'approved' | 'rejected', draft: Draft): Confirmation {
+  const first = draft.kind === 'first email'
+  const what = `the ${draft.kind} to ${draft.business}`
   if (action === 'rejected') {
     return {
       title: `Reject ${what}?`,
@@ -423,6 +412,8 @@ export function handOffAction(thread: Thread, handOff: HandOff): HandOffAction {
         'Say what to change and a new Draft is written from the Fact sheet, this Thread and your answer. It is checked again and, if it passes, waits here for your approval. Or close this without an email.',
     }
   }
+  // No Draft is written yet, so there is no stored kind to read: as the core decides, a
+  // Prospect's Hand-off drafts a first email until an email has been approved in the Thread.
   if (handOff.item_kind === 'prospect' && !thread.messages.some((message) => message.kind === 'email')) {
     return {
       label: 'Draft the first email from this',
