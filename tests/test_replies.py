@@ -315,6 +315,25 @@ def test_the_writer_of_a_mixed_reply_is_told_what_a_team_member_will_follow_up_o
     assert "How quickly they can be seen" in blocks["questions to answer"]
 
 
+def test_the_reviewer_of_a_mixed_reply_is_told_what_a_team_member_will_follow_up_on(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    """Saying that a member of the team will follow up on referral fees names them: told which
+    questions are followed up, the Reviewer does not read that as a claim that they are paid."""
+    day_1_approved(perfect_score, model)
+    model.script(Role.DECIDER, asked(WHAT_WE_DO, HOW_QUICKLY, REFERRAL_FEES), matching=B01_REPLY)
+    model.script(Role.WRITER, B01_ANSWER, matching=B01_REPLY)
+    model.requests.clear()
+
+    run_day(perfect_score, DAY_2, model)
+
+    [review] = [r for r in model.requests_for(Role.REVIEWER) if "On referral fees" in r.user]
+    blocks = {block.label: block.text for block in review.data}
+    assert "Whether Perfect Score pays referral fees" in blocks["for a person"]
+    assert "How quickly they can be seen" not in blocks["for a person"]
+    assert '"for a person" data block' in review.system
+
+
 def test_a_reply_the_decider_is_unsure_about_goes_to_a_person(
     perfect_score: Path, model: FakeModel
 ) -> None:

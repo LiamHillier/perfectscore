@@ -150,7 +150,7 @@ def reply_email(
     written = write_reply(
         model, client.skill.body, client.identity, facts, so_far, answer, follow_up, guidance
     )
-    text, checks = _checked(model, client, facts, written.body, guidance)
+    text, checks = _checked(model, client, facts, written.body, guidance, follow_up=follow_up)
     return ReplyEmail(
         business=thread.business,
         recipient=first.recipient,
@@ -204,15 +204,19 @@ def _checked(
     body: str,
     guidance: Sequence[GuidanceOn] = (),
     business: Mapping[str, str] | None = None,
+    follow_up: Sequence[Question] = (),
 ) -> tuple[str, tuple[CheckResult, ...]]:
     """A Draft's full text, the Writer's body with the unsubscribe line appended by code, and
     every check's result: the code checks, which Guidance cannot switch off, then the
-    Reviewer's verdict against the Facts, any Guidance it was written from and, for a first
-    email, the business it is written to as the Writer saw it. The Reviewer is not asked about a
-    Draft a code check failed."""
+    Reviewer's verdict against the Facts, any Guidance it was written from, the questions a
+    reply says a member of the team will follow up on and, for a first email, the business it
+    is written to as the Writer saw it. The Reviewer is not asked about a Draft a code check
+    failed."""
     text, checks = client.draft_standard.finish(body)
     if all(check.passed for check in checks):
-        review = review_draft(model, client.identity, facts, text, guidance, business)
+        review = review_draft(
+            model, client.identity, facts, text, guidance, business, follow_up=follow_up
+        )
         checks = (*checks, review)
     return text, checks
 
