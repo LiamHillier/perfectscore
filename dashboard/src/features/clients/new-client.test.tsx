@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 
 import type { Schemas } from '@/lib/api/client'
-import { clientList, formats, json, renderApp, stubApi } from '@/test/harness'
+import { clientList, expectEveryScrollingPartToHoldItsContent, formats, json, renderApp, stubApi } from '@/test/harness'
 
 const BRIEF = 'A bakery brief\n\nDay 1 is 2027-01-05.\n\n...'
 const FACT_SHEET = 'fact,detail\nDelivery,Every morning before 7.\n'
@@ -155,6 +155,8 @@ test('Step one reads a pasted Brief; the review shows every part in the forms, e
   expect(screen.getByRole('textbox', { name: 'Folder' })).toHaveValue('harbour-bakery')
   await userEvent.type(name, ' & Co.')
   expect(screen.getByRole('textbox', { name: 'Folder' })).toHaveValue('harbour-bakery-co')
+  // Each box's Upload is a file input only a screen reader reaches.
+  expectEveryScrollingPartToHoldItsContent()
 })
 
 test('A mapping error shows beside Rules and beside the list it names, and goes once a check after the fix passes', async () => {

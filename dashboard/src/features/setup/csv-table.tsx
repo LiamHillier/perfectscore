@@ -19,7 +19,7 @@ export function CsvTable({ text, label }: { text: string; label: string }) {
   const columns = Array.from({ length: width }, (_, at) => header[at] ?? '')
   return (
     <div className="flex flex-col gap-1">
-      <div className="max-h-[320px] overflow-auto rounded border border-line-subtle">
+      <div className="relative max-h-[320px] overflow-auto rounded border border-line-subtle">
         <table aria-label={label} className={cn(TABLE, 'text-12')}>
           <thead className="sticky top-0 bg-surface-alt">
             <tr>

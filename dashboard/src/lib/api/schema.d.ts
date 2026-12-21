@@ -899,8 +899,8 @@ export interface components {
         };
         /**
          * FileProblem
-         * @description A Client file a run would stop on, so it was not changed: the file and the cause, as a
-         *     run's alert gives them, and the two in one line.
+         * @description A Client file a run would stop on, so it was not changed: the file, named from inside the
+         *     Client's folder, and the cause a run's alert gives, and the two in one line.
          */
         FileProblem: {
             /** Detail */

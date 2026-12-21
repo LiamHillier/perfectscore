@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
 import { render } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { vi } from 'vitest'
+import { expect, vi } from 'vitest'
 
 import type { Schemas } from '@/lib/api/client'
 import { formatsQuery } from '@/lib/queries'
@@ -94,4 +94,20 @@ export function renderApp(path: string) {
     </QueryClientProvider>,
   )
   return { router, queryClient }
+}
+
+/**
+ * Every part of the page that scrolls is `relative`: the containing block of what it holds. So
+ * nothing absolutely positioned inside it, such as a label only a screen reader reads, is placed
+ * against the page instead, where it would make the page itself scroll. jsdom lays nothing out, so
+ * this reads each part's classes.
+ */
+export function expectEveryScrollingPartToHoldItsContent() {
+  const scrolling = [...document.body.querySelectorAll<HTMLElement>('[class*="overflow"]')].filter((element) =>
+    [...element.classList].some((name) => /(^|:)overflow(-[xy])?-(auto|scroll)$/.test(name)),
+  )
+  expect(scrolling.length).toBeGreaterThan(0)
+  for (const element of scrolling) {
+    expect(element.classList.contains('relative'), `scrolls but is not relative: ${element.className}`).toBe(true)
+  }
 }

@@ -139,8 +139,8 @@ test('A refused save shows the reason beside the buttons and keeps what was type
   answer({
     [`POST ${CLIENT}/setup/rules`]: () =>
       json(422, {
-        detail: `/srv/clients/tidewater/rules.toml: ${reason}`,
-        path: 'clients/tidewater/rules.toml',
+        detail: `rules.toml: ${reason}`,
+        path: 'rules.toml',
         cause: reason,
       }),
   })
@@ -155,8 +155,7 @@ test('A refused save shows the reason beside the buttons and keeps what was type
 
   const refusal = await within(section).findByRole('alert')
   expect(refusal).toHaveTextContent('Not saved · the file is unchanged')
-  expect(refusal).toHaveTextContent(`clients/tidewater/rules.toml: ${reason}`)
-  expect(refusal).not.toHaveTextContent('/srv/clients')
+  expect(refusal).toHaveTextContent(`rules.toml: ${reason}`)
   expect(within(melbourne).getByLabelText('Name')).toHaveValue('Inner Melbourne')
   expect(within(section).getByRole('button', { name: 'Save' })).toBeEnabled()
 

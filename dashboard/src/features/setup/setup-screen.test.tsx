@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 
 import type { Schemas } from '@/lib/api/client'
-import { clientList, formats, json, renderApp, stubApi } from '@/test/harness'
+import { clientList, expectEveryScrollingPartToHoldItsContent, formats, json, renderApp, stubApi } from '@/test/harness'
 
 const CLIENT = '/api/clients/tidewater'
 
@@ -181,6 +181,8 @@ test('Setup shows what the pipeline works from, with Edit on every part but the 
       .map((button) => button.textContent),
   ).toEqual(['Edit', 'Edit', 'Edit', 'Paste days', 'Add a date', 'Edit', 'Show less', 'Edit', 'Edit'])
   expect(within(page).queryByRole('textbox')).not.toBeInTheDocument()
+  // The inbox days table's header holds a label only a screen reader reads.
+  expectEveryScrollingPartToHoldItsContent()
 })
 
 test('A file a run would stop on shows the message the run stops with', async () => {
@@ -199,7 +201,8 @@ test('A file a run would stop on shows the message the run stops with', async ()
   expect(await screen.findByText('The rules file is not valid')).toBeInTheDocument()
   const alerts = screen.getAllByRole('alert')
   expect(alerts[0]).toHaveTextContent("field rule 'Melbourne': unknown operator 'near'")
-  expect(alerts[0]).toHaveTextContent('/clients/tidewater/rules.toml')
+  // The file is named from inside the Client's folder, as a refused save names it.
+  expect(within(alerts[0]!).getByText('rules.toml')).toBeInTheDocument()
   expect(alerts[1]).toHaveTextContent('file is missing')
 
   const facts = screen.getByRole('region', { name: 'Fact sheet' })
@@ -231,7 +234,7 @@ test('A rules file a run would stop on is edited as text until a run would read 
         const body = (await request.json()) as { part: string; text: string }
         sent.push(body)
         if (body.text === broken) {
-          return json(422, { detail: `/clients/tidewater/rules.toml: ${cause}`, path: 'clients/tidewater/rules.toml', cause })
+          return json(422, { detail: `rules.toml: ${cause}`, path: 'rules.toml', cause })
         }
         fixed = true
         return new Response(null, { status: 204 })
@@ -243,11 +246,11 @@ test('A rules file a run would stop on is edited as text until a run would read 
   const rules = await screen.findByRole('region', { name: 'Rules' })
   expect(within(rules).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
   await user.click(within(rules).getByRole('button', { name: 'Edit as text' }))
-  const box = within(rules).getByRole('textbox', { name: '/clients/tidewater/rules.toml' })
+  const box = within(rules).getByRole('textbox', { name: 'rules.toml' })
   expect(box).toHaveValue(broken)
 
   await user.click(within(rules).getByRole('button', { name: 'Save' }))
-  expect(await within(rules).findByRole('alert')).toHaveTextContent(`clients/tidewater/rules.toml: ${cause}`)
+  expect(await within(rules).findByRole('alert')).toHaveTextContent(`rules.toml: ${cause}`)
 
   await user.clear(box)
   await user.type(box, 'id = "ref"')

@@ -64,8 +64,8 @@ def test_a_file_a_run_would_stop_on_is_refused_with_the_runs_path_and_cause(
         "2027-01-04T09:30+10:00"
     )
     assert response.json() == {
-        "detail": f"{replies}: {cause}",
-        "path": str(replies),
+        "detail": f"inbox/2026-12-22/replies.csv: {cause}",
+        "path": "inbox/2026-12-22/replies.csv",
         "cause": cause,
     }
     assert replies.read_bytes() == as_supplied

@@ -140,7 +140,7 @@ export function InboxDaysSection() {
         What arrives on each run date. The simulation runs them in date order, as many as there are.
         A date&rsquo;s files can change until it has been run; after that, Start over first.
       </p>
-      <div className="overflow-x-auto border-t border-line-subtle">
+      <div className="relative overflow-x-auto border-t border-line-subtle">
         <table className={cn(TABLE, 'min-w-[600px]')}>
           <thead>
             <tr>

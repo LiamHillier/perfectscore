@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 
 import type { Schemas } from '@/lib/api/client'
-import { clientList, json, renderApp, stubApi } from '@/test/harness'
+import { clientList, expectEveryScrollingPartToHoldItsContent, json, renderApp, stubApi } from '@/test/harness'
 
 const CLIENT = '/api/clients/perfect-score'
 
@@ -139,4 +139,5 @@ test('Runs lists every run, opens the latest, and shows what a picked run decide
   expect(cost).toHaveTextContent('claude-haiku-5-5')
   expect(within(cost).getByText('Writer').closest('tr')).toHaveTextContent('6,000')
   expect(requests.map((request) => new URL(request.url).pathname)).not.toContain(`${CLIENT}/runs/3/decisions`)
+  expectEveryScrollingPartToHoldItsContent()
 })
