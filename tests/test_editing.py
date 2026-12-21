@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from outreach import (
+    MAX_BODY_LENGTH,
     DraftStatus,
     ItemKind,
     NotFoundError,
@@ -162,6 +163,32 @@ def test_an_unsubscribe_line_typed_inside_a_paragraph_leaves_the_rest_of_it(
     edited = edit_draft(perfect_score, b01.id, body, EDITED_AT)
 
     assert edited.text == f"{EDITED_BODY} Thanks again.\n\n{UNSUBSCRIBE_LINE}"
+
+
+def test_an_edit_as_long_as_a_body_can_be_is_saved(perfect_score: Path, model: FakeModel) -> None:
+    run_day(perfect_score, DAY_1, model)
+    b01 = queued(perfect_score, "B-01")
+    body = f"{EDITED_BODY}\n\nP.S. {'More. ' * 2000}"[:MAX_BODY_LENGTH]
+
+    edited = edit_draft(perfect_score, b01.id, body, EDITED_AT)
+
+    assert edited.text == f"{body.rstrip()}\n\n{UNSUBSCRIBE_LINE}"
+
+
+def test_an_edit_longer_than_a_body_can_be_is_refused_and_the_draft_is_unchanged(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    run_day(perfect_score, DAY_1, model)
+    b01 = queued(perfect_score, "B-01")
+    body = f"{EDITED_BODY}\n\nP.S. {'More. ' * 2000}"[: MAX_BODY_LENGTH + 1]
+
+    with pytest.raises(RefusedError) as refused:
+        edit_draft(perfect_score, b01.id, body, EDITED_AT)
+
+    assert refused.value.reason == (
+        "The new body is 10,001 characters long; a Draft's body can be at most 10,000"
+    )
+    assert queued(perfect_score, "B-01") == b01
 
 
 @pytest.mark.parametrize(

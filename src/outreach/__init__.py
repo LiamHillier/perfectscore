@@ -5,6 +5,7 @@ The command line, the API and the MCP server import from here and nowhere else, 
 """
 
 from outreach.approval import (
+    MAX_BODY_LENGTH,
     ApproveAllResult,
     approve,
     approve_all,
@@ -164,6 +165,7 @@ __all__ = [
     "CLIENTS_DIR",
     "ENV_FILE",
     "FORMATS",
+    "MAX_BODY_LENGTH",
     "PROJECT_ROOT",
     "Alert",
     "AnthropicModel",
