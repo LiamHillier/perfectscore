@@ -15,6 +15,13 @@ function day(value: string | Date): { date: number; month: string; year: number 
   return { date: moment.getDate(), month: MONTHS[moment.getMonth()] ?? '', year: moment.getFullYear() }
 }
 
+/** "2026-12-21": the local calendar day, as text that sorts in date order. */
+export function isoDay(value: string | Date): string {
+  const { date, month, year } = day(value)
+  const number = String(MONTHS.indexOf(month) + 1).padStart(2, '0')
+  return `${year}-${number}-${String(date).padStart(2, '0')}`
+}
+
 /** "21 Dec 2026" */
 export function longDate(value: string | Date): string {
   const { date, month, year } = day(value)

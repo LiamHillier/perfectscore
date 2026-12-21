@@ -1,6 +1,6 @@
 import type { Confirmation } from '@/components/ui/confirm-dialog'
 import type { Schemas } from '@/lib/api/client'
-import { longDate, plural, sentence, shortDate, time } from '@/lib/format'
+import { isoDay, longDate, plural, sentence, shortDate, time } from '@/lib/format'
 import { describingFields, fieldLabel, fieldValue } from '@/lib/prospect'
 
 import { HAND_OFF_CAUSES, type HandOffSeen } from './lists'
@@ -87,20 +87,35 @@ function markIn(message: Message, handOff: HandOff): string | undefined {
   return quote && message.text.includes(quote) ? quote : undefined
 }
 
+/** The Thread as the screen lays it out: what happened, then what waits for a person. */
+export interface Timeline {
+  /** What happened, in order under date markers. */
+  items: TimelineItem[]
+  /** What waits for a person, under "Waiting for you": the open Hand-offs, then the Draft
+   * waiting for approval. Empty when nothing waits. */
+  waiting: TimelineItem[]
+}
+
 /**
  * The Thread's messages in order under date markers, each reply followed by the Stop it caused
- * and the Hand-offs it opened, a failed Draft above its Hand-off; then any Hand-off not opened by
- * a reply, and the Draft shown. A Draft approved here is shown as the Draft, with its result, not
- * again as an email. Earlier Drafts that never went out (withdrawn, rejected or failed) sit where
- * they were written, folded. Every email but the last thing on the Thread is folded; a reply is
- * never folded. A Hand-off or a Stop is placed after the reply it names by the reply's id; each
- * card says what its email is from the kind its Draft stored.
+ * and the Hand-offs on it that are resolved; then any resolved Hand-off not opened by a reply,
+ * and a Draft decided here, with its result, not again as an email. Earlier Drafts that never
+ * went out (withdrawn, rejected or failed) sit where they were written, folded. Every email but
+ * the last thing on the Thread is folded; a reply is never folded. A Hand-off or a Stop is placed
+ * after the reply it names by the reply's id; each card says what its email is from the kind its
+ * Draft stored.
+ *
+ * What waits for a person is gathered apart, in `waiting`: every open Hand-off, in the order
+ * placed, a failed Draft above its Hand-off; then the Draft waiting for approval. A date marker
+ * is added only when the date moves on, never back: a Hand-off is dated by its run's date, which
+ * the simulation sets, and an email by when it was approved, by the clock.
  */
 export function timeline(
   thread: Thread,
   shown: ThreadDraft | undefined,
   runDates: ReadonlyMap<number, string> = new Map(),
-): TimelineItem[] {
+  decided: ReadonlyMap<number, Decided> = new Map(),
+): Timeline {
   const messages = thread.messages.filter(
     (message) => shown === undefined || message.draft_id !== shown.draft.id,
   )
@@ -132,24 +147,30 @@ export function timeline(
   const stopAt = stop === undefined ? -1 : replyIndex(messages, stop.reply)
 
   const items: TimelineItem[] = []
-  let lastDate: string | undefined
+  const waiting: TimelineItem[] = []
+  let latestDay: string | undefined
   const dated = (date: string | null | undefined, key: string) => {
-    const label = date ? longDate(date) : undefined
-    if (label !== undefined && label !== lastDate) items.push({ kind: 'date', key, label })
-    if (label !== undefined) lastDate = label
+    if (!date) return
+    const day = isoDay(date)
+    if (latestDay !== undefined && day <= latestDay) return
+    latestDay = day
+    items.push({ kind: 'date', key, label: longDate(date) })
   }
   const putEarlier = (written: ThreadDraft) => {
     dated(written.run_date ?? written.draft.written_at, `date-earlier-${written.draft.id}`)
     items.push({ kind: 'earlier', key: `earlier-${written.draft.id}`, written })
   }
   const putHandOff = (handOff: HandOff, marked: boolean) => {
-    const runDate = handOff.run_id === null ? undefined : runDates.get(handOff.run_id)
-    dated(runDate, `date-handoff-${handOff.id}`)
+    const into = handOff.status === 'open' ? waiting : items
+    if (into === items) {
+      const runDate = handOff.run_id === null ? undefined : runDates.get(handOff.run_id)
+      dated(runDate, `date-handoff-${handOff.id}`)
+    }
     const failed = inFull.get(handOff.id)
     if (failed !== undefined) {
-      items.push({ kind: 'failed', key: `failed-${failed.id}`, draft: failed })
+      into.push({ kind: 'failed', key: `failed-${failed.id}`, draft: failed })
     }
-    items.push({
+    into.push({
       kind: 'handoff',
       key: `handoff-${handOff.id}`,
       handOff,
@@ -186,10 +207,17 @@ export function timeline(
   earlier.forEach(putEarlier)
   for (const handOff of unplaced) putHandOff(handOff, false)
   if (shown !== undefined) {
-    dated(shown.run_date ?? shown.draft.written_at, 'date-draft')
-    items.push({ kind: 'draft', key: `draft-${shown.draft.id}`, written: shown })
+    const draft = { kind: 'draft', key: `draft-${shown.draft.id}`, written: shown } as const
+    const action = decided.get(shown.draft.id)?.action
+    if (shown.draft.status === 'queued' && action !== 'approved' && action !== 'rejected') {
+      waiting.push(draft)
+    } else {
+      const approvedAt = thread.messages.find((message) => message.draft_id === shown.draft.id)?.at
+      dated(approvedAt ?? shown.run_date ?? shown.draft.written_at, 'date-draft')
+      items.push(draft)
+    }
   }
-  return items
+  return { items, waiting }
 }
 
 /** An email's paragraphs. Code appends the unsubscribe line last, as its own paragraph; a reply

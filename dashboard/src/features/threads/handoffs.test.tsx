@@ -150,6 +150,9 @@ test('An open Hand-off is answered in its Thread, and closing it without an emai
   expect(strip.closest('article')).toHaveTextContent('Resolved')
   expect(strip.closest('article')).toHaveTextContent(note)
   expect(within(thread).queryByRole('textbox')).not.toBeInTheDocument()
+  // Closed, it stays in the Thread where it happened, and nothing waits for you any more.
+  expect(within(thread).queryByRole('region', { name: 'Waiting for you' })).not.toBeInTheDocument()
+  expect(within(thread).getByText('Nothing is waiting for you on this Thread.')).toBeInTheDocument()
   expect(await posts(requests)).toEqual([[`POST ${CLIENT}/handoffs/3/resolve`, { note }]])
 })
 
@@ -369,7 +372,7 @@ test('A Hand-off for a Prospect the Decider was unsure about drafts a first emai
   expect(within(thread).queryByText('No reply yet.')).not.toBeInTheDocument()
 })
 
-test('A Hand-off on the second of two replies received at the same moment is shown under that reply, its question marked there', async () => {
+test('Hand-offs on two replies received at the same moment wait for you in the order of their replies, each question marked in its own reply', async () => {
   // The replies file gave two replies on B-14 at the same time: the second is told apart by " #2".
   const secondId = `${replyId} #2`
   const secondQuote = 'Is the review free for them?'
@@ -395,12 +398,11 @@ test('A Hand-off on the second of two replies received at the same moment is sho
   const firstReply = within(thread).getByText(/Mornings are best/).closest('article')!
   expect(within(secondReply).getByText(secondQuote, { selector: 'mark' })).toBeInTheDocument()
   expect(within(firstReply).getByText(quote, { selector: 'mark' })).toBeInTheDocument()
-  const [callBackCard, isItFreeCard] = within(thread).getAllByRole('article', { name: 'Hand-off' })
+  // Both wait for you below the Thread, in the order of the replies they are on.
+  const waiting = within(thread).getByRole('region', { name: 'Waiting for you' })
+  const [callBackCard, isItFreeCard] = within(waiting).getAllByRole('article', { name: 'Hand-off' })
   expect(callBackCard).toHaveTextContent('Asks for a phone call on Tuesday')
   expect(isItFreeCard).toHaveTextContent('Asks whether the review is free')
-  // Each Hand-off comes after the reply it is on: the call-back between the two replies.
-  expect(firstReply.compareDocumentPosition(callBackCard!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  expect(callBackCard!.compareDocumentPosition(secondReply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  expect(secondReply.compareDocumentPosition(isItFreeCard!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(secondReply.compareDocumentPosition(waiting) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(isItFreeCard).toHaveTextContent('The highlighted question is not answered by the Fact sheet')
 })

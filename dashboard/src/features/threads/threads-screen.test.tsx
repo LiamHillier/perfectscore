@@ -393,6 +393,7 @@ test('A reply the Business sent shows when it was received, not as an approved e
   expect(reply).not.toHaveTextContent('Outbox')
   expect(within(thread).getAllByText(/in the Outbox/)).toHaveLength(1)
   expect(within(thread).getByText('Nothing is waiting for you on this Thread.')).toBeInTheDocument()
+  expect(within(thread).queryByRole('region', { name: 'Waiting for you' })).not.toBeInTheDocument()
 })
 
 test("A Thread shows the Business's fields as its Client's rules file maps them", async () => {
