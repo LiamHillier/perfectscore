@@ -7,9 +7,8 @@ Every check reads the text as it shows: without invisible format characters (Uni
 Cf, such as a soft hyphen, a zero-width space or joiner, or a direction mark), in Unicode's NFKC
 form (so a full-width letter reads as the letter), and with curly quotes and apostrophes made
 straight. So no wording hides from a check behind characters a reader does not see, and wording
-matches however it is typed. Code also removes those
-invisible characters from every Draft's body, the Writer's or a person's: an email has no use
-for them.
+matches however it is typed. Code also removes those invisible characters from every Draft's
+body, the Writer's or a person's: an email has no use for them.
 """
 
 import re
@@ -124,7 +123,8 @@ _SERVED = (
     r"(?:customer|client|applicant|tenant|renter|buyer|borrower|member|patient|(?:home)?owner"
     r"|landlord|vendor|seller|resident)s?"
 )
-#: People named by no tie to the business: their details are theirs only with "'s".
+#: People named by no tie to the business. Named before their details, they need the "'s"
+#: ("anyone's details"), since "give people details" hands details to them.
 _ANYONE = r"(?:anyone|anybody|everyone|everybody|people)"
 #: Whose details, named before them: "their", "your tenants'", "anyone's".
 _WHOSE = rf"(?:their|his|her|{_SERVED}(?:'s|')?|{_ANYONE}'s)"
