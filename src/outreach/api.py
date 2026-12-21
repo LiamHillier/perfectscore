@@ -13,7 +13,9 @@ list and the inbox dates' files) are changed only through the core, which checks
 a run would read it; and a new Client is made only through the core, which checks every part the
 same way. Reviewing a Brief, and placing later days, is code and writes nothing; the Brief
 reader's proposal asks the real model, set up from the environment file's Brief reader
-settings, and writes nothing.
+settings, and writes nothing. A run, Start over, a save and Create each hold the Client in the
+core while they last, so each is refused (409) while another is going, whether it was asked for
+here or by ``outreach run`` on the command line.
 
 Everything outside ``/api`` is the dashboard's built files (``dashboard/dist``), with any other
 path answered by its ``index.html``, so a deep link opens the right screen.
