@@ -2,7 +2,8 @@
 
 Inside the transaction that saves the run, it checks again what it planned against. An item whose
 Thread changed meanwhile (its waiting Draft approved, rejected, edited or withdrawn, or a new Draft
-queued on it) is deferred with the reason, so the next run of the date takes it up afresh.
+queued on it) is deferred with the reason, so the next run of the date takes it up afresh. Which
+changes count is the Thread-save module's, tested at its own interface in test_thread_save.py.
 """
 
 from datetime import date, datetime, timedelta, timezone
@@ -15,7 +16,6 @@ from outreach import (
     RunStatus,
     approve,
     draft_from_handoff,
-    edit_draft,
     list_outbox,
     list_queue,
     log_contact,
@@ -137,28 +137,6 @@ def test_a_draft_queued_from_guidance_while_the_run_drafts_leaves_one_draft_wait
     assert new.id != guided[0]
     assert new.guidance == read_draft(perfect_score, guided[0]).guidance
     assert read_draft(perfect_score, guided[0]).status is DraftStatus.WITHDRAWN
-
-
-def test_a_draft_edited_while_the_run_drafts_its_replacement_keeps_the_edit(
-    perfect_score: Path, model: FakeModel
-) -> None:
-    day_2_answered(perfect_score, model)
-    waiting = queued(perfect_score, "B-01")
-    edited = "Hello,\n\nA person's own words for Perfect Score.\n\nThe Perfect Score team"
-    a_later_reply_on_b01(perfect_score, model)
-    model.script(
-        Role.WRITER,
-        YES_FREE,
-        matching=B01_AGAIN,
-        doing=lambda: edit_draft(perfect_score, waiting.id, edited, EDITED_AT),
-    )
-
-    status, b01 = b01_reply_decision(perfect_score, DAY_3, model)
-
-    assert status is RunStatus.COMPLETED_WITH_DEFERRED
-    assert f"(Draft {waiting.id} was edited)" in b01
-    still = read_draft(perfect_score, waiting.id)
-    assert (still.status, still.text.startswith(edited)) == (DraftStatus.QUEUED, True)
 
 
 def test_a_business_contacted_while_the_run_drafts_its_first_email_is_deferred(

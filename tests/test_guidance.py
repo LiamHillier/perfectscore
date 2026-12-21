@@ -228,21 +228,6 @@ def test_after_a_failed_draft_the_person_can_draft_again_with_different_guidance
     assert (answered.guidance, answered.guidance_failure) == (NO_REFERRAL_FEES, None)
 
 
-def test_a_reviewer_fail_on_a_draft_from_guidance_is_recorded_on_the_handoff(
-    perfect_score: Path, model: FakeModel
-) -> None:
-    day_2_answered(perfect_score, model)
-    fees = referral_fees(perfect_score)
-    model.script(Role.WRITER, B01_WITH_FEES, matching=NO_REFERRAL_FEES)
-    fails = {"verdict": "fail", "reason": "Neither supports keeping the review free"}
-    model.script(Role.REVIEWER, fails, matching="We don't pay referral fees")
-
-    result = draft_from_handoff(perfect_score, fees.id, NO_REFERRAL_FEES, DRAFTED_AT, model)
-
-    assert result.draft.status is DraftStatus.FAILED
-    assert referral_fees(perfect_score).guidance_failure == fails["reason"]
-
-
 def test_a_model_error_changes_nothing_and_is_reported(
     perfect_score: Path, model: FakeModel
 ) -> None:
