@@ -2,7 +2,7 @@
 Decider, and answered from the Fact sheet or passed to a person.
 
 A reply names its Thread by the Thread's id, which is matched trimmed and ignoring case
-(``thread_key``): ``b-02`` is Thread ``B-02``. A reply naming no Thread matches none. Once matched,
+(``thread_key``): ``x-1`` is Thread ``X-1``. A reply naming no Thread matches none. Once matched,
 everything a reply opens is on its Thread as the Thread names itself."""
 
 from collections.abc import Mapping, Sequence, Set

@@ -16,7 +16,7 @@ NOTES_FIELD = "notes"
 
 def thread_key(name: str) -> str:
     """A Thread's id as it is compared when a file or a list names it: trimmed, and ignoring
-    case, so ``b-02 `` names Thread ``B-02``. A blank one names no Thread."""
+    case, so ``x-1 `` names Thread ``X-1``. A blank one names no Thread."""
     return name.strip().casefold()
 
 
