@@ -11,11 +11,11 @@ The business the outreach is run for, such as Perfect Score. Each Client has its
 _Avoid_: Tenant, customer, the business
 
 **Prospect**:
-One row in an incoming list: a named contact at a business, with its type, postcode, email and email source.
+One row in an incoming list: a named contact at a business, with its type, postcode, email and email source. Its email cell must give exactly one address.
 _Avoid_: Lead, contact, row
 
 **Business**:
-An organisation that could refer people, identified by its email domain. Several Prospects can belong to one Business; only one is ever contacted.
+An organisation that could refer people, identified by its email domain. A domain and its subdomains are the same Business, such as `x.example` and `mail.x.example`. Several Prospects can belong to one Business; only one is ever contacted.
 _Avoid_: Company, partner, account
 
 **Thread**:

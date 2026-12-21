@@ -7,6 +7,7 @@ from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
 
+from outreach.addresses import AddressProblem, EmailAddress, read_address
 from outreach.model import Role
 
 #: The field holding a Prospect's free text, which only the Decider is ever shown.
@@ -39,16 +40,24 @@ class Prospect:
         return self.fields["business"]
 
     @property
+    def address(self) -> EmailAddress | AddressProblem:
+        """The one bare email address its email cell gives, as addresses.py reads it, or why
+        the cell gives none: it is blank, holds no address, or holds more than one."""
+        return read_address(self.fields["email"])
+
+    @property
     def email(self) -> str:
-        return self.fields["email"].strip()
+        """Its bare email address: what a Draft to it is addressed to. The cell as the list gave
+        it, trimmed, when it gives no one address, and then it is never drafted for."""
+        address = self.address
+        return str(address) if isinstance(address, EmailAddress) else self.fields["email"].strip()
 
     @property
     def domain(self) -> str | None:
-        """The lower-cased email domain, which identifies the Business. None without one."""
-        _, at, domain = self.email.rpartition("@")
-        if not at or not domain.strip():
-            return None
-        return domain.strip().lower()
+        """The lower-cased domain of its email address, which identifies the Business. None
+        when its email cell gives no one address."""
+        address = self.address
+        return address.domain if isinstance(address, EmailAddress) else None
 
 
 @dataclass(frozen=True)

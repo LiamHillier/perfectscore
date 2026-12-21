@@ -120,7 +120,7 @@ A Client is a folder under `clients/`. Nothing about any Client is in code, so a
 | `rules.toml` | `[columns]` maps field names to the Prospect list's column headings (`id`, `business` and `email` are required; `notes` is never shown to the Writer), then `[[field_rules]]`, `[[judgement_rules]]`, `[first_email] leave_out_facts`, `[draft_checks] promise_wording`, `[handoffs] topics` and `[stops] keywords`. [The example's](clients/perfect-score/rules.toml) comments explain each |
 | `identity.toml` | `name` exactly as it must appear, `sender_name`, `sign_off`, the exact `unsubscribe_line`, `first_email_subject`, and an optional `tagline` for the dashboard |
 | `fact-sheet.csv` | Columns `fact,detail`: the only source of answers |
-| `do-not-contact.csv` | Column `email_domain`, and optionally `added` |
+| `do-not-contact.csv` | Column `email_domain`, and optionally `added`. An entry may be a domain, `@domain` or an email address, and covers the domain's subdomains |
 | `inbox/YYYY-MM-DD/` | One folder per run date, holding any of `prospects.csv`, `replies.csv` (`thread,received_at,message`) and `fact-changes.csv` (`fact,new detail`). A folder named any other way, such as `20261230`, is not an inbox date, and no file in it is read |
 
 A run writes into the Client's folder: its memory (`memory.sqlite3`), its Outbox file (`outbox.jsonl`), a report per run (`reports/`) and an alert per stopped run (`alerts/`). Beside the folder, in `clients/`, is its lock file, `.<client>.lock` (see [One at a time](#one-at-a-time)). Git ignores all five. A run never changes a Client's input files.
@@ -198,11 +198,13 @@ Rules come in three kinds ([ADR 0001](docs/adr/0001-three-kinds-of-rule.md)):
 - **Field rules** are entries in `rules.toml`: a field, an operator from a fixed set (is one of, is not one of, in ranges, equals, is not empty), a value and a reason template. They are decided exactly in code, in file order. The first failure decides the skip, and every failure is stored.
 - **Judgement rules** are plain sentences in the same file. The Decider is given every one and names the one it applied, with a one-line reason.
 - **Guarantees** are code and hold for every Client, whatever its rules file says:
-  - A Business (identified by its email domain) is never Claimed or Contacted twice.
+  - A Business (identified by its email domain, a domain and its subdomains being one Business) is never Claimed or Contacted twice.
   - A Stop is permanent.
   - The do-not-contact list is honoured.
   - Only approval writes to the Outbox.
   - No Fact sheet means no Drafts.
+
+Code reads each Prospect's email cell into one bare address before any model is asked: a display name, angle brackets, quotes, a comment in brackets, `mailto:` and any `?query`, and a trailing dot are stripped. A cell that gives no address, or two, is refused rather than one picked. A Draft goes to the bare address.
 
 Every Draft also passes fixed **code checks**: it names the Client exactly as the identity spells it, carries the exact unsubscribe line, uses none of the rules file's promise wording, and asks for no customer's personal or credit details.
 

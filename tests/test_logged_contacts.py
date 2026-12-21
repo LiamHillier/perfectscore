@@ -284,3 +284,78 @@ def test_logging_a_contact_for_a_business_on_the_do_not_contact_list_is_refused(
     assert refused.value.reason == "Redcliffe Car Sales is on the do-not-contact list"
     with pytest.raises(NotFoundError):
         read_thread(perfect_score, "redcliffecars.example")
+
+
+@pytest.mark.parametrize(
+    "email",
+    [
+        "Sales <Sales@GCPrestige.example>",
+        "mailto:sales@gcprestige.example?subject=Hi",
+        "sales@gcprestige.example.",
+        "@GCPrestige.example",
+        "gcprestige.example",
+    ],
+)
+def test_a_logged_contact_is_identified_by_its_domain_however_the_address_is_written(
+    perfect_score: Path, email: str
+) -> None:
+    logged = log_contact(perfect_score, email, "Gold Coast Prestige Cars", "Met", CONTACTED_AT)
+
+    assert (logged.business.domain, logged.business.thread) == (
+        "gcprestige.example",
+        "gcprestige.example",
+    )
+
+
+def test_a_contact_naming_two_addresses_is_refused_and_changes_nothing(perfect_score: Path) -> None:
+    with pytest.raises(RefusedError) as refused:
+        log_contact(
+            perfect_score,
+            "sales@gcprestige.example; hello@northsidefinance.example",
+            "Gold Coast Prestige Cars",
+            "Met",
+            CONTACTED_AT,
+        )
+
+    assert refused.value.reason == (
+        'More than one email address in "sales@gcprestige.example; '
+        'hello@northsidefinance.example": log each alone'
+    )
+    assert list_threads(perfect_score) == []
+
+
+@pytest.mark.parametrize(
+    ("drafted", "email"),
+    [
+        ("sales@gcprestige.example", "sales@mail.gcprestige.example"),
+        ("sales@finance.gcprestige.example", "gcprestige.example"),
+    ],
+)
+def test_a_contact_at_a_business_already_contacted_at_its_domain_or_a_subdomain_is_refused(
+    perfect_score: Path, model: FakeModel, drafted: str, email: str
+) -> None:
+    prospects = perfect_score / "inbox" / "2026-12-21" / "prospects.csv"
+    text = prospects.read_text(encoding="utf-8")
+    prospects.write_text(text.replace("sales@gcprestige.example", drafted), encoding="utf-8")
+    run_day(perfect_score, DAY_1, model)
+    approve_all(perfect_score, APPROVED_AT)
+
+    with pytest.raises(RefusedError) as refused:
+        log_contact(perfect_score, email, "GC Prestige", "Called", CONTACTED_AT)
+
+    assert refused.value.reason == (
+        "Gold Coast Prestige Cars is already Contacted (Thread B-01): "
+        "a Business is never Claimed or Contacted twice"
+    )
+
+
+def test_a_contact_at_a_subdomain_of_a_domain_on_the_do_not_contact_list_is_refused(
+    perfect_score: Path,
+) -> None:
+    with pytest.raises(RefusedError) as refused:
+        log_contact(
+            perfect_score, "sales@mail.redcliffecars.example", "Redcliffe", "Hi", CONTACTED_AT
+        )
+
+    assert refused.value.reason == "Redcliffe is on the do-not-contact list"
+    assert list_threads(perfect_score) == []

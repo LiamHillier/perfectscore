@@ -15,6 +15,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
+from outreach.addresses import same_business
 from outreach.checks import without_unsubscribe_line
 from outreach.domain import (
     Alert,
@@ -358,9 +359,25 @@ def open_memory(client_folder: Path) -> Iterator[Memory]:
     path = client_folder / DATABASE_FILE
     with closing(sqlite3.connect(path, autocommit=True)) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
+        connection.create_function("same_business", 2, _same_business, deterministic=True)
         connection.executescript(_SCHEMA)
         _migrate(connection)
         yield Memory(connection)
+
+
+def _same_business(domain: str | None, other: str | None) -> bool:
+    """addresses.py's ``same_business``, as SQL asks it: a NULL domain is no Business's."""
+    return domain is not None and other is not None and same_business(domain, other)
+
+
+def _thread_at(domain: str | None, threads: dict[str, str]) -> str | None:
+    """The Thread of the Business an email domain is, from Thread by domain: its own, or the one
+    of a domain that is the same Business. None without a domain, or when no Business has one."""
+    if not domain:
+        return None
+    return threads.get(domain) or next(
+        (thread for known, thread in threads.items() if same_business(known, domain)), None
+    )
 
 
 def _migrate(connection: sqlite3.Connection) -> None:
@@ -1017,14 +1034,15 @@ class Memory:
         }
 
     def _thread_prospects(self, domain: str) -> tuple[ThreadProspect, ...]:
-        """Every Prospect of a Business in the order read, each with the last decision on it."""
+        """Every Prospect of a Business in the order read, each with the last decision on it:
+        those at its domain, and at one that is the same Business, such as a subdomain."""
         rows = self._db.execute(
             "SELECT p.run_date, p.fields, dec.item_kind, dec.item_id, dec.subject, dec.outcome,"
             " dec.rule, dec.reason, dec.failures FROM prospects p"
             " JOIN runs r ON r.run_date = p.run_date"
             " JOIN decisions dec ON dec.run_id = r.id AND dec.item_kind = ?"
             " AND dec.item_id = p.prospect_id"
-            " WHERE p.domain = ? ORDER BY p.rowid, dec.id",
+            " WHERE same_business(p.domain, ?) ORDER BY p.rowid, dec.id",
             (ItemKind.PROSPECT, domain),
         )
         found: dict[tuple[str, str], ThreadProspect] = {}
@@ -1297,7 +1315,7 @@ class Memory:
                 case ItemKind.PROSPECT:
                     prospect = prospects.get(decision.item_id)
                     domain = None if prospect is None else prospect.domain
-                    thread = threads.get(domain or "") or on_handoffs.get(key)
+                    thread = _thread_at(domain, threads) or on_handoffs.get(key)
                     shown = () if prospect is None else shown_fields(prospect)
                     rows.append(RunDecision(decision, thread, fields=shown))
                 case ItemKind.REPLY:

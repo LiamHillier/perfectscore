@@ -1,5 +1,10 @@
 """Rules: Field rules decided exactly in code, the Guarantees (see ADR 0001), and the keyword
-check that catches a Stop."""
+check that catches a Stop.
+
+The Guarantees find a Business by its email domain through :func:`business_of` and
+:func:`on_do_not_contact`, which ask addresses.py's ``same_business``: a domain and its subdomains
+are one Business, on the do-not-contact list, in a Stop, and when Claimed or Contacted.
+"""
 
 import re
 from collections.abc import Mapping, Sequence, Set
@@ -7,6 +12,7 @@ from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 
+from outreach.addresses import AddressProblem, EmailAddress, same_business
 from outreach.domain import (
     Business,
     BusinessState,
@@ -181,6 +187,9 @@ class SystemRule(StrEnum):
     """The names decisions carry when no Field rule decided them. The same for every Client."""
 
     NO_EMAIL = "No email address"
+    #: A Prospect's email cell holds more than one address, and which to write to is never
+    #: guessed.
+    SEVERAL_EMAILS = "More than one email address"
     DO_NOT_CONTACT = "Do-not-contact list"
     ONE_CONTACT_PER_BUSINESS = "One contact per Business"
     ALL_PASSED = "Passed all rules"
@@ -244,31 +253,43 @@ def check_prospects(
     do_not_contact: Set[str],
     businesses: Mapping[str, Business],
 ) -> list[Decision]:
-    """Decide each Prospect, in list order.
+    """Decide each Prospect, in list order, in code alone: no model is asked.
 
     The Client's Field rules run first, in file order, then the Guarantees, which hold for
-    every Client whatever its rules file says. The first failure decides the skip; all are
-    kept. ``do_not_contact`` holds lower-cased email domains; ``businesses`` holds every
-    Business already drafted for, by domain.
+    every Client whatever its rules file says: an email cell giving no one address is refused,
+    as is a Business on the do-not-contact list, Suppressed, already Claimed or Contacted, or
+    with an earlier Prospect in the list. The first failure decides the skip; all are kept.
+
+    ``do_not_contact`` holds lower-cased email domains; ``businesses`` holds every Business
+    already drafted for, by domain. A domain and its subdomains are one Business.
     """
-    first_of_business: dict[str, Prospect] = {}
+    first_of_business: list[tuple[str, Prospect]] = []
     decisions = []
     for prospect in prospects:
+        address = prospect.address
+        domain = address.domain if isinstance(address, EmailAddress) else None
         failures = [
             failure for rule in field_rules if (failure := rule.failure(prospect)) is not None
         ]
-        domain = prospect.domain
-        if domain is None:
+        if address is AddressProblem.SEVERAL:
+            failures.append(
+                RuleFailure(
+                    SystemRule.SEVERAL_EMAILS,
+                    f'"{prospect.fields["email"].strip()}" holds more than one email address; '
+                    "which to write to is never guessed",
+                )
+            )
+        elif domain is None:
             failures.append(
                 RuleFailure(SystemRule.NO_EMAIL, "No email address to identify the Business by")
             )
         else:
-            if domain in do_not_contact:
+            if on_do_not_contact(domain, do_not_contact):
                 failures.append(
                     RuleFailure(SystemRule.DO_NOT_CONTACT, "On the do-not-contact list")
                 )
-            first = first_of_business.setdefault(domain, prospect)
-            if (known := businesses.get(domain)) is not None and (
+            first = next((p for d, p in first_of_business if same_business(d, domain)), None)
+            if (known := business_of(domain, businesses)) is not None and (
                 known.state is BusinessState.SUPPRESSED
             ):
                 reason = f"Same Business as {known.thread}, Suppressed by a Stop"
@@ -280,25 +301,49 @@ def check_prospects(
                         f"Same Business as {known.thread}, already {known.state.capitalize()}",
                     )
                 )
-            elif first is not prospect:
+            elif first is not None:
                 failures.append(
                     RuleFailure(SystemRule.ONE_CONTACT_PER_BUSINESS, f"Same Business as {first.id}")
                 )
+            if first is None:
+                first_of_business.append((domain, prospect))
         decisions.append(_decision(prospect, tuple(failures)))
     return decisions
+
+
+def business_of(domain: str, businesses: Mapping[str, Business]) -> Business | None:
+    """The Business memory holds that an email domain is: one whose domain is the same Business
+    (addresses.py's ``same_business``), a Suppressed one first, then the domain's own record.
+    None when memory holds none. ``businesses`` holds every Business drafted for or contacted,
+    by domain."""
+    same = [business for business in businesses.values() if same_business(business.domain, domain)]
+    return next(
+        (business for business in same if business.state is BusinessState.SUPPRESSED),
+        businesses.get(domain) or next(iter(same), None),
+    )
+
+
+def on_do_not_contact(domain: str, do_not_contact: Set[str]) -> bool:
+    """Whether an email domain's Business is on the do-not-contact list: the list names the
+    domain, a domain it is a subdomain of, or one of its subdomains. ``do_not_contact`` holds
+    lower-cased email domains."""
+    return domain in do_not_contact or any(
+        same_business(domain, listed) for listed in do_not_contact
+    )
 
 
 def contact_refusal(business: Business, do_not_contact: Set[str]) -> str | None:
     """Why the Guarantees forbid contacting a Business now, in one line; None if they don't.
 
     Approval asks this again at the moment of approval, so a Business Suppressed since its
-    Draft was queued is never contacted. ``do_not_contact`` holds lower-cased email domains.
+    Draft was queued is never contacted. ``do_not_contact`` holds lower-cased email domains, and
+    each covers its subdomains and the domains it is a subdomain of (:func:`on_do_not_contact`).
     Memory holds the Stop again as a backstop (the trigger ``a_stop_is_permanent`` in
     memory.py), refusing any write that would lift it.
     """
     if business.state is BusinessState.SUPPRESSED:
         return f"{business.name} is Suppressed: it asked not to be contacted"
-    if business.domain in do_not_contact:
+    if on_do_not_contact(business.domain, do_not_contact):
         return f"{business.name} is on the do-not-contact list"
     return None
 
@@ -309,12 +354,16 @@ def logged_contact_refusal(
     """Why the Guarantees forbid logging a contact made outside the pipeline with a Business, in
     one line; None if they don't.
 
-    ``known`` is the Business as memory holds it, None when it was never drafted for or
-    contacted. A Business already Claimed or Contacted is never Claimed or Contacted twice; a
-    Suppressed one, or one on the do-not-contact list, is never contacted.
+    ``known`` is the Business as memory holds it (:func:`business_of`), None when it was never
+    drafted for or contacted. A Business already Claimed or Contacted is never Claimed or
+    Contacted twice; a Suppressed one, or one on the do-not-contact list, is never contacted.
     """
     if known is None:
-        return f"{name} is on the do-not-contact list" if domain in do_not_contact else None
+        return (
+            f"{name} is on the do-not-contact list"
+            if on_do_not_contact(domain, do_not_contact)
+            else None
+        )
     if (refusal := contact_refusal(known, do_not_contact)) is not None:
         return refusal
     return (
@@ -349,11 +398,12 @@ def closure(
 ) -> str | None:
     """Why a later list says a Business no longer holds, in one line; None if it doesn't.
 
-    It does when a row of the list at the Business fails a Field rule about the Business
-    itself (one marked as withdrawing a queued Draft), such as whether it still trades.
+    It does when a row of the list at the Business (at its domain or one that is the same
+    Business) fails a Field rule about the Business itself (one marked as withdrawing a queued
+    Draft), such as whether it still trades.
     """
     for prospect in prospects:
-        if prospect.domain != business.domain:
+        if prospect.domain is None or not same_business(prospect.domain, business.domain):
             continue
         for rule in field_rules:
             if rule.withdraws_queued_draft and (failure := rule.failure(prospect)) is not None:
