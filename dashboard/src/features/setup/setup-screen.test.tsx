@@ -22,12 +22,20 @@ const setup: Schemas['Setup'] = {
     body: '# Writing for Tidewater\n\nKeep it short. Never quote a rate.',
   },
   rules: {
+    columns: [
+      { field: 'id', column: 'ref' },
+      { field: 'business', column: 'company' },
+      { field: 'email', column: 'mail' },
+      { field: 'category', column: 'category' },
+      { field: 'pcode', column: 'pcode' },
+    ],
     field_rules: [
       {
         name: 'Agents only',
         field: 'category',
         operator: 'is one of',
         value: ['real estate agent', 'conveyancer'],
+        reason: 'Category is {value}',
         withdraws_queued_draft: true,
       },
       {
@@ -35,11 +43,20 @@ const setup: Schemas['Setup'] = {
         field: 'pcode',
         operator: 'in ranges',
         value: ['3000-3207', '3800-3810'],
+        reason: 'Postcode {value} is outside Melbourne',
         withdraws_queued_draft: true,
       },
-      { name: 'Has an email', field: 'mail', operator: 'is not empty', value: null, withdraws_queued_draft: false },
+      {
+        name: 'Has an email',
+        field: 'email',
+        operator: 'is not empty',
+        value: null,
+        reason: 'No email',
+        withdraws_queued_draft: false,
+      },
     ],
     judgement_rules: ['Skip an agency that sells only commercial property.'],
+    first_email_leaves_out: ['Turnaround'],
     handoff_topics: ['rates', 'exclusivity'],
     stop_keywords: ['no thanks'],
     promise_wording: ['lowest rate'],
@@ -91,7 +108,7 @@ function answer(body: Schemas['Setup']) {
   })
 }
 
-test('Setup shows what the pipeline works from', async () => {
+test('Setup shows what the pipeline works from, with Edit on every part but the Guarantees', async () => {
   answer(setup)
 
   renderApp('/clients/tidewater/setup')
@@ -102,12 +119,16 @@ test('Setup shows what the pipeline works from', async () => {
   expect(screen.getByText('Rules and identity files are valid')).toBeInTheDocument()
 
   const rules = screen.getByRole('region', { name: 'Rules' })
-  const fieldRules = within(rules).getAllByRole('row').slice(1)
+  const fieldRules = within(within(rules).getByRole('table', { name: 'Field rules' }))
+    .getAllByRole('row')
+    .slice(1)
   expect(fieldRules.map((row) => row.textContent)).toEqual([
     '1Agents onlycategoryis one ofreal estate agent, conveyancerYes',
     '2Melbournepcodein ranges3000 to 3207, 3800 to 3810Yes',
-    '3Has an emailmailis not emptyNo',
+    '3Has an emailemailis not emptyNo',
   ])
+  expect(within(rules).getByText('pcode', { selector: 'dt' })).toBeInTheDocument()
+  expect(within(rules).getByText('Turnaround')).toBeInTheDocument()
   expect(within(rules).getByRole('columnheader', { name: 'Withdraws a waiting Draft' })).toBeInTheDocument()
   expect(within(rules).getByText('Skip an agency that sells only commercial property.')).toBeInTheDocument()
   expect(within(rules).getByText('Fixed in code for every Client')).toBeInTheDocument()
@@ -147,8 +168,8 @@ test('Setup shows what the pipeline works from', async () => {
   expect(within(words).getByText('no thanks')).toBeInTheDocument()
   expect(within(words).getByText('lowest rate')).toBeInTheDocument()
 
-  // Nothing can be typed until an Edit opens its section's form. The rules, the Skill and the
-  // identity are changed in their files. (The top bar's simulation control is on every screen.)
+  // Nothing can be typed until an Edit opens its section's form. (The top bar's simulation
+  // control is on every screen.)
   const page = screen.getByRole('main')
   const simulation = within(page).getByRole('region', { name: 'Simulation' })
   expect(
@@ -156,7 +177,7 @@ test('Setup shows what the pipeline works from', async () => {
       .getAllByRole('button')
       .filter((button) => !simulation.contains(button))
       .map((button) => button.textContent),
-  ).toEqual(['Edit', 'Edit', 'Add a date', 'Show less'])
+  ).toEqual(['Edit', 'Edit', 'Edit', 'Add a date', 'Edit', 'Show less', 'Edit', 'Edit'])
   expect(within(page).queryByRole('textbox')).not.toBeInTheDocument()
 })
 

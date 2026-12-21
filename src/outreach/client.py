@@ -93,8 +93,8 @@ class Rules:
     field_rules: tuple[FieldRule, ...]
     #: Plain sentences the Decider applies, in file order.
     judgement_rules: tuple[str, ...]
-    #: Names of Facts the Writer is never shown when it writes a first email.
-    first_email_leaves_out: frozenset[str]
+    #: Names of Facts the Writer is never shown when it writes a first email, in file order.
+    first_email_leaves_out: tuple[str, ...]
     #: Phrases no Draft may use, because they promise what the Client cannot.
     promise_wording: tuple[str, ...]
     #: Words and phrases that make a reply a Stop, caught in code before any model is asked.
@@ -174,6 +174,37 @@ def read_skill(folder: Path) -> Skill:
 def read_rules(folder: Path) -> Rules:
     """The Client's rules file, validated. Raises ClientFolderError naming the problem."""
     return _load_rules(folder / RULES_FILE)
+
+
+# The same readers on text not yet written, so a file can be checked exactly as a run would read
+# it before it replaces the one at ``path``. Each raises ClientFolderError naming ``path``.
+
+
+def parse_identity(text: str, path: Path) -> Identity:
+    """An identity file's text, read as :func:`read_identity` reads the file at ``path``."""
+    return _validate(Identity, _parse_toml(text, path), path)
+
+
+def parse_rules(text: str, path: Path) -> Rules:
+    """A rules file's text, read as :func:`read_rules` reads the file at ``path``."""
+    return _rules_from(_parse_toml(text, path), path)
+
+
+def parse_skill(text: str, path: Path) -> Skill:
+    """A Skill file's text, read as :func:`read_skill` reads the file at ``path``."""
+    return _parse_skill(text, path)
+
+
+def replace_file(path: Path, text: str) -> None:
+    """Write ``text`` to ``path`` whole and exactly as given, or leave the file as it was: it is
+    written beside the file first and then renamed over it, so nothing ever reads it
+    half-written."""
+    written = path.with_name(f"{path.name}.saving")
+    try:
+        written.write_text(text, encoding="utf-8", newline="")
+        written.replace(path)
+    finally:
+        written.unlink(missing_ok=True)
 
 
 @dataclass(frozen=True)
@@ -511,7 +542,11 @@ class _RulesFile(BaseModel):
 
 
 def _load_rules(path: Path) -> Rules:
-    parsed = _validate(_RulesFile, _read_toml(path), path)
+    return _rules_from(_read_toml(path), path)
+
+
+def _rules_from(data: dict[str, Any], path: Path) -> Rules:
+    parsed = _validate(_RulesFile, data, path)
     missing = [name for name in REQUIRED_FIELDS if name not in parsed.columns]
     if missing:
         raise ClientFolderError(path, f"[columns] must map {', '.join(missing)}")
@@ -519,7 +554,7 @@ def _load_rules(path: Path) -> Rules:
         columns=parsed.columns,
         field_rules=tuple(_field_rule(entry, parsed.columns, path) for entry in parsed.field_rules),
         judgement_rules=tuple(entry.rule for entry in parsed.judgement_rules),
-        first_email_leaves_out=frozenset(parsed.first_email.leave_out_facts),
+        first_email_leaves_out=tuple(parsed.first_email.leave_out_facts),
         promise_wording=tuple(parsed.draft_checks.promise_wording),
         stop_keywords=tuple(parsed.stops.keywords),
         handoff_topics=tuple(parsed.handoffs.topics),
@@ -557,6 +592,13 @@ def _read_toml(path: Path) -> dict[str, Any]:
         raise ClientFolderError(path, f"not valid TOML: {error}") from None
 
 
+def _parse_toml(text: str, path: Path) -> dict[str, Any]:
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise ClientFolderError(path, f"not valid TOML: {error}") from None
+
+
 def _validate[M: BaseModel](model: type[M], data: dict[str, Any], path: Path) -> M:
     try:
         return model.model_validate(data)
@@ -577,10 +619,14 @@ _SKILL_NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 def _read_skill(path: Path) -> Skill:
     """A Skill file: frontmatter giving its name and description, then its body."""
     try:
-        text = path.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+        text = path.read_text(encoding="utf-8-sig")
     except FileNotFoundError:
         raise ClientFolderError(path, "file is missing") from None
-    match = _SKILL_FILE.fullmatch(text)
+    return _parse_skill(text, path)
+
+
+def _parse_skill(text: str, path: Path) -> Skill:
+    match = _SKILL_FILE.fullmatch(text.replace("\r\n", "\n"))
     if match is None:
         raise ClientFolderError(path, "must start with frontmatter between '---' lines")
     frontmatter = {

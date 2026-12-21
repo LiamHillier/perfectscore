@@ -227,6 +227,57 @@ export function useStartOver(client: string) {
   })
 }
 
+/**
+ * Save the Client's rules file from the rules given. The API checks it as a run reads it and
+ * refuses one that fails with the run's message, or any save while a run is going.
+ */
+export function useSaveRules(client: string) {
+  const refresh = useRefresh(client)
+  return useMutation({
+    mutationFn: async (rules: Schemas['SetupRules']) => {
+      unwrap(
+        await api.POST('/api/clients/{client}/setup/rules', {
+          params: { path: { client } },
+          body: rules,
+        }),
+      )
+    },
+    onSettled: refresh,
+  })
+}
+
+/** Save the Client's identity file. A blank required line is refused with the run's message. */
+export function useSaveIdentity(client: string) {
+  const refresh = useRefresh(client)
+  return useMutation({
+    mutationFn: async (identity: Schemas['SetupIdentity']) => {
+      unwrap(
+        await api.POST('/api/clients/{client}/setup/identity', {
+          params: { path: { client } },
+          body: identity,
+        }),
+      )
+    },
+    onSettled: refresh,
+  })
+}
+
+/** Save the Client's Skill file. One the Writer could not load is refused with the reason. */
+export function useSaveSkill(client: string) {
+  const refresh = useRefresh(client)
+  return useMutation({
+    mutationFn: async (skill: Schemas['Skill']) => {
+      unwrap(
+        await api.POST('/api/clients/{client}/setup/skill', {
+          params: { path: { client } },
+          body: skill,
+        }),
+      )
+    },
+    onSettled: refresh,
+  })
+}
+
 /** Close an open Hand-off with a note. No email is drafted. */
 export function useResolveHandoff(client: string) {
   const refresh = useRefresh(client)

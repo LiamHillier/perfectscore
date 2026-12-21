@@ -7,9 +7,10 @@ returns what it returns; nothing here decides anything. Approval, editing and dr
 Hand-off read the clock and pass the time to the core; drafting, and a run the simulation
 starts, ask the real model, set up from the environment file, read each time they ask. Running
 the last date again without the Fact sheet asks no model, so it needs no model settings. A run's
-date is always the Client's next inbox date, never the clock. No endpoint changes a rule or a
-setting; a Client's data files (the Fact sheet, the do-not-contact list and the inbox dates'
-files) are changed only through the core, which checks each change as a run would read it.
+date is always the Client's next inbox date, never the clock. No endpoint reads or changes a
+setting. A Client's rules, identity, Skill and data files (the Fact sheet, the do-not-contact
+list and the inbox dates' files) are changed only through the core, which checks each change as
+a run would read it.
 
 Everything outside ``/api`` is the dashboard's built files (``dashboard/dist``), with any other
 path answered by its ``index.html``, so a deep link opens the right screen.
@@ -53,7 +54,10 @@ from outreach import (
     Settings,
     SettingsError,
     Setup,
+    SetupIdentity,
+    SetupRules,
     Simulation,
+    Skill,
     Thread,
     ThreadSummary,
     approve,
@@ -79,7 +83,10 @@ from outreach import (
     run_next_date,
     save_do_not_contact_list,
     save_fact_sheet,
+    save_identity,
     save_inbox_date,
+    save_rules,
+    save_skill,
     start_over,
     usage_outside_runs,
 )
@@ -242,6 +249,7 @@ _DRAFTING: dict[int | str, dict[str, Any]] = {
     503: {"model": Problem},
 }
 _RUNNING: dict[int | str, dict[str, Any]] = {**_REFUSED, 503: {"model": Problem}}
+_SAVING: dict[int | str, dict[str, Any]] = {**_REFUSED, 422: {"model": Problem}}
 
 _api = APIRouter(prefix="/api")
 
@@ -301,8 +309,8 @@ def get_run_decisions(folder: ClientFolder, run_id: int) -> list[RunDecision]:
 
 @_api.get("/clients/{client}/setup", responses=_NOT_FOUND)
 def get_setup(folder: ClientFolder) -> Setup:
-    """What the pipeline works from, read fresh from the Client's folder. Read-only: nothing
-    here changes a rule, the Skill, the Fact sheet or a setting, and no secret is returned."""
+    """What the pipeline works from, read fresh from the Client's folder, with the rules in the
+    shape the Setup forms edit. Reading changes nothing, and no secret is returned."""
     return read_setup(folder)
 
 
@@ -334,6 +342,30 @@ def save_an_inbox_date(folder: ClientFolder, run_date: date, saved: InboxDateFil
     date a run has decided from, a new date with no file, and a save while a run is going are
     409. Each changes nothing."""
     save_inbox_date(folder, run_date, saved.files)
+
+
+@_api.post("/clients/{client}/setup/rules", status_code=204, responses=_SAVING)
+def save_the_rules(folder: ClientFolder, rules: SetupRules) -> None:
+    """Write the Client's rules file from the rules given, with its explanatory comments. One the
+    run's reader refuses is 422, with the path and cause a run would stop with; a save while a
+    run is going is 409. Either way nothing is written."""
+    save_rules(folder, rules)
+
+
+@_api.post("/clients/{client}/setup/identity", status_code=204, responses=_SAVING)
+def save_the_identity(folder: ClientFolder, identity: SetupIdentity) -> None:
+    """Write the Client's identity file from the lines given, with its explanatory comments. A
+    blank required line is 422, with the path and cause a run would stop with; a save while a
+    run is going is 409. Either way nothing is written."""
+    save_identity(folder, identity)
+
+
+@_api.post("/clients/{client}/setup/skill", status_code=204, responses=_SAVING)
+def save_the_skill(folder: ClientFolder, skill: Skill) -> None:
+    """Write the Client's Skill file from the name, description and body given. One the run's
+    reader refuses is 422, with the path and cause a run would stop with; a save while a run is
+    going is 409. Either way nothing is written."""
+    save_skill(folder, skill)
 
 
 @_api.post("/clients/{client}/drafts/approve-all", responses=_NOT_FOUND)

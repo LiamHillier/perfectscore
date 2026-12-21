@@ -34,6 +34,7 @@ from outreach.client import (
     read_inbox_dates,
     read_inbox_files,
     read_rules,
+    replace_file,
 )
 from outreach.domain import RefusedError, RunStatus
 from outreach.memory import DATABASE_FILE
@@ -229,7 +230,7 @@ def _make(folder: Path, changes: Mapping[Path, str | None]) -> None:
             (folder / file).unlink(missing_ok=True)
         else:
             (folder / file).parent.mkdir(parents=True, exist_ok=True)
-            _write(folder / file, text)
+            replace_file(folder / file, text)
 
 
 @contextmanager
@@ -246,10 +247,3 @@ def _staged(client_folder: Path) -> Iterator[Path]:
             raise ClientFolderError(
                 client_folder / error.path.relative_to(staged), error.cause
             ) from None
-
-
-def _write(path: Path, text: str) -> None:
-    """Write a file whole, exactly as given, so it is never left half-written."""
-    saving = path.with_name(f"{path.name}.saving")
-    saving.write_text(text, encoding="utf-8", newline="")
-    saving.replace(path)

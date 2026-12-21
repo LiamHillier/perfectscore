@@ -21,7 +21,7 @@ notes = "notes"
 #   name      what the rule is called in decisions and reports
 #   field     a field named in [columns] above
 #   operator  one of: "is one of", "is not one of", "in ranges", "equals", "is not empty"
-#   value     a list for "is one of", "is not one of" and "in ranges" (ranges like "4000-4299",
+#   value     a list for "is one of", "is not one of" and "in ranges" (ranges like "1000-1999",
 #             both ends included); one value for "equals"; none for "is not empty".
 #             Text is compared ignoring case and surrounding space.
 #   reason    the one-line reason for a skip; {value} becomes the Prospect's value for the field

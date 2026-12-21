@@ -18,8 +18,10 @@ const setup: Schemas['Setup'] = {
   },
   skill: { name: 'tidewater-referrals', description: 'How Tidewater writes.', body: 'Keep it short.' },
   rules: {
+    columns: [],
     field_rules: [],
     judgement_rules: [],
+    first_email_leaves_out: [],
     handoff_topics: ['rates'],
     stop_keywords: ['no thanks'],
     promise_wording: [],

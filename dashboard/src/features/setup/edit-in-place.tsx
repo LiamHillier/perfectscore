@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { useClient } from '@/lib/queries'
 
 /**
  * Editing a Setup section in place: Edit opens the section's form where it stands; Save and
@@ -62,4 +63,44 @@ export function refusalText(error: Error, client: string): string {
   const message = error.message
   const folder = new RegExp(`^.*?[\\\\/]${client.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\\\/]`)
   return message.replace(folder, '')
+}
+
+/** A save the API may refuse, with the one-line reason it gives. */
+interface Save<T> {
+  mutate: (value: T, options: { onSuccess: () => void; onError: (error: Error) => void }) => void
+  isPending: boolean
+}
+
+/**
+ * A form opened in place over a part's saved value: the value being edited (null while the
+ * section shows what is saved) and why the last save was refused. A refused save keeps the
+ * person's input; a save that works closes the form, and the save itself refreshes every read.
+ */
+export function useEditInPlace<T>(save: Save<T>) {
+  const client = useClient()
+  const [editing, setEditing] = useState<T | null>(null)
+  const [refusal, setRefusal] = useState<string>()
+  const close = () => {
+    setEditing(null)
+    setRefusal(undefined)
+  }
+  return {
+    editing,
+    refusal,
+    pending: save.isPending,
+    open: (value: T) => {
+      setEditing(value)
+      setRefusal(undefined)
+    },
+    change: setEditing,
+    cancel: close,
+    save: (value: T) => {
+      if (save.isPending) return
+      setRefusal(undefined)
+      save.mutate(value, {
+        onSuccess: close,
+        onError: (error) => setRefusal(refusalText(error, client)),
+      })
+    },
+  }
 }

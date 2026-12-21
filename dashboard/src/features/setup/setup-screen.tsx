@@ -5,18 +5,20 @@ import { Scroll } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import { Pill } from '@/components/ui/pill'
 import { longDate, sentence } from '@/lib/format'
-import { clientQueries, useClient } from '@/lib/queries'
+import { clientQueries, useClient, useSaveIdentity, useSaveRules, useSaveSkill } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
 import { DoNotContactEditor, FactSheetEditor, InboxDaysSection } from './data-files'
-import { EditButton } from './edit-in-place'
+import { EditButton, SaveBar, useEditInPlace } from './edit-in-place'
+import { IdentityForm, type Rules, RulesForm, SkillForm, WordsForm } from './forms'
 import { Section, TABLE, TD, TH } from './section'
 import { partName, problemWith, ruleValue, type Setup, type SetupProblem, validity } from './setup'
 
 /**
  * Setup: what the pipeline works from for this Client, read from its folder each time the screen
- * loads. The Fact sheet, the do-not-contact list and the inbox days are edited in place; the rest
- * is changed in its file. It scrolls as one page under the top bar.
+ * loads. Every part but the Guarantees is edited in place: the rules, the identity and the Skill in
+ * forms, the Fact sheet, the do-not-contact list and the inbox days as their files. Each save
+ * writes the Client's file, checked as a run reads it. It scrolls as one page under the top bar.
  */
 export function SetupScreen() {
   const client = useClient()
@@ -31,8 +33,8 @@ export function SetupScreen() {
             <h1 className="serif m-0 text-34">Setup</h1>
             <p className="mt-1.5 mb-0 max-w-[720px] text-14 text-fg-secondary">
               What the pipeline works from for this Client. It is read from the Client's folder each
-              time this screen loads. Edit the Fact sheet, the never-contact list and the inbox days
-              here; change anything else in its file. The next run uses the new value.
+              time this screen loads. Edit a part here, or change it in its file; the next run uses
+              the new value.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -93,6 +95,37 @@ function NotShown({ problem, children }: { problem: SetupProblem; children?: Rea
   )
 }
 
+/** A section's form, opened in place where the section's content stood, with Save and Cancel. */
+function EditForm({
+  edit,
+  onSave,
+  children,
+}: {
+  edit: { refusal: string | undefined; pending: boolean; cancel: () => void }
+  onSave: () => void
+  children: ReactNode
+}) {
+  return (
+    <div className="flex flex-col gap-5 px-5 pb-5">
+      {children}
+      <div className="border-t border-line pt-3.5">
+        <SaveBar
+          note="Saving checks the file as a run reads it. The next run uses it; earlier runs keep their decisions."
+          refusal={edit.refusal}
+          pending={edit.pending}
+          onCancel={edit.cancel}
+          onSave={onSave}
+        />
+      </div>
+    </div>
+  )
+}
+
+/** The Fact names a first email can leave out: the Fact sheet's, when it can be read. */
+function factNames(setup: Setup): string[] {
+  return setup.fact_sheet?.facts.map((fact) => fact.name) ?? []
+}
+
 function SubHeading({ title, note, children }: { title: string; note: string; children?: ReactNode }) {
   return (
     <div className="flex flex-col gap-0.5">
@@ -103,12 +136,27 @@ function SubHeading({ title, note, children }: { title: string; note: string; ch
   )
 }
 
+/** What the Rules form edits; the rest of the rules file is the Words and topics form's. */
+function rulesPart({ columns, field_rules, judgement_rules, first_email_leaves_out }: Rules) {
+  return { columns, field_rules, judgement_rules, first_email_leaves_out }
+}
+
 function RulesSection({ setup }: { setup: Setup }) {
   const problem = problemWith(setup, 'rules')
+  const edit = useEditInPlace(useSaveRules(useClient()))
+  const { rules } = setup
   return (
-    <Section label="Rules" note="From the rules file">
-      {setup.rules === null ? (
+    <Section
+      label="Rules"
+      note="From the rules file"
+      action={rules && !edit.editing && <EditButton onClick={() => edit.open(rules)} />}
+    >
+      {rules === null ? (
         problem && <NotShown problem={problem} />
+      ) : edit.editing ? (
+        <EditForm edit={edit} onSave={() => edit.editing && edit.save({ ...rules, ...rulesPart(edit.editing) })}>
+          <RulesForm value={edit.editing} onChange={edit.change} factNames={factNames(setup)} />
+        </EditForm>
       ) : (
         <>
           <div className="px-5 pb-2.5">
@@ -118,7 +166,7 @@ function RulesSection({ setup }: { setup: Setup }) {
             />
           </div>
           <div className="overflow-x-auto border-y border-line-subtle">
-            <table className={cn(TABLE, 'min-w-[680px]')}>
+            <table aria-label="Field rules" className={cn(TABLE, 'min-w-[680px]')}>
               <thead>
                 <tr>
                   <th scope="col" className={cn(TH, 'w-[5%]')}>
@@ -142,14 +190,14 @@ function RulesSection({ setup }: { setup: Setup }) {
                 </tr>
               </thead>
               <tbody>
-                {setup.rules.field_rules.length === 0 && (
+                {rules.field_rules.length === 0 && (
                   <tr>
                     <td colSpan={6} className={cn(TD, 'text-fg-muted')}>
                       The rules file has no Field rules.
                     </td>
                   </tr>
                 )}
-                {setup.rules.field_rules.map((rule, index) => (
+                {rules.field_rules.map((rule, index) => (
                   <tr key={`${index}-${rule.name}`}>
                     <td className={cn(TD, 'text-fg-muted tabular-nums')}>{index + 1}</td>
                     <th scope="row" className={cn(TD, 'font-medium text-ink')}>
@@ -169,15 +217,39 @@ function RulesSection({ setup }: { setup: Setup }) {
               title="Judgement rules"
               note="Plain sentences the Decider applies to every Prospect that passes the Field rules."
             />
-            {setup.rules.judgement_rules.length === 0 ? (
+            {rules.judgement_rules.length === 0 ? (
               <p className="m-0 text-13 text-fg-muted">The rules file has no Judgement rules.</p>
             ) : (
               <ol className="mt-1 mb-0 list-decimal pl-5 text-14 text-fg-body">
-                {setup.rules.judgement_rules.map((rule) => (
+                {rules.judgement_rules.map((rule) => (
                   <li key={rule}>{rule}</li>
                 ))}
               </ol>
             )}
+          </div>
+          <div className="flex flex-col gap-2 border-b border-line-subtle px-5 py-[18px]">
+            <SubHeading
+              title="Columns"
+              note="Which column of the Prospect list holds each field the rules use."
+            />
+            <dl className="mt-1 mb-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 font-mono text-12">
+              {rules.columns.map((mapped) => (
+                <div key={mapped.field} className="contents">
+                  <dt className="text-fg-secondary">{mapped.field}</dt>
+                  <dd className="m-0 [overflow-wrap:anywhere] text-ink">{mapped.column}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+          <div className="flex flex-col gap-2 border-b border-line-subtle px-5 py-[18px]">
+            <SubHeading
+              title="First emails leave out"
+              note="Facts the Writer is never shown for a first email."
+            >
+              <div className="mt-1.5">
+                <Chips items={rules.first_email_leaves_out} none="Every Fact can be used." />
+              </div>
+            </SubHeading>
           </div>
         </>
       )}
@@ -349,11 +421,22 @@ function SkillSection({ setup }: { setup: Setup }) {
   const [whole, setWhole] = useState(false)
   const bodyId = useId()
   const problem = problemWith(setup, 'skill')
+  const edit = useEditInPlace(useSaveSkill(useClient()))
   const { skill } = setup
   return (
-    <Section label="Skill" note="SKILL.md" mono className="pb-5">
+    <Section
+      label="Skill"
+      note="SKILL.md"
+      mono
+      className={edit.editing ? undefined : 'pb-5'}
+      action={skill && !edit.editing && <EditButton onClick={() => edit.open(skill)} />}
+    >
       {skill === null ? (
         problem && <NotShown problem={problem} />
+      ) : edit.editing ? (
+        <EditForm edit={edit} onSave={() => edit.editing && edit.save(edit.editing)}>
+          <SkillForm value={edit.editing} onChange={edit.change} />
+        </EditForm>
       ) : (
         <div className="flex flex-col gap-3.5 px-5">
           <Details
@@ -390,11 +473,21 @@ function SkillSection({ setup }: { setup: Setup }) {
 
 function IdentitySection({ setup }: { setup: Setup }) {
   const problem = problemWith(setup, 'identity')
+  const edit = useEditInPlace(useSaveIdentity(useClient()))
   const { identity } = setup
   return (
-    <Section label="Identity" note="From the identity file" className="pb-5">
+    <Section
+      label="Identity"
+      note="From the identity file"
+      className={edit.editing ? undefined : 'pb-5'}
+      action={identity && !edit.editing && <EditButton onClick={() => edit.open(identity)} />}
+    >
       {identity === null ? (
         problem && <NotShown problem={problem} />
+      ) : edit.editing ? (
+        <EditForm edit={edit} onSave={() => edit.editing && edit.save(edit.editing)}>
+          <IdentityForm value={edit.editing} onChange={edit.change} />
+        </EditForm>
       ) : (
         <div className="flex flex-col gap-3.5 px-5">
           <Details
@@ -417,12 +510,18 @@ function IdentitySection({ setup }: { setup: Setup }) {
   )
 }
 
-function Chips({ items, mono = false, shown = (item) => item }: {
+function Chips({
+  items,
+  mono = false,
+  shown = (item) => item,
+  none = 'None in the rules file.',
+}: {
   items: string[]
   mono?: boolean
   shown?: (item: string) => string
+  none?: string
 }) {
-  if (items.length === 0) return <p className="m-0 text-13 text-fg-muted">None in the rules file.</p>
+  if (items.length === 0) return <p className="m-0 text-13 text-fg-muted">{none}</p>
   return (
     <div className="flex flex-wrap gap-1.5">
       {items.map((item) => (
@@ -440,13 +539,28 @@ function Chips({ items, mono = false, shown = (item) => item }: {
   )
 }
 
+/** What the Words and topics form edits; the rest of the rules file is the Rules form's. */
+function wordsPart({ handoff_topics, stop_keywords, promise_wording }: Rules) {
+  return { handoff_topics, stop_keywords, promise_wording }
+}
+
 function WordsSection({ setup }: { setup: Setup }) {
   const problem = problemWith(setup, 'rules')
+  const edit = useEditInPlace(useSaveRules(useClient()))
   const { rules } = setup
   return (
-    <Section label="Words and topics" note="From the rules file" className="pb-5">
+    <Section
+      label="Words and topics"
+      note="From the rules file"
+      className={edit.editing ? undefined : 'pb-5'}
+      action={rules && !edit.editing && <EditButton onClick={() => edit.open(rules)} />}
+    >
       {rules === null ? (
         problem && <NotShown problem={problem} />
+      ) : edit.editing ? (
+        <EditForm edit={edit} onSave={() => edit.editing && edit.save({ ...rules, ...wordsPart(edit.editing) })}>
+          <WordsForm value={edit.editing} onChange={edit.change} />
+        </EditForm>
       ) : (
         <div className="flex flex-col gap-[18px] px-5">
           <SubHeading
