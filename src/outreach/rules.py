@@ -344,7 +344,7 @@ def _plain(text: str) -> str:
 
 
 #: The header a mail program writes over the text it quotes, such as "On Mon, 21 Dec 2026 at
-#: 16:30, Perfect Score <hello@perfectscore.example> wrote:".
+#: 16:30, Sam Lee <sam@example.com> wrote:".
 _QUOTE_HEADER = re.compile(r"On\s.*,.*\swrote:", re.IGNORECASE)
 #: The line Outlook writes over the whole message a reply quotes.
 _ORIGINAL_MESSAGE = re.compile(r"-{2,}\s*Original Message\s*-{2,}", re.IGNORECASE)
@@ -360,8 +360,8 @@ def own_words(message: str) -> str:
     """The sender's own words in a reply: its message without the text it quotes.
 
     Left out are every line starting with ">", as mail programs mark a quoted line; each quote
-    header line, "On <date>, <someone> wrote:" (such as "On Mon, 21 Dec 2026 at 16:30, Perfect
-    Score <hello@...> wrote:"), even when the mail program wrapped it onto a second line; and
+    header line, "On <date>, <someone> wrote:" (such as "On Mon, 21 Dec 2026 at 16:30, Sam Lee
+    <sam@example.com> wrote:"), even when the mail program wrapped it onto a second line; and
     everything from an Outlook-style header to the end of the message: a "-----Original
     Message-----" line, or a "From:" line followed by a "Sent:" (or "Date:") line, with a line of
     underscores or dashes just above it. Everything else is the sender's own and kept as
