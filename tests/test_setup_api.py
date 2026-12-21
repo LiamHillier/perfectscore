@@ -144,11 +144,28 @@ def test_a_rule_the_run_would_stop_on_is_refused_with_the_runs_message(
     assert response.status_code == 422
     cause = "field rule 'Still trading': 'equals' needs a single value"
     assert response.json() == {
-        "detail": f"{perfect_score / 'rules.toml'}: {cause}",
-        "path": str(perfect_score / "rules.toml"),
+        "detail": f"rules.toml: {cause}",
+        "path": "rules.toml",
         "cause": cause,
     }
     assert _files(perfect_score) == before
+
+
+def test_a_refused_save_names_the_file_from_inside_the_clients_folder(
+    api: TestClient, perfect_score: Path
+) -> None:
+    rules = api.get(SETUP).json()["rules"]
+    rules["columns"].append({"field": "distance", "column": "distance_km"})
+
+    response = api.post(f"{SETUP}/rules", json=rules)
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": "inbox/2026-12-21/prospects.csv: no column 'distance_km'",
+        "path": "inbox/2026-12-21/prospects.csv",
+        "cause": "no column 'distance_km'",
+    }
+    assert str(perfect_score) not in response.text
 
 
 def test_a_file_a_run_would_stop_on_is_shown_as_text_and_fixed_as_text(
@@ -198,8 +215,7 @@ def test_an_identity_with_a_blank_line_is_refused_with_the_runs_message(
 
     assert response.status_code == 422
     assert response.json()["detail"] == (
-        f"{perfect_score / 'identity.toml'}: first_email_subject: "
-        "String should have at least 1 character"
+        "identity.toml: first_email_subject: String should have at least 1 character"
     )
 
 

@@ -13,10 +13,13 @@ CLIENTS_DIR = PROJECT_ROOT / "clients"
 ENV_FILE = PROJECT_ROOT / ".env"
 
 
-def shown_path(path: Path) -> str:
+def shown_path(path: Path, within: Path | None = None) -> str:
     """A path as alerts and reports show it: from the project's folder, with forward slashes,
-    when it is inside it, such as ``clients/perfect-score/fact-sheet.csv``; otherwise in full."""
-    try:
-        return path.resolve().relative_to(PROJECT_ROOT).as_posix()
-    except ValueError:
-        return str(path)
+    when it is inside it, such as ``clients/perfect-score/fact-sheet.csv``; otherwise in full.
+    Given a Client's folder as ``within``, a file inside it is shown from there instead, as the
+    dashboard shows a Client's own files, such as ``inbox/2027-02-08/prospects.csv``."""
+    resolved = path.resolve()
+    for folder in (within, PROJECT_ROOT):
+        if folder is not None and resolved.is_relative_to(folder.resolve()):
+            return resolved.relative_to(folder.resolve()).as_posix()
+    return str(path)

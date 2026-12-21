@@ -14,8 +14,8 @@ export const api = createClient<paths>({
 
 export type Schemas = components['schemas']
 
-/** A Client file a run would stop on, as the API names it: the file from the project's folder,
- * and the cause the run would stop with. */
+/** A Client file a run would stop on, as the API names it: the file from inside the Client's
+ * folder, such as `inbox/2027-02-08/prospects.csv`, and the cause the run would stop with. */
 export interface FileRefusal {
   path: string
   cause: string

@@ -15,6 +15,7 @@ import {
 } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
+import { inClientFolder } from '../runs/runs'
 import { DoNotContactEditor, FactSheetEditor, InboxDaysSection } from './data-files'
 import { EditButton, SaveBar, useEditInPlace } from './edit-in-place'
 import { IdentityForm, type Rules, RulesForm, SkillForm, WordsForm } from './forms'
@@ -73,8 +74,10 @@ export function SetupScreen() {
   )
 }
 
-/** A file a run would stop on, with the cause and path the run would stop with. */
+/** A file a run would stop on, with the cause the run would stop with and the file, named from
+ * inside the Client's folder as a refused save names it. */
 function StopBanner({ problem }: { problem: SetupProblem }) {
+  const file = inClientFolder(problem.path, useClient())
   return (
     <div
       role="alert"
@@ -85,7 +88,7 @@ function StopBanner({ problem }: { problem: SetupProblem }) {
         <p className="mt-1.5 mb-0 text-13 leading-5 text-warn-deep">{problem.cause}</p>
       </div>
       <span className="rounded border border-warn-fg/25 bg-white px-2.5 py-1.5 font-mono text-12 break-all text-warn-deep">
-        {problem.path}
+        {file}
       </span>
     </div>
   )
@@ -93,13 +96,14 @@ function StopBanner({ problem }: { problem: SetupProblem }) {
 
 /** In place of a part whose file a run would stop on. */
 function NotShown({ problem, children }: { problem: SetupProblem; children?: ReactNode }) {
+  const file = inClientFolder(problem.path, useClient())
   return (
     <div className="flex flex-col gap-1 px-5 pb-5 text-13 text-fg-secondary">
       <p className="m-0">
         {sentence(partName(problem.part))} cannot be used: {problem.cause}.
       </p>
       {children}
-      <span className="font-mono text-12 break-all text-fg-muted">{problem.path}</span>
+      <span className="font-mono text-12 break-all text-fg-muted">{file}</span>
     </div>
   )
 }
@@ -120,7 +124,8 @@ function EditAsTextButton({ onClick }: { onClick: () => void }) {
  */
 function EditAsText({ problem, onDone }: { problem: SetupProblem; onDone: () => void }) {
   const id = useId()
-  const save = useSaveFileText(useClient())
+  const client = useClient()
+  const save = useSaveFileText(client)
   const [text, setText] = useState(problem.text ?? '')
   const [refusal, setRefusal] = useState<string>()
   return (
@@ -129,7 +134,7 @@ function EditAsText({ problem, onDone }: { problem: SetupProblem; onDone: () => 
         {sentence(partName(problem.part))} cannot be used: {problem.cause}.
       </p>
       <label htmlFor={id} className="font-mono text-12 break-all text-fg-secondary">
-        {problem.path}
+        {inClientFolder(problem.path, client)}
       </label>
       <textarea
         id={id}

@@ -118,8 +118,8 @@ test('A refused save shows the reason beside the buttons and keeps the text', as
   answer({
     [`POST ${CLIENT}/setup/text`]: json(422, {
       detail:
-        'C:\\work\\clients\\tidewater\\fact-sheet.csv: line 2 has more fields than the header; a detail holding a comma must be in double quotes',
-      path: 'clients/tidewater/fact-sheet.csv',
+        'fact-sheet.csv: line 2 has more fields than the header; a detail holding a comma must be in double quotes',
+      path: 'fact-sheet.csv',
       cause: 'line 2 has more fields than the header; a detail holding a comma must be in double quotes',
     }),
   })
@@ -134,9 +134,8 @@ test('A refused save shows the reason beside the buttons and keeps the text', as
   const refusal = await within(section).findByRole('alert')
   expect(refusal).toHaveTextContent('Not saved · the file is unchanged')
   expect(refusal).toHaveTextContent(
-    'clients/tidewater/fact-sheet.csv: line 2 has more fields than the header; a detail holding a comma must be in double quotes',
+    'fact-sheet.csv: line 2 has more fields than the header; a detail holding a comma must be in double quotes',
   )
-  expect(refusal).not.toHaveTextContent('C:\\work')
   expect(box).toHaveValue(`${FACT_SHEET}Cost,Nothing, ever\n`)
 
   await userEvent.click(within(section).getByRole('button', { name: 'Cancel' }))

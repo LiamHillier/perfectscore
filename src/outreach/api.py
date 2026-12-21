@@ -168,11 +168,12 @@ class Problem(BaseModel):
 
 
 class FileProblem(BaseModel):
-    """A Client file a run would stop on, so it was not changed: the file and the cause, as a
-    run's alert gives them, and the two in one line."""
+    """A Client file a run would stop on, so it was not changed: the file, named from inside the
+    Client's folder, and the cause a run's alert gives, and the two in one line."""
 
     detail: str
-    #: The file, as a person finds it from the project folder.
+    #: The file from inside the Client's folder, such as ``inbox/2027-02-08/prospects.csv``; a
+    #: file outside it, such as the clients folder itself, as alerts show it.
     path: str
     cause: str
 
@@ -575,9 +576,13 @@ def _handle_core_errors(app: FastAPI) -> None:
 
         return respond
 
-    def refused_file(_: Request, error: Exception) -> Response:
+    def refused_file(request: Request, error: Exception) -> Response:
         assert isinstance(error, ClientFolderError)
-        refusal = FileProblem(detail=str(error), path=shown_path(error.path), cause=error.cause)
+        # A Client's own file is named from inside its folder, as New Client names one.
+        client = request.path_params.get("client")
+        within = None if client is None else request.app.state.clients_dir / client
+        path = shown_path(error.path, within)
+        refusal = FileProblem(detail=f"{path}: {error.cause}", path=path, cause=error.cause)
         return JSONResponse(refusal.model_dump(mode="json"), status_code=422)
 
     def refused_client(_: Request, error: Exception) -> Response:
