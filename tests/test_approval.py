@@ -8,7 +8,6 @@ import pytest
 
 from outreach import (
     BusinessState,
-    Draft,
     Message,
     MessageKind,
     NotFoundError,
@@ -22,6 +21,7 @@ from outreach import (
     run_day,
 )
 from tests.fakes.model import FakeModel
+from tests.threads import queued
 
 DAY_1 = date(2026, 12, 21)
 BRISBANE = timezone(timedelta(hours=10))
@@ -37,10 +37,6 @@ def outbox_file(client_folder: Path) -> list[dict[str, object]]:
     if not path.exists():
         return []
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-
-
-def queued(client_folder: Path, thread: str) -> Draft:
-    return next(draft for draft in list_queue(client_folder) if draft.thread == thread)
 
 
 def test_approving_a_draft_appends_it_to_the_outbox_file_with_the_time_of_approval(

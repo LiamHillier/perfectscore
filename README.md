@@ -175,6 +175,8 @@ One core package does all the work. Its public interface is what `src/outreach/_
 
 Each item (a Prospect, a reply, a Fact change) is processed once per run date. A model error, or output that fails validation, defers that item only: the run carries on and ends "completed with deferred items", and running the same date again takes up only those items. Before saving, a run checks that nothing it planned against was changed by a person meanwhile (an approval, an edit, a Draft from Guidance); an item whose Thread changed is deferred, not overwritten.
 
+A checked Draft enters its Thread one way, for a run and for Guidance alike ([thread_save.py](src/outreach/thread_save.py)). Every Thread is read before any model is asked, and compared again inside the transaction that saves: a Thread whose waiting Draft was approved, rejected, withdrawn or edited, that had a Draft queued on it, or whose Business was drafted for or contacted, takes no new Draft. A Draft that passed is queued, and takes the place of the Draft waiting, which is withdrawn first: a Thread never has two Drafts waiting, and memory refuses a second. A Draft that failed is kept as failed and replaces nothing; it goes to a person on a Hand-off of its own, or, written from Guidance, on the Hand-off it answers.
+
 ### Roles
 
 Claude works in four roles: three in a run, and the Brief reader on New Client. Each is a function from typed input to typed output, validated by pydantic ([roles.py](src/outreach/roles.py)):
@@ -221,7 +223,7 @@ Each day starts from everything the days before it recorded.
 
 - **Approval** is one core function. In one transaction it marks the Draft approved, appends it to its Thread, marks the Business Contacted and records the Outbox entry, then appends the entry to `outbox.jsonl` (one JSON object per line). Nothing else writes to the Outbox. Approval re-checks the Guarantees, so a Draft whose Business was Suppressed after it was queued is refused. So is a Draft that used a Fact which has since changed, until it is redrafted.
 - **Editing** changes a waiting Draft's body only. Every code check runs on the edit, and a failing edit is refused with its reason. The Writer's original is kept and the Draft is marked as edited.
-- **Guidance** answers a Hand-off. A person types what to say, the Writer drafts the email from the Fact sheet, the Thread and that Guidance, and the Draft goes through the same checks into the same queue. Approving it resolves the Hand-off. Guidance is used for that one Draft only, never becomes a Fact, and can't switch off a Guarantee or a code check.
+- **Guidance** answers a Hand-off. A person types what to say, the Writer drafts the email from the Fact sheet, the Thread and that Guidance, and the Draft goes through the same checks into the same queue. Approving it resolves the Hand-off. Guidance is used for that one Draft only, never becomes a Fact, and can't switch off a Guarantee or a code check. A Draft from Guidance that fails is recorded on its Hand-off with the reason, and the Draft waiting keeps its own Guidance. If the Thread changed while the Writer was drafting (an approval, an edit, a run's Draft), nothing is saved and the person is asked to draft again, so their action is never overwritten.
 
 ### Safe failure
 
@@ -233,6 +235,7 @@ A missing, empty or unparseable Fact sheet stops the run before any model call. 
 |---|---|
 | [src/outreach/\_\_init\_\_.py](src/outreach/__init__.py) | The core's public interface |
 | [run.py](src/outreach/run.py), [replies.py](src/outreach/replies.py), [drafting.py](src/outreach/drafting.py) | A run: deciding each item, reading and answering replies, writing and checking a Draft |
+| [thread_save.py](src/outreach/thread_save.py) | The one way a checked Draft enters its Thread, for a run and for Guidance: what changed since the Thread was read, queued or failed, the Hand-off for a failed one, and taking the waiting Draft's place |
 | [approval.py](src/outreach/approval.py), [guidance.py](src/outreach/guidance.py), [handoffs.py](src/outreach/handoffs.py), [reads.py](src/outreach/reads.py) | A person's actions on a Draft, drafting from Guidance, opening and closing Hand-offs, and what is read back from memory |
 | [client.py](src/outreach/client.py), [client_setup.py](src/outreach/client_setup.py), [clients_folder.py](src/outreach/clients_folder.py) | Reading and validating a Client folder, what Setup shows of it and the formats of its files, and finding the Clients in the clients folder; all file reading is here |
 | [client_files.py](src/outreach/client_files.py) | The one checked way a Client's files change, from Setup or New Client: written into a candidate folder, read back by the readers a run uses, and moved into place only if they pass; the rules, identity and Skill written with their comments |
