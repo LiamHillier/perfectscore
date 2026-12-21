@@ -49,7 +49,7 @@ Every tool goes through the core's public interface, so the Guarantees hold. No 
 
 ## Before you start: the login as a token
 
-The whole site, the dashboard and the MCP server alike, is behind one username and password (see [Hosting](../README.md#hosting)). The server itself has no login. An MCP client sends the username and password with every request, in the header
+The whole site, the dashboard and the MCP server alike, is behind one username and password (see [Hosting](../deploy/README.md)). The server itself has no login. An MCP client sends the username and password with every request, in the header
 
 ```
 Authorization: Basic <token>
@@ -224,7 +224,7 @@ Check with the request in [step 1](#1-check-that-it-answers), using `curl -i` to
 | What you see | What it means, and what to do |
 |---|---|
 | `401 Unauthorized` | The username or password is wrong, or the header is missing. Make the token again (it is `username:password`, in base64, after `Basic `) and replace it. |
-| `421`, `Invalid Host header` | The app does not answer to the name it was reached at. The service's `OUTREACH_PUBLIC_HOSTS` must include `perfectscore.pixeldev.com.au` (see [Hosting](../README.md#hosting)). |
+| `421`, `Invalid Host header` | The app does not answer to the name it was reached at. The service's `OUTREACH_PUBLIC_HOSTS` must include `perfectscore.pixeldev.com.au` (see [Hosting](../deploy/README.md)). |
 | `403`, `Invalid Origin header` | The request came from a web page on another site. Use Claude Code, Claude Desktop or curl instead. |
 | `400`, `Invalid Content-Type header` | A request by hand without `-H "Content-Type: application/json"`. |
 | `405 Method Not Allowed`, or `404` | The server answers POST at `/mcp` exactly, with no trailing slash. A GET to `/mcp` is refused with 405, and that is normal: a client asking for an event stream is told there is none, and carries on. |
