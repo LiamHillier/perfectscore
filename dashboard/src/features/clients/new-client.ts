@@ -11,7 +11,7 @@ import type { IdentityLines, Rules, Skill } from '@/features/setup/forms'
 
 export type InboxFile = Schemas['InboxFile']
 export type NewClientProblem = Schemas['NewClientProblem']
-export type NewClientPart = Schemas['NewClientPart']
+export type NewClientPart = Schemas['ClientPart']
 
 /** One inbox file in the review: a block of the Brief, or one the person pasted or uploaded. */
 export interface ReviewInboxFile {

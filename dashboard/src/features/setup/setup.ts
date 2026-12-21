@@ -6,7 +6,7 @@ import { sentence } from '@/lib/format'
 
 export type Setup = Schemas['Setup']
 export type SetupProblem = Schemas['SetupProblem']
-export type SetupPart = Schemas['SetupPart']
+export type SetupPart = Schemas['ClientPart']
 export type FieldRule = Schemas['SetupFieldRule']
 
 /** A Field rule's value as the screen writes it: a list joined with commas, a range "A to B". */
@@ -21,11 +21,13 @@ export function ruleValue(rule: FieldRule): string {
 
 /** Each part of the setup, named as a sentence names it. */
 const PART_NAMES: Record<SetupPart, string> = {
+  folder: "the Client's folder name",
   identity: 'the identity file',
   skill: 'the Skill file',
   rules: 'the rules file',
   'fact sheet': 'the Fact sheet',
   'do-not-contact list': 'the do-not-contact list',
+  inbox: 'an inbox file',
 }
 
 export function partName(part: SetupPart): string {

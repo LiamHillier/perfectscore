@@ -18,8 +18,9 @@ from outreach.run import RunResult
 
 @dataclass(frozen=True)
 class RunReport:
-    """A run's report, as printed, and the file it is saved in."""
+    """A run, its report as printed, and the file the report is saved in."""
 
+    result: RunResult
     text: str
     #: None when the date had nothing new: no run was logged, so nothing is saved.
     file: Path | None
@@ -29,12 +30,14 @@ def write_run_report(client_folder: Path, result: RunResult) -> RunReport:
     """The report of a run, with the Approval queue and the open Hand-offs as the run left
     them, saved in the Client's reports folder, one file per run."""
     if result.run_id is None:
-        return RunReport(render_run_report(result), None)
+        return RunReport(result, render_run_report(result), None)
     if result.alert is not None:
         text = render_run_report(result)
     else:
         text = render_run_report(result, list_queue(client_folder), list_handoffs(client_folder))
-    return RunReport(text, write_report(client_folder, result.run_id, result.run_date, text))
+    return RunReport(
+        result, text, write_report(client_folder, result.run_id, result.run_date, text)
+    )
 
 
 def render_run_report(

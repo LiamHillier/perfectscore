@@ -6,12 +6,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from outreach.client import (
-    append_to_outbox_file,
-    load_client,
-    read_do_not_contact,
-    require_client_folder,
-)
+from outreach.client import append_to_outbox_file, load_client
+from outreach.csv_files import read_do_not_contact
 from outreach.domain import (
     Business,
     Draft,
@@ -23,6 +19,7 @@ from outreach.domain import (
     RefusedError,
 )
 from outreach.memory import Memory, open_memory
+from outreach.own_files import require_client_folder
 from outreach.reads import list_queue
 from outreach.rules import (
     SystemRule,

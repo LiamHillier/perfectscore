@@ -14,8 +14,6 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from outreach.client import Identity, Skill
-from outreach.client_setup import SetupIdentity, SetupRules
 from outreach.domain import (
     CheckResult,
     Decision,
@@ -29,8 +27,11 @@ from outreach.domain import (
     Question,
     Reply,
 )
+from outreach.identity_file import Identity, SetupIdentity
 from outreach.model import DataBlock, Model, ModelError, ModelReply, ModelRequest, Role
 from outreach.rules import Operator, SystemRule, ValueKind, operators_taking
+from outreach.rules_file import SetupRules
+from outreach.skill_file import Skill
 
 # --- The Decider ----------------------------------------------------------------------------
 

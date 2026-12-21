@@ -13,7 +13,9 @@ list and the inbox dates' files) are changed only through the core, which checks
 a run would read it; and a new Client is made only through the core, which checks every part the
 same way. Reviewing a Brief, and placing later days, is code and writes nothing; the Brief
 reader's proposal asks the real model, set up from the environment file's Brief reader
-settings, and writes nothing.
+settings, and writes nothing. A run, Start over, a save and Create each hold the Client in the
+core while they last, so each is refused (409) while another is going, whether it was asked for
+here or by ``outreach run`` on the command line.
 
 Everything outside ``/api`` is the dashboard's built files (``dashboard/dist``), with any other
 path answered by its ``index.html``, so a deep link opens the right screen.
@@ -35,10 +37,10 @@ from outreach import (
     ENV_FILE,
     FORMATS,
     PROJECT_ROOT,
-    AnthropicModel,
     ApproveAllResult,
     ClientFolderError,
     ClientNameError,
+    ClientPart,
     DataFiles,
     Draft,
     Formats,
@@ -67,7 +69,6 @@ from outreach import (
     SettingsError,
     Setup,
     SetupIdentity,
-    SetupPart,
     SetupRules,
     Simulation,
     Skill,
@@ -142,14 +143,14 @@ def get_settings(request: Request) -> Settings:
 def get_model(settings: Annotated[Settings, Depends(get_settings)]) -> Model:
     """The real model, set up from the environment file. Tests override this dependency with a
     fake. Raises SettingsError when the file is missing or incomplete."""
-    return AnthropicModel(settings.model())
+    return settings.real_model()
 
 
 def get_brief_reader(settings: Annotated[Settings, Depends(get_settings)]) -> Model:
     """The real model for the Brief reader alone, set up from the environment file: a run's
     settings are not needed, nor are the Brief reader's for a run. Tests override this
     dependency with a fake. Raises SettingsError when its settings are missing or invalid."""
-    return AnthropicModel(settings.model((Role.BRIEF_READER,)))
+    return settings.real_model((Role.BRIEF_READER,))
 
 
 def get_handoff_opener(
@@ -226,7 +227,7 @@ class HandOffNote(BaseModel):
 class FileText(BaseModel):
     """A file's new text for one part of the setup, word for word."""
 
-    part: SetupPart
+    part: ClientPart
     text: str
 
 

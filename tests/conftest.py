@@ -42,8 +42,11 @@ NOT_A_STOP: dict[str, object] = {
     "questions": [],
 }
 
-#: What a run writes into a Client folder: never copied, so each test starts clean.
-RUNTIME_FILES = shutil.ignore_patterns("memory.sqlite3*", "alerts", "reports", "outbox.jsonl")
+#: What a run writes into a Client folder, and the lock file beside it: never copied, so each
+#: test starts clean.
+RUNTIME_FILES = shutil.ignore_patterns(
+    "memory.sqlite3*", "alerts", "reports", "outbox.jsonl", ".*.lock"
+)
 
 
 @pytest.fixture

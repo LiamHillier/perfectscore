@@ -753,6 +753,13 @@ export interface components {
             tagline: string | null;
         };
         /**
+         * ClientPart
+         * @description A part of a Client, as Setup and New Client show it: each read from its own file or files,
+         *     and a new Client's folder name.
+         * @enum {string}
+         */
+        ClientPart: "folder" | "identity" | "skill" | "rules" | "fact sheet" | "do-not-contact list" | "inbox";
+        /**
          * CreateRefusal
          * @description Why a new Client was not made: every part that fails, each with the cause a run would
          *     stop with. Nothing was written.
@@ -923,7 +930,7 @@ export interface components {
          * @description A file's new text for one part of the setup, word for word.
          */
         FileText: {
-            part: components["schemas"]["SetupPart"];
+            part: components["schemas"]["ClientPart"];
             /** Text */
             text: string;
         };
@@ -1023,20 +1030,6 @@ export interface components {
          * @enum {string}
          */
         HandOffStatus: "open" | "resolved";
-        /**
-         * Identity
-         * @description How the Client appears in every email, from its identity file, every line checked as a
-         *     run reads it. The lines as a person edits them, before they are checked, are
-         *     ``SetupIdentity``.
-         */
-        Identity: {
-            name: components["schemas"]["_Text"];
-            sender_name: components["schemas"]["_Text"];
-            sign_off: components["schemas"]["_Text"];
-            unsubscribe_line: components["schemas"]["_Text"];
-            first_email_subject: components["schemas"]["_Text"];
-            tagline?: components["schemas"]["_Text"] | null;
-        };
         /**
          * InboxDateFiles
          * @description The files of an inbox date to change: text replaces a file whole, null removes it. A file
@@ -1162,17 +1155,11 @@ export interface components {
             inbox: components["schemas"]["NewInboxFile"][];
         };
         /**
-         * NewClientPart
-         * @description A part of a new Client, as New Client's review shows it.
-         * @enum {string}
-         */
-        NewClientPart: "folder" | "identity" | "skill" | "rules" | "fact sheet" | "do-not-contact list" | "inbox";
-        /**
          * NewClientProblem
          * @description Why a part of a new Client fails, with the cause a run would stop with.
          */
         NewClientProblem: {
-            part: components["schemas"]["NewClientPart"];
+            part: components["schemas"]["ClientPart"];
             /** Cause */
             cause: string;
             /** File */
@@ -1468,11 +1455,12 @@ export interface components {
         RunStatus: "completed" | "completed with deferred items" | "stopped";
         /**
          * Setup
-         * @description What the pipeline works from for one Client, as its folder holds it now. A part is None
-         *     when its file fails validation; ``problems`` says why.
+         * @description What the pipeline works from for one Client, as its folder holds it now, each part in the
+         *     shape a person edits it in, so it can be saved as it is. A part is None when its file fails
+         *     validation; ``problems`` says why.
          */
         Setup: {
-            identity: components["schemas"]["Identity"] | null;
+            identity: components["schemas"]["SetupIdentity"] | null;
             skill: components["schemas"]["Skill"] | null;
             rules: components["schemas"]["SetupRules"] | null;
             /** Guarantees */
@@ -1578,18 +1566,12 @@ export interface components {
             tagline?: string | null;
         };
         /**
-         * SetupPart
-         * @description A part of the setup, each read from its own file or files.
-         * @enum {string}
-         */
-        SetupPart: "identity" | "skill" | "rules" | "fact sheet" | "do-not-contact list";
-        /**
          * SetupProblem
          * @description A Client file a run would stop on: the file and the cause, as the run's alert gives
-         *     them, and the part of the setup it leaves out.
+         *     them, and the part of the Client it is.
          */
         SetupProblem: {
-            part: components["schemas"]["SetupPart"];
+            part: components["schemas"]["ClientPart"];
             /**
              * Path
              * Format: path
@@ -1819,7 +1801,6 @@ export interface components {
          * @enum {string}
          */
         ValueKind: "list" | "one" | "none";
-        _Text: string;
     };
     responses: never;
     parameters: never;

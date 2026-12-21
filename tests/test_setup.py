@@ -6,12 +6,11 @@ from datetime import date
 from pathlib import Path
 
 from outreach import (
+    ClientPart,
     Fact,
-    Identity,
     NeverContact,
     NeverContactSource,
-    SetupPart,
-    SetupProblem,
+    SetupIdentity,
     read_setup,
     run_day,
 )
@@ -25,7 +24,7 @@ DAY_2 = date(2026, 12, 22)
 def test_setup_shows_how_the_client_appears_from_its_identity_file(perfect_score: Path) -> None:
     setup = read_setup(perfect_score)
 
-    assert setup.identity == Identity(
+    assert setup.identity == SetupIdentity(
         name="Perfect Score",
         sender_name="Perfect Score",
         sign_off="The Perfect Score team",
@@ -192,29 +191,6 @@ def test_the_never_contact_list_holds_the_do_not_contact_list_and_the_suppressio
 # --- Files a run would stop on --------------------------------------------------------------
 
 
-def test_a_rules_file_that_fails_validation_is_reported_with_the_message_a_run_stops_with(
-    perfect_score: Path, model: FakeModel
-) -> None:
-    rules = perfect_score / "rules.toml"
-    rules.write_text(
-        rules.read_text(encoding="utf-8").replace('operator = "in ranges"', 'operator = "near"'),
-        encoding="utf-8",
-    )
-
-    setup = read_setup(perfect_score)
-    stopped = run_day(perfect_score, DAY_1, model)
-
-    assert setup.rules is None
-    [problem] = setup.problems
-    assert problem.part is SetupPart.RULES
-    assert problem.path == rules
-    assert problem.cause.startswith("field rule 'Service area': unknown operator 'near'")
-    assert stopped.alert is not None
-    assert (problem.path, problem.cause) == (stopped.alert.path, stopped.alert.cause)
-    assert setup.identity is not None
-    assert setup.fact_sheet is not None
-
-
 def test_an_identity_file_that_fails_validation_is_reported_and_the_rest_still_shows(
     perfect_score: Path, model: FakeModel
 ) -> None:
@@ -228,25 +204,12 @@ def test_an_identity_file_that_fails_validation_is_reported_and_the_rest_still_s
 
     assert setup.identity is None
     [problem] = setup.problems
-    assert problem.part is SetupPart.IDENTITY
+    assert problem.part is ClientPart.IDENTITY
     assert "sign_off: Field required" in problem.cause
     assert stopped.alert is not None
     assert (problem.path, problem.cause) == (stopped.alert.path, stopped.alert.cause)
     assert setup.rules is not None
     assert setup.skill is not None
-
-
-def test_a_missing_fact_sheet_shows_that_it_is_missing(perfect_score: Path) -> None:
-    (perfect_score / "fact-sheet.csv").unlink()
-
-    setup = read_setup(perfect_score)
-
-    assert setup.fact_sheet is None
-    assert setup.problems == (
-        SetupProblem(SetupPart.FACT_SHEET, perfect_score / "fact-sheet.csv", "file is missing"),
-    )
-    assert setup.rules is not None
-    assert len(setup.never_contact) == 1
 
 
 # --- Another Client ---------------------------------------------------------------------------

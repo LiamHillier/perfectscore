@@ -9,16 +9,16 @@ from pathlib import Path
 import pytest
 
 from outreach import (
+    ClientPart,
     InboxFile,
     ListedClient,
     NewClient,
-    NewClientPart,
     NewClientProblem,
     NewClientRefusedError,
     NewInboxFile,
     Operator,
+    RefusedError,
     SetupFieldRule,
-    SetupIdentity,
     approve_all,
     check_new_client,
     create_client,
@@ -29,6 +29,7 @@ from outreach import (
     review_brief,
     run_day,
 )
+from outreach.lock import Holding, hold
 from tests.answer_key import answer_day_2
 from tests.conftest import day_1_model
 
@@ -51,7 +52,7 @@ def from_the_brief(folder: str, perfect_score: Path) -> NewClient:
     return replace(
         review.client,
         folder=folder,
-        identity=SetupIdentity(**setup.identity.model_dump()),
+        identity=setup.identity,
         skill=setup.skill,
         rules=setup.rules,
     )
@@ -122,21 +123,21 @@ def test_every_part_that_fails_is_refused_with_its_cause_and_nothing_is_written(
     assert files_in(clients_dir) == before
     assert refused.value.problems == (
         NewClientProblem(
-            NewClientPart.IDENTITY,
+            ClientPart.IDENTITY,
             "sender_name: String should have at least 1 character",
             file="identity.toml",
         ),
         NewClientProblem(
-            NewClientPart.RULES,
+            ClientPart.RULES,
             "field rule 'Region' uses field 'region', which [columns] does not map",
             file="rules.toml",
         ),
-        NewClientProblem(NewClientPart.FACT_SHEET, "no column 'detail'", file="fact-sheet.csv"),
+        NewClientProblem(ClientPart.FACT_SHEET, "no column 'detail'", file="fact-sheet.csv"),
         NewClientProblem(
-            NewClientPart.INBOX, "It has no date: give the date it arrives on", inbox_file=0
+            ClientPart.INBOX, "It has no date: give the date it arrives on", inbox_file=0
         ),
         NewClientProblem(
-            NewClientPart.INBOX,
+            ClientPart.INBOX,
             "2026-12-22 has two business lists: change the date of one",
             inbox_file=4,
         ),
@@ -173,16 +174,16 @@ def test_an_inbox_file_a_run_would_stop_on_is_refused_with_the_runs_cause_beside
     # the list: it shows beside both, naming the list.
     assert refused.value.problems == (
         NewClientProblem(
-            NewClientPart.RULES, "no column 'email'", file="inbox/2026-12-21/prospects.csv"
+            ClientPart.RULES, "no column 'email'", file="inbox/2026-12-21/prospects.csv"
         ),
         NewClientProblem(
-            NewClientPart.INBOX,
+            ClientPart.INBOX,
             "changes the Fact 'Opening hours', which the Fact sheet does not have",
             file="inbox/2026-12-22/fact-changes.csv",
             inbox_file=2,
         ),
         NewClientProblem(
-            NewClientPart.INBOX,
+            ClientPart.INBOX,
             "no column 'email'",
             file="inbox/2026-12-21/prospects.csv",
             inbox_file=0,
@@ -201,14 +202,14 @@ def test_checking_a_new_client_gives_what_create_would_refuse_and_writes_nothing
     assert check_new_client(clients_dir, good) == ()
     assert check_new_client(clients_dir, broken) == (
         NewClientProblem(
-            NewClientPart.RULES,
+            ClientPart.RULES,
             "field rule 'Region' uses field 'region', which [columns] does not map",
             file="rules.toml",
         ),
     )
     assert check_new_client(clients_dir, replace(good, folder="perfect-score")) == (
         NewClientProblem(
-            NewClientPart.FOLDER,
+            ClientPart.FOLDER,
             "The clients folder already has perfect-score: give the new Client another name",
         ),
     )
@@ -227,10 +228,27 @@ def test_a_folder_name_the_clients_folder_has_is_refused_and_nothing_is_written(
     assert files_in(clients_dir) == before
     assert refused.value.problems == (
         NewClientProblem(
-            NewClientPart.FOLDER,
+            ClientPart.FOLDER,
             "The clients folder already has perfect-score: give the new Client another name",
         ),
     )
+
+
+def test_while_the_new_clients_folder_is_held_create_is_refused_and_nothing_is_written(
+    clients_dir: Path, perfect_score: Path
+) -> None:
+    new = from_the_brief("from-the-brief", perfect_score)
+
+    with (
+        hold(clients_dir / "from-the-brief", Holding.CHANGE),
+        pytest.raises(RefusedError) as refused,
+    ):
+        create_client(clients_dir, new)
+
+    assert refused.value.reason == (
+        "Saving a change to the Client's files is still going; wait until it ends"
+    )
+    assert [folder.name for folder in clients_dir.iterdir() if folder.is_dir()] == ["perfect-score"]
 
 
 @pytest.mark.parametrize("folder", ["", "Perfect Score", "../elsewhere", "-dash", ".hidden"])
@@ -241,7 +259,7 @@ def test_a_folder_name_that_is_not_one_is_refused(
         create_client(clients_dir, from_the_brief(folder, perfect_score))
 
     [problem] = refused.value.problems
-    assert problem.part is NewClientPart.FOLDER
+    assert problem.part is ClientPart.FOLDER
     assert [listed.client for listed in list_clients(clients_dir)] == ["perfect-score"]
 
 

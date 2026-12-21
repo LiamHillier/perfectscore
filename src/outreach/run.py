@@ -9,15 +9,8 @@ from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 
-from outreach.client import (
-    Client,
-    ClientFolderError,
-    load_client,
-    read_fact_sheet_in_force,
-    read_inbox,
-    require_client_folder,
-    write_alert,
-)
+from outreach.client import Client, load_client, read_inbox, write_alert
+from outreach.csv_files import read_fact_sheet_in_force
 from outreach.domain import (
     Alert,
     Business,
@@ -54,6 +47,7 @@ from outreach.drafting import (
 from outreach.handoffs import HandOffOpener, completed, open_in_memory, open_through
 from outreach.memory import Memory, open_memory
 from outreach.model import Model, ModelError
+from outreach.own_files import ClientFolderError, require_client_folder
 from outreach.replies import (
     ReadReply,
     answer_replies,

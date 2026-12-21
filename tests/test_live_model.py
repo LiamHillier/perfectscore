@@ -41,8 +41,9 @@ from outreach import (
     review_brief,
     run_day,
 )
-from outreach.client import read_inbox_files, read_rules
+from outreach.csv_files import read_business_list
 from outreach.model import ModelReply, ModelRequest, Role
+from outreach.rules_file import read_rules
 from tests.conftest import CLIENTS, PASSES, REPO, RUNTIME_FILES
 from tests.fakes.model import FakeModel
 from tests.test_brief_reader import BRIEF, made_from
@@ -240,7 +241,7 @@ def test_the_brief_readers_proposal_validates_and_its_field_rules_skip_as_the_an
     prospects = [
         prospect
         for run_date in (DAY_1, DAY_2)
-        for prospect in read_inbox_files(folder, rules.columns, run_date).prospects
+        for prospect in read_business_list(folder, rules.columns, run_date)
     ]
     skipped = {
         prospect.id

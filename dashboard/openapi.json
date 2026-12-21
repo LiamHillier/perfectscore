@@ -2207,6 +2207,20 @@
         "title": "ClientName",
         "description": "The Client's name as it must appear, and the short line shown under it, if any."
       },
+      "ClientPart": {
+        "type": "string",
+        "enum": [
+          "folder",
+          "identity",
+          "skill",
+          "rules",
+          "fact sheet",
+          "do-not-contact list",
+          "inbox"
+        ],
+        "title": "ClientPart",
+        "description": "A part of a Client, as Setup and New Client show it: each read from its own file or files,\nand a new Client's folder name."
+      },
       "CreateRefusal": {
         "properties": {
           "detail": {
@@ -2638,7 +2652,7 @@
       "FileText": {
         "properties": {
           "part": {
-            "$ref": "#/components/schemas/SetupPart"
+            "$ref": "#/components/schemas/ClientPart"
           },
           "text": {
             "type": "string",
@@ -2921,46 +2935,6 @@
           "resolved"
         ],
         "title": "HandOffStatus"
-      },
-      "Identity": {
-        "properties": {
-          "name": {
-            "$ref": "#/components/schemas/_Text"
-          },
-          "sender_name": {
-            "$ref": "#/components/schemas/_Text"
-          },
-          "sign_off": {
-            "$ref": "#/components/schemas/_Text"
-          },
-          "unsubscribe_line": {
-            "$ref": "#/components/schemas/_Text"
-          },
-          "first_email_subject": {
-            "$ref": "#/components/schemas/_Text"
-          },
-          "tagline": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/_Text"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "name",
-          "sender_name",
-          "sign_off",
-          "unsubscribe_line",
-          "first_email_subject"
-        ],
-        "title": "Identity",
-        "description": "How the Client appears in every email, from its identity file, every line checked as a\nrun reads it. The lines as a person edits them, before they are checked, are\n``SetupIdentity``."
       },
       "InboxDateFiles": {
         "properties": {
@@ -3279,24 +3253,10 @@
         "title": "NewClient",
         "description": "Everything a new Client's folder is made from."
       },
-      "NewClientPart": {
-        "type": "string",
-        "enum": [
-          "folder",
-          "identity",
-          "skill",
-          "rules",
-          "fact sheet",
-          "do-not-contact list",
-          "inbox"
-        ],
-        "title": "NewClientPart",
-        "description": "A part of a new Client, as New Client's review shows it."
-      },
       "NewClientProblem": {
         "properties": {
           "part": {
-            "$ref": "#/components/schemas/NewClientPart"
+            "$ref": "#/components/schemas/ClientPart"
           },
           "cause": {
             "type": "string",
@@ -3983,7 +3943,7 @@
           "identity": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Identity"
+                "$ref": "#/components/schemas/SetupIdentity"
               },
               {
                 "type": "null"
@@ -4053,7 +4013,7 @@
           "problems"
         ],
         "title": "Setup",
-        "description": "What the pipeline works from for one Client, as its folder holds it now. A part is None\nwhen its file fails validation; ``problems`` says why."
+        "description": "What the pipeline works from for one Client, as its folder holds it now, each part in the\nshape a person edits it in, so it can be saved as it is. A part is None when its file fails\nvalidation; ``problems`` says why."
       },
       "SetupColumn": {
         "properties": {
@@ -4199,22 +4159,10 @@
         "title": "SetupIdentity",
         "description": "The identity file's lines as a person edits them, checked only when saved. A blank\ntagline is none."
       },
-      "SetupPart": {
-        "type": "string",
-        "enum": [
-          "identity",
-          "skill",
-          "rules",
-          "fact sheet",
-          "do-not-contact list"
-        ],
-        "title": "SetupPart",
-        "description": "A part of the setup, each read from its own file or files."
-      },
       "SetupProblem": {
         "properties": {
           "part": {
-            "$ref": "#/components/schemas/SetupPart"
+            "$ref": "#/components/schemas/ClientPart"
           },
           "path": {
             "type": "string",
@@ -4244,7 +4192,7 @@
           "cause"
         ],
         "title": "SetupProblem",
-        "description": "A Client file a run would stop on: the file and the cause, as the run's alert gives\nthem, and the part of the setup it leaves out."
+        "description": "A Client file a run would stop on: the file and the cause, as the run's alert gives\nthem, and the part of the Client it is."
       },
       "SetupRules": {
         "properties": {
@@ -4718,10 +4666,6 @@
         ],
         "title": "ValueKind",
         "description": "What a Field rule's value is, as its operator takes it."
-      },
-      "_Text": {
-        "type": "string",
-        "minLength": 1
       }
     }
   }

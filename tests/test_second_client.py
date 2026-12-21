@@ -21,8 +21,9 @@ from outreach import (
     list_suppressions,
     run_day,
 )
-from outreach.client import read_identity, read_rules
+from outreach.identity_file import read_identity
 from outreach.model import Role
+from outreach.rules_file import read_rules
 from tests.fakes.model import FakeModel
 from tests.made_up_client import DAY_1, DAY_2, make_tidewater, tidewater_model
 
