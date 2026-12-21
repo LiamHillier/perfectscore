@@ -38,7 +38,8 @@ class BriefBlock:
     text: str
     #: The line of the Brief its header is on, counted from 1.
     line: int
-    #: The nearest line above it that is not data, such as its heading. None when there is none.
+    #: The nearest line above it that is neither data nor a code fence, such as its heading.
+    #: None when there is none.
     heading: str | None
     #: The day of the Brief it belongs to, for a business list, Fact changes and replies. None for
     #: the Fact sheet and the do-not-contact list, which belong to no day.
@@ -141,6 +142,8 @@ _ONE_ONLY = {
 
 #: A column name in a header row: a word or a few, with no sentence punctuation.
 _COLUMN_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_ /&-]{0,39}")
+#: A Markdown code fence, such as the line before and after each CSV block in the brief.
+_FENCE = re.compile(r"(```|~~~)\w*")
 #: "Day 2", "DAY 3", "day2".
 _DAY = re.compile(r"\bday\s*(\d{1,3})\b", re.IGNORECASE)
 #: How far after "Day <n>" a date pairs with it.
@@ -171,7 +174,7 @@ def _blocks(lines: list[str]) -> list[_Found]:
     while index < len(lines):
         end = _block_end(lines, index)
         if end is None:
-            if lines[index]:
+            if lines[index] and not _FENCE.fullmatch(lines[index]):
                 above.append(lines[index])
             index += 1
             continue

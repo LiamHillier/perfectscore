@@ -10,7 +10,8 @@ the last date again without the Fact sheet asks no model, so it needs no model s
 date is always the Client's next inbox date, never the clock. No endpoint reads or changes a
 setting. A Client's rules, identity, Skill and data files (the Fact sheet, the do-not-contact
 list and the inbox dates' files) are changed only through the core, which checks each change as
-a run would read it.
+a run would read it; and a new Client is made only through the core, which checks every part the
+same way. Splitting a Brief is code and writes nothing.
 
 Everything outside ``/api`` is the dashboard's built files (``dashboard/dist``), with any other
 path answered by its ``index.html``, so a deep link opens the right screen.
@@ -44,6 +45,9 @@ from outreach import (
     ListedClient,
     Model,
     ModelError,
+    NewClient,
+    NewClientProblem,
+    NewClientRefusedError,
     NotFoundError,
     OutboxEntry,
     RefusedError,
@@ -58,10 +62,12 @@ from outreach import (
     SetupRules,
     Simulation,
     Skill,
+    SplitBrief,
     Thread,
     ThreadSummary,
     approve,
     approve_all,
+    create_client,
     draft_from_handoff,
     edit_draft,
     find_client,
@@ -87,6 +93,7 @@ from outreach import (
     save_inbox_date,
     save_rules,
     save_skill,
+    split_brief,
     start_over,
     usage_outside_runs,
 )
@@ -198,6 +205,23 @@ class InboxDateFiles(BaseModel):
     files: dict[InboxFile, str | None]
 
 
+class BriefText(BaseModel):
+    """A Brief, or a fragment of one, as a person pasted it."""
+
+    text: str
+    #: The date a day the Brief gives no date for starts at, such as the day after a Client's
+    #: last inbox date when later days are added. None leaves such a day with no date.
+    undated_from: date | None = None
+
+
+class CreateRefusal(BaseModel):
+    """Why a new Client was not made: every part that fails, each with the cause a run would
+    stop with. Nothing was written."""
+
+    detail: str
+    problems: list[NewClientProblem]
+
+
 def create_app(
     clients_dir: Path,
     dashboard: Path = DASHBOARD_DIST,
@@ -265,6 +289,22 @@ def get_clients(request: Request) -> ClientList:
     return ClientList(
         clients=clients, opens_on=named if named in names else next(iter(names), None)
     )
+
+
+@_api.post("/clients", status_code=201, responses={422: {"model": CreateRefusal}})
+def create_a_client(request: Request, new: NewClient) -> ListedClient:
+    """Make a new Client folder in the clients folder from its parts, as the clients folder then
+    lists it. Every part is checked as a run reads its file; if any fails, or the folder name is
+    taken or not a name, it is 422 with every failing part, and nothing is written."""
+    return create_client(request.app.state.clients_dir, new)
+
+
+@_api.post("/briefs/split")
+def split_a_brief(brief: BriefText) -> SplitBrief:
+    """Split a Brief into its CSV blocks, word for word, each with its kind and its day's run
+    date, and whatever could not be placed. Code only: no model reads it, and nothing is
+    written."""
+    return split_brief(brief.text, undated_from=brief.undated_from)
 
 
 @_api.get("/clients/{client}", responses=_NOT_FOUND)
@@ -467,6 +507,12 @@ def _handle_core_errors(app: FastAPI) -> None:
 
         return respond
 
+    def refused_client(_: Request, error: Exception) -> Response:
+        assert isinstance(error, NewClientRefusedError)
+        refusal = CreateRefusal(detail=str(error), problems=list(error.problems))
+        return JSONResponse(refusal.model_dump(mode="json"), status_code=422)
+
+    app.add_exception_handler(NewClientRefusedError, refused_client)
     app.add_exception_handler(ClientNameError, handler(400))
     app.add_exception_handler(NotFoundError, handler(404))
     app.add_exception_handler(RefusedError, handler(409))

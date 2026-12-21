@@ -402,19 +402,26 @@ def test_the_dashboards_types_come_from_the_current_openapi_document() -> None:
     )
 
 
+#: Reads sent as a POST, because a Brief is too long to put in an address. Each writes nothing.
+READS_POSTED = [("/api/briefs/split", "post")]
+
+
 def test_the_only_writes_are_a_persons_actions_the_simulation_and_the_clients_setup(
     api: TestClient,
 ) -> None:
     paths = api.get("/openapi.json").json()["paths"]
 
-    writes = sorted(
+    posted = sorted(
         (path, method)
         for path, operations in paths.items()
         for method in operations
         if method != "get"
     )
+    writes = [endpoint for endpoint in posted if endpoint not in READS_POSTED]
 
+    assert set(READS_POSTED) <= set(posted)
     assert writes == [
+        ("/api/clients", "post"),
         ("/api/clients/{client}/drafts/approve-all", "post"),
         ("/api/clients/{client}/drafts/{draft_id}/approve", "post"),
         ("/api/clients/{client}/drafts/{draft_id}/edit", "post"),
