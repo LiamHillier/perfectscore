@@ -9,6 +9,7 @@ from outreach import (
     ItemKind,
     MessageKind,
     Outcome,
+    RunStatus,
     approve_all,
     list_outbox,
     list_prospects,
@@ -49,6 +50,34 @@ def test_running_a_finished_date_again_reports_nothing_new_and_changes_nothing(
     assert list_runs(perfect_score) == runs
     assert list_prospects(perfect_score, DAY_1) == prospects
     assert list_outbox(perfect_score) == []
+
+
+def test_the_first_completed_run_of_a_date_with_nothing_to_decide_is_logged_and_no_later_one(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    empty_day = date(2027, 1, 4)
+    run_day(perfect_score, DAY_1, model)
+    run_day(perfect_score, DAY_2, model)
+    fact_sheet = perfect_score / "fact-sheet.csv"
+    as_supplied = fact_sheet.read_bytes()
+    fact_sheet.unlink()
+    stopped = run_day(perfect_score, empty_day, model)
+    fact_sheet.write_bytes(as_supplied)
+    model.requests.clear()
+
+    first = run_day(perfect_score, empty_day, model)
+    again = run_day(perfect_score, empty_day, model)
+
+    assert stopped.status is RunStatus.STOPPED
+    assert (first.status, first.decisions, first.nothing_new) == (RunStatus.COMPLETED, (), False)
+    assert again.nothing_new
+    assert model.requests == []
+    assert [(run.run_id, run.run_date, run.status) for run in list_runs(perfect_score)] == [
+        (1, DAY_1, RunStatus.COMPLETED),
+        (2, DAY_2, RunStatus.COMPLETED),
+        (stopped.run_id, empty_day, RunStatus.STOPPED),
+        (first.run_id, empty_day, RunStatus.COMPLETED),
+    ]
 
 
 def test_a_rerun_decides_only_the_prospects_not_yet_processed_for_that_date(

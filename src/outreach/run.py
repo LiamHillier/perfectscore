@@ -19,6 +19,7 @@ from outreach.domain import (
     Draft,
     DraftKind,
     FactChange,
+    FactSheet,
     HandOffCause,
     HandOffRequest,
     HandOffStatus,
@@ -77,7 +78,8 @@ from outreach.thread_save import (
 class RunResult:
     """What one run of a day decided."""
 
-    #: None when the date had nothing new, so nothing was run or logged.
+    #: None when a run of the date had completed before and the date had nothing new since, so
+    #: nothing was run or logged.
     run_id: int | None
     #: The name in the identity file. A stopped run may never read it, so it gives the
     #: Client folder's name instead.
@@ -92,7 +94,8 @@ class RunResult:
 
     @property
     def nothing_new(self) -> bool:
-        """Every item for the date was already processed, so nothing changed."""
+        """A run of the date had completed, and every item for the date was already processed,
+        so nothing changed or was logged."""
         return self.run_id is None
 
 
@@ -121,8 +124,11 @@ def run_day(
 
     Every Prospect is processed once per run date, every Fact change once, and every reply
     once, whichever date's file gives it: a reply a later file repeats (the same Thread and time
-    received) is not read, appended or answered again. When every item for the date already
-    has been, the run reports nothing new: nothing is decided, changed or logged.
+    received) is not read, appended or answered again. A date with nothing to decide (no file,
+    or a business list holding only its header) is logged as a completed run with no decisions
+    until a run of it has completed, so it counts as run and the walk-through moves past it.
+    Once one has, a run finding every item for the date already processed reports nothing new:
+    nothing is decided, changed or logged.
 
     The run works from the effective Fact sheet: the Fact sheet file with every Fact change
     dated on or before the run date applied. Each Fact change not yet recorded is recorded
@@ -193,13 +199,7 @@ def run_day(
         )
     prospects = [prospect for prospect in inbox.prospects if prospect.id not in processed]
     if not replies and not prospects and not fact_changes:
-        return RunResult(
-            run_id=None,
-            client_name=client.identity.name,
-            run_date=run_date,
-            status=RunStatus.COMPLETED,
-            decisions=(),
-        )
+        return _nothing_to_decide(client_folder, client.identity.name, run_date, fact_sheet)
     meter = Meter(model)
     facts = fact_sheet.details()
     # Replies come first, so that a Stop received overnight is in force before anything
@@ -653,6 +653,29 @@ def _fact_change_decision(
         rule=rule,
         reason=reason,
         role=next((error.role for _, error in not_redrafted), None),
+    )
+
+
+def _nothing_to_decide(
+    client_folder: Path, client_name: str, run_date: date, fact_sheet: FactSheet
+) -> RunResult:
+    """A run of a date with nothing to decide. Until a run of the date has completed, it is
+    logged as a completed run with no decisions, keeping the Facts in force, so the date counts
+    as run; once one has, nothing is logged and the run reports nothing new."""
+    with open_memory(client_folder) as memory, memory.transaction():
+        if any(
+            run.run_date == run_date and run.status is RunStatus.COMPLETED for run in memory.runs()
+        ):
+            run_id = None
+        else:
+            run_id = memory.add_run(run_date, RunStatus.COMPLETED)
+            memory.add_facts_in_force(run_id, fact_sheet.facts)
+    return RunResult(
+        run_id=run_id,
+        client_name=client_name,
+        run_date=run_date,
+        status=RunStatus.COMPLETED,
+        decisions=(),
     )
 
 
