@@ -182,6 +182,35 @@ def test_a_client_with_a_failing_part_is_refused_with_every_part_and_nothing_is_
     assert files_in(clients_dir) == before
 
 
+def test_a_new_client_is_checked_as_create_checks_it_and_nothing_is_written(
+    api: TestClient, clients_dir: Path
+) -> None:
+    unmapped = harbour_bakery()
+    unmapped["rules"]["columns"][3]["column"] = "post code"
+    before = files_in(clients_dir)
+
+    good = api.post("/api/clients/check", json=harbour_bakery())
+    checked = api.post("/api/clients/check", json=unmapped)
+
+    assert (good.status_code, good.json()) == (200, [])
+    assert checked.status_code == 200
+    assert checked.json() == [
+        {
+            "part": "rules",
+            "cause": "no column 'post code'",
+            "file": "inbox/2027-01-05/prospects.csv",
+            "inbox_file": None,
+        },
+        {
+            "part": "inbox",
+            "cause": "no column 'post code'",
+            "file": "inbox/2027-01-05/prospects.csv",
+            "inbox_file": 0,
+        },
+    ]
+    assert files_in(clients_dir) == before
+
+
 def harbour_bakery() -> dict[str, Any]:
     """A new Client's parts as New Client sends them."""
     return {

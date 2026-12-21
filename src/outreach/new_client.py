@@ -33,6 +33,7 @@ from outreach.client import (
     ClientFolderError,
     Rules,
     Skill,
+    read_business_list,
     read_do_not_contact_list,
     read_fact_sheet,
     read_fact_sheet_in_force,
@@ -149,6 +150,14 @@ def create_client(clients_dir: Path, new: NewClient) -> ListedClient:
     return next(listed for listed in list_clients(clients_dir) if listed.client == new.folder)
 
 
+def check_new_client(clients_dir: Path, new: NewClient) -> tuple[NewClientProblem, ...]:
+    """Every part of ``new`` that Create would refuse, with the cause a run would stop with,
+    checked exactly as :func:`create_client` checks it; none when it would make the Client.
+    Nothing is written to the clients folder."""
+    with tempfile.TemporaryDirectory(prefix="outreach-check-") as folder:
+        return (*_folder_problems(clients_dir, new.folder), *_write_checked(Path(folder), new))
+
+
 @dataclass(frozen=True)
 class ProposedSetup:
     """The Brief reader's proposal for a new Client's rules, identity and Skill, for a person to
@@ -249,9 +258,10 @@ _TWO_OF = {
 }
 
 
-def _write_checked(folder: Path, new: NewClient) -> list[NewClientProblem]:
+def _write_checked(folder: Path, new: NewClient) -> tuple[NewClientProblem, ...]:
     """Write the new Client's files into ``folder`` and read each back with the reader a run
-    uses. Returns every part that fails, in the order of NewClientPart."""
+    uses. Returns every part that fails, in the order of NewClientPart. A business list without a
+    column the rules map fails both: the rules, naming the list, and the list."""
     problems: list[NewClientProblem] = []
     #: Which inbox file given each written inbox path holds.
     inbox_paths: dict[Path, int] = {}
@@ -310,8 +320,20 @@ def _write_checked(folder: Path, new: NewClient) -> list[NewClientProblem]:
     if rules is not None:
         columns = rules.columns
         for run_date in sorted({run_date for run_date, _ in dates}):
+            try:
+                read_business_list(folder, columns, run_date)
+            except ClientFolderError as error:
+                file = error.path.relative_to(folder).as_posix()
+                problems.append(NewClientProblem(NewClientPart.RULES, error.cause, file=file))
+                problems.append(
+                    NewClientProblem(
+                        NewClientPart.INBOX, error.cause, file, inbox_paths.get(error.path)
+                    )
+                )
+                continue
             check(NewClientPart.INBOX, partial(read_inbox_files, folder, columns, run_date))
-    return problems
+    order = list(NewClientPart)
+    return tuple(sorted(problems, key=lambda problem: order.index(problem.part)))
 
 
 def _write_inbox(

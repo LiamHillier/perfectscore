@@ -70,6 +70,7 @@ from outreach import (
     ThreadSummary,
     approve,
     approve_all,
+    check_new_client,
     create_client,
     draft_from_handoff,
     edit_draft,
@@ -315,6 +316,14 @@ def create_a_client(request: Request, new: NewClient) -> ListedClient:
     lists it. Every part is checked as a run reads its file; if any fails, or the folder name is
     taken or not a name, it is 422 with every failing part, and nothing is written."""
     return create_client(request.app.state.clients_dir, new)
+
+
+@_api.post("/clients/check")
+def check_a_client(request: Request, new: NewClient) -> list[NewClientProblem]:
+    """Every part of a new Client that Create would refuse, each with the cause a run would stop
+    with, checked exactly as Create checks it; none when Create would make it. Nothing is
+    written."""
+    return list(check_new_client(request.app.state.clients_dir, new))
 
 
 @_api.post("/briefs/split")

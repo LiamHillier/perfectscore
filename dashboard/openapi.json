@@ -62,6 +62,49 @@
         }
       }
     },
+    "/api/clients/check": {
+      "post": {
+        "summary": "Check A Client",
+        "description": "Every part of a new Client that Create would refuse, each with the cause a run would stop\nwith, checked exactly as Create checks it; none when Create would make it. Nothing is\nwritten.",
+        "operationId": "check_a_client",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewClient"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NewClientProblem"
+                  },
+                  "type": "array",
+                  "title": "Response Check A Client"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/briefs/split": {
       "post": {
         "summary": "Split A Brief",

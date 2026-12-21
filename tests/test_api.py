@@ -403,7 +403,11 @@ def test_the_dashboards_types_come_from_the_current_openapi_document() -> None:
 
 
 #: Reads sent as a POST, because a Brief is too long to put in an address. Each writes nothing.
-READS_POSTED = [("/api/briefs/propose", "post"), ("/api/briefs/split", "post")]
+READS_POSTED = [
+    ("/api/briefs/propose", "post"),
+    ("/api/briefs/split", "post"),
+    ("/api/clients/check", "post"),
+]
 
 
 def test_the_only_writes_are_a_persons_actions_the_simulation_and_the_clients_setup(

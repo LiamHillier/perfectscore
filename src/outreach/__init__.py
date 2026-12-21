@@ -98,6 +98,7 @@ from outreach.new_client import (
     NewClientRefusedError,
     NewInboxFile,
     ProposedSetup,
+    check_new_client,
     create_client,
     propose_setup,
 )
@@ -230,6 +231,7 @@ __all__ = [
     "UnplacedText",
     "approve",
     "approve_all",
+    "check_new_client",
     "create_client",
     "draft_from_handoff",
     "edit_draft",
