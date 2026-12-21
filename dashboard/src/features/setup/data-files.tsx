@@ -1,4 +1,4 @@
-import { type UseMutationResult, useSuspenseQuery } from '@tanstack/react-query'
+import { useSuspenseQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -7,19 +7,20 @@ import type { Schemas } from '@/lib/api/client'
 import { longDate, plural } from '@/lib/format'
 import {
   clientQueries,
+  formatsQuery,
   type InboxFiles,
+  useAddInboxDays,
   useClient,
-  useSaveDoNotContactList,
-  useSaveFactSheet,
+  useSaveFileText,
   useSaveInboxDate,
 } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
 import { CsvBox } from './csv-box'
-import { refusalText, SaveBar } from './edit-in-place'
+import { SaveBar } from './edit-in-place'
 import { PasteDaysForm } from './paste-days'
 import { Section, TABLE, TD, TH } from './section'
-import { INBOX_FILES } from './setup'
+import { emptyFile, formatOf, INBOX_FILE_HEADINGS } from './setup'
 
 /**
  * The Client's data files on Setup: the Fact sheet and the do-not-contact list, each replaced whole
@@ -29,6 +30,7 @@ import { INBOX_FILES } from './setup'
  */
 
 type InboxFile = Schemas['InboxFile']
+type UndatedFile = Schemas['UndatedFile']
 type InboxDay = Schemas['InboxDay']
 type DataFile = Schemas['DataFile']
 
@@ -43,9 +45,8 @@ export function FactSheetEditor({ onDone }: { onDone: () => void }) {
   const files = useSuspenseQuery(clientQueries.dataFiles(client)).data
   return (
     <FileEditor
-      file="fact-sheet.csv"
-      initial={files.fact_sheet?.text ?? 'fact,detail\n'}
-      save={useSaveFactSheet(client)}
+      part="fact sheet"
+      current={files.fact_sheet?.text ?? null}
       note="Saved as the Fact sheet file, word for word. Fact changes in the inbox days are still applied on top of it by date. The next run uses it."
       onDone={onDone}
     />
@@ -58,34 +59,38 @@ export function DoNotContactEditor({ onDone }: { onDone: () => void }) {
   const files = useSuspenseQuery(clientQueries.dataFiles(client)).data
   return (
     <FileEditor
-      file="do-not-contact.csv"
-      initial={files.do_not_contact_list?.text ?? 'email_domain,added\n'}
-      save={useSaveDoNotContactList(client)}
+      part="do-not-contact list"
+      heading="Do-not-contact list"
+      current={files.do_not_contact_list?.text ?? null}
       note="Saved as the do-not-contact list, word for word: one email domain a row, with the date it was added if known. A Stop stays whatever the list says."
       onDone={onDone}
     />
   )
 }
 
+/** A data file in a box, as it stands or, when it is missing, its header alone. */
 function FileEditor({
-  file,
-  initial,
-  save,
+  part,
+  heading,
+  current,
   note,
   onDone,
 }: {
-  file: string
-  initial: string
-  save: UseMutationResult<void, Error, string>
+  part: UndatedFile
+  heading?: string
+  current: string | null
   note: string
   onDone: () => void
 }) {
   const client = useClient()
-  const [text, setText] = useState(initial)
+  const formats = useSuspenseQuery(formatsQuery).data
+  const save = useSaveFileText(client)
+  const [text, setText] = useState(current ?? emptyFile(formats, part))
   const [refusal, setRefusal] = useState<string>()
   return (
     <div className="flex flex-col gap-3.5 border-t border-line-subtle px-5 py-[18px]">
-      <CsvBox file={file} value={text} onChange={setText} />
+      {heading && <h3 className="m-0 text-13 font-semibold text-ink">{heading}</h3>}
+      <CsvBox file={formatOf(formats, part).name} value={text} onChange={setText} />
       <SaveBar
         note={note}
         refusal={refusal}
@@ -94,10 +99,7 @@ function FileEditor({
         onSave={() => {
           if (save.isPending) return
           setRefusal(undefined)
-          save.mutate(text, {
-            onSuccess: onDone,
-            onError: (error) => setRefusal(refusalText(error, client)),
-          })
+          save.mutate({ part, text }, { onSuccess: onDone, onError: (error) => setRefusal(error.message) })
         }}
       />
     </div>
@@ -116,6 +118,7 @@ type Open = { kind: 'add' } | { kind: 'paste' } | { kind: 'change'; day: InboxDa
 export function InboxDaysSection() {
   const client = useClient()
   const files = useSuspenseQuery(clientQueries.dataFiles(client)).data
+  const inboxFiles = useSuspenseQuery(formatsQuery).data.inbox_files
   const [open, setOpen] = useState<Open>(null)
   const days = files.inbox_days
   return (
@@ -144,9 +147,9 @@ export function InboxDaysSection() {
               <th scope="col" className={cn(TH, 'w-[20%]')}>
                 Date
               </th>
-              {INBOX_FILES.map(({ file, heading }) => (
+              {inboxFiles.map((file) => (
                 <th key={file} scope="col" className={cn(TH, 'w-[16%]')}>
-                  {heading}
+                  {INBOX_FILE_HEADINGS[file]}
                 </th>
               ))}
               <th scope="col" className={cn(TH, 'w-[18%]')}>
@@ -170,7 +173,7 @@ export function InboxDaysSection() {
                 <th scope="row" className={cn(TD, 'font-medium text-ink tabular-nums')}>
                   {longDate(day.run_date)}
                 </th>
-                {INBOX_FILES.map(({ file }) => {
+                {inboxFiles.map((file) => {
                   const data = day.files[file]
                   return (
                     <td key={file} className={cn(TD, 'text-fg-secondary tabular-nums')}>
@@ -198,20 +201,9 @@ export function InboxDaysSection() {
           </tbody>
         </table>
       </div>
-      {open?.kind === 'paste' && (
-        <PasteDaysForm
-          startDate={files.new_date}
-          taken={days.map((day) => day.run_date)}
-          onDone={() => setOpen(null)}
-        />
-      )}
+      {open?.kind === 'paste' && <PasteDaysForm startDate={files.new_date} onDone={() => setOpen(null)} />}
       {open?.kind === 'add' && (
-        <InboxDateForm
-          key="add"
-          startDate={files.new_date ?? ''}
-          taken={days.map((day) => day.run_date)}
-          onDone={() => setOpen(null)}
-        />
+        <InboxDateForm key="add" startDate={files.new_date ?? ''} onDone={() => setOpen(null)} />
       )}
       {open?.kind === 'change' && (
         <InboxDateForm key={open.day.run_date} day={open.day} onDone={() => setOpen(null)} />
@@ -228,16 +220,16 @@ export function InboxDaysSection() {
 function InboxDateForm({
   day,
   startDate = '',
-  taken = [],
   onDone,
 }: {
   day?: InboxDay
   startDate?: string
-  taken?: string[]
   onDone: () => void
 }) {
   const client = useClient()
-  const save = useSaveInboxDate(client)
+  const formats = useSuspenseQuery(formatsQuery).data
+  const change = useSaveInboxDate(client)
+  const add = useAddInboxDays(client)
   const [runDate, setRunDate] = useState(day?.run_date ?? startDate)
   const [texts, setTexts] = useState<Record<InboxFile, string>>({
     'business list': day?.files['business list']?.text ?? '',
@@ -245,21 +237,24 @@ function InboxDateForm({
     replies: day?.files.replies?.text ?? '',
   })
   const [refusal, setRefusal] = useState<string>()
+  const pending = change.isPending || add.isPending
 
   const submit = () => {
-    if (save.isPending) return
-    if (runDate === '') return setRefusal('Give the date the files arrive on')
-    if (day === undefined && taken.includes(runDate)) {
-      return setRefusal(`${longDate(runDate)} is already an inbox date: change its files in its row`)
+    if (pending) return
+    setRefusal(undefined)
+    const saved = { onSuccess: onDone, onError: (error: Error) => setRefusal(error.message) }
+    if (day === undefined) {
+      const given = formats.inbox_files.filter((file) => texts[file].trim() !== '')
+      add.mutate(
+        given.map((file) => ({ run_date: runDate === '' ? null : runDate, file, text: texts[file] })),
+        saved,
+      )
+      return
     }
     const files: InboxFiles = Object.fromEntries(
-      INBOX_FILES.map(({ file }) => [file, texts[file].trim() === '' ? null : texts[file]]),
+      formats.inbox_files.map((file) => [file, texts[file].trim() === '' ? null : texts[file]]),
     )
-    setRefusal(undefined)
-    save.mutate(
-      { runDate, files },
-      { onSuccess: onDone, onError: (error) => setRefusal(refusalText(error, client)) },
-    )
+    change.mutate({ runDate, files }, saved)
   }
 
   return (
@@ -281,11 +276,11 @@ function InboxDateForm({
           />
         </div>
       )}
-      {INBOX_FILES.map(({ file, name, heading }) => (
+      {formats.inbox_files.map((file) => (
         <div key={file} className="flex flex-col gap-1.5">
-          <h4 className="m-0 text-13 font-medium text-ink">{heading}</h4>
+          <h4 className="m-0 text-13 font-medium text-ink">{INBOX_FILE_HEADINGS[file]}</h4>
           <CsvBox
-            file={name}
+            file={formatOf(formats, file).name}
             value={texts[file]}
             onChange={(text) => setTexts((was) => ({ ...was, [file]: text }))}
           />
@@ -294,7 +289,7 @@ function InboxDateForm({
       <SaveBar
         note="Each box is saved word for word as its file; an empty box means no file. The date is checked as a run of it would read it."
         refusal={refusal}
-        pending={save.isPending}
+        pending={pending}
         onCancel={onDone}
         onSave={submit}
       />

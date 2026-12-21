@@ -2,9 +2,12 @@ import { useId, useRef } from 'react'
 
 import { Button } from '@/components/ui/button'
 
+import { CsvTable } from './csv-table'
+
 /**
  * A CSV file's text in a box, named by its file, with Upload to fill the box from a file on this
- * computer. The text is saved word for word: nothing here reads or changes it.
+ * computer, and under it a table of the rows it holds. The text is saved word for word: nothing
+ * here changes it.
  */
 export function CsvBox({
   file,
@@ -54,6 +57,7 @@ export function CsvBox({
         className="w-full resize-y rounded-md border border-line-input bg-white px-3 py-2.5 font-mono text-12 leading-5 whitespace-pre text-fg-body"
       />
       {hint && <p className="m-0 text-12 text-fg-muted">{hint}</p>}
+      <CsvTable text={value} label={`Rows of ${file}`} />
     </div>
   )
 }

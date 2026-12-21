@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
+from enum import StrEnum
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -102,7 +103,7 @@ def start_over(client_folder: Path) -> None:
     Refused, with the reason, while a run is going, or when memory cannot be cleared, such as
     while another program has it open; then nothing is cleared.
     """
-    with _one_at_a_time(client_folder, starting_over=True):
+    with _one_at_a_time(client_folder, _Holding.START_OVER):
         put_back_fact_sheet(client_folder)
         # Memory first: if it cannot go, nothing else has gone either.
         try:
@@ -119,7 +120,7 @@ def changing_files(client_folder: Path) -> Iterator[None]:
     """Hold the Client while its own files are changed, so a run never reads them half-changed:
     refused, with the reason, while a run or starting over is going, and a run asked for in the
     meantime is refused in turn."""
-    with _one_at_a_time(client_folder, changing_files=True):
+    with _one_at_a_time(client_folder, _Holding.CHANGE):
         yield
 
 
@@ -142,26 +143,31 @@ def _run_and_report(
     return result
 
 
+class _Holding(StrEnum):
+    """What holds a Client while it lasts."""
+
+    RUN = "run"
+    START_OVER = "start over"
+    CHANGE = "change to its files"
+
+
 @dataclass
 class _Going:
     """What is going for a Client: a run, with its date once known, starting over, or a change
     to its files."""
 
-    starting_over: bool
+    holding: _Holding
     run_date: date | None = None
-    changing_files: bool = False
 
     def run(self, run_date: date) -> None:
         self.run_date = run_date
 
     def __str__(self) -> str:
-        if self.starting_over:
+        if self.holding is _Holding.START_OVER:
             return "Starting over"
-        if self.changing_files:
+        if self.holding is _Holding.CHANGE:
             return "Saving a change to the Client's files"
-        if self.run_date is None:
-            return "A run"
-        return f"The run of {self.run_date.isoformat()}"
+        return "A run" if self.run_date is None else f"The run of {self.run_date.isoformat()}"
 
 
 #: What is going for each Client folder in this process, by its resolved path.
@@ -170,16 +176,14 @@ _guard = threading.Lock()
 
 
 @contextmanager
-def _one_at_a_time(
-    client_folder: Path, *, starting_over: bool = False, changing_files: bool = False
-) -> Iterator[_Going]:
+def _one_at_a_time(client_folder: Path, holding: _Holding = _Holding.RUN) -> Iterator[_Going]:
     """Hold the Client for one run, one start-over or one change to its files, refusing any
     other while it lasts."""
     key = client_folder.resolve()
     with _guard:
         if (going := _going.get(key)) is not None:
             raise RefusedError(f"{going} is still going; wait until it ends")
-        going = _going[key] = _Going(starting_over, changing_files=changing_files)
+        going = _going[key] = _Going(holding)
     try:
         yield going
     finally:

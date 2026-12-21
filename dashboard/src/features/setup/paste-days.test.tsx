@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 
 import type { Schemas } from '@/lib/api/client'
-import { clientList, json, renderApp, stubApi } from '@/test/harness'
+import { clientList, formats, json, renderApp, stubApi } from '@/test/harness'
 
 const CLIENT = '/api/clients/tidewater'
 const FRAGMENT = 'DAY 3 NEW BUSINESSES\n...\n\nDAY 3 REPLIES\n...\n\nDAY 4 NEW BUSINESSES\n...'
@@ -46,19 +46,20 @@ const files: Schemas['DataFiles'] = {
   new_date: '2027-02-03',
 }
 
-const split: Schemas['SplitBrief'] = {
-  blocks: [
-    { kind: 'business list', text: DAY_3_LIST, line: 2, heading: 'DAY 3 NEW BUSINESSES', day: 3, run_date: '2027-02-03' },
-    { kind: 'replies', text: DAY_3_REPLIES, line: 6, heading: 'DAY 3 REPLIES', day: 3, run_date: '2027-02-03' },
-    { kind: 'fact sheet', text: 'fact,detail\nHours,Nine to five.\n', line: 9, heading: 'FACT SHEET', day: null, run_date: null },
-    { kind: 'business list', text: DAY_4_LIST, line: 13, heading: 'DAY 4 NEW BUSINESSES', day: 4, run_date: '2027-02-04' },
+const placed: Schemas['PlacedDays'] = {
+  files: [
+    { run_date: '2027-02-03', file: 'business list', text: DAY_3_LIST, day: 3, heading: 'DAY 3 NEW BUSINESSES' },
+    { run_date: '2027-02-03', file: 'replies', text: DAY_3_REPLIES, day: 3, heading: 'DAY 3 REPLIES' },
+    { run_date: '2027-02-04', file: 'business list', text: DAY_4_LIST, day: 4, heading: 'DAY 4 NEW BUSINESSES' },
   ],
-  unplaced: [],
+  not_saved: [{ line: 9, why: 'A Fact sheet: replace it in its own section' }],
+  problems: [],
 }
 
 function answer(extra: Parameters<typeof stubApi>[0]) {
   return stubApi({
     'GET /api/clients': clientList('tidewater'),
+    'GET /api/formats': formats(),
     [`GET ${CLIENT}`]: json(200, { name: 'Tidewater Home Loans', tagline: null }),
     [`GET ${CLIENT}/threads`]: json(200, []),
     [`GET ${CLIENT}/outbox`]: json(200, []),
@@ -66,7 +67,7 @@ function answer(extra: Parameters<typeof stubApi>[0]) {
     [`GET ${CLIENT}/simulation`]: json(200, { dates: ['2027-02-01', '2027-02-02'], next_date: null, running: null }),
     [`GET ${CLIENT}/setup`]: json(200, setup),
     [`GET ${CLIENT}/setup/files`]: json(200, files),
-    'POST /api/briefs/split': json(200, split),
+    [`POST ${CLIENT}/setup/inbox/place`]: json(200, placed),
     ...extra,
   })
 }
@@ -86,18 +87,14 @@ async function placeTheFragment() {
   return inbox
 }
 
-test('Paste days places each block with the splitter, dates an undated day after the last, and saves each date', async () => {
-  const saved = () => new Response(null, { status: 204 })
-  const requests = answer({
-    [`POST ${CLIENT}/setup/inbox/2027-02-03`]: saved(),
-    [`POST ${CLIENT}/setup/inbox/2027-02-04`]: saved(),
-  })
+test('Paste days shows the days as the API places them and adds every date at once', async () => {
+  const requests = answer({ [`POST ${CLIENT}/setup/inbox`]: new Response(null, { status: 204 }) })
 
   const inbox = await placeTheFragment()
 
   const list = await within(inbox).findByRole('group', { name: 'Business list, Day 3' })
-  expect(await bodiesOf(requests, 'POST', '/api/briefs/split')).toEqual([
-    ['/api/briefs/split', { text: FRAGMENT, undated_from: '2027-02-03' }],
+  expect(await bodiesOf(requests, 'POST', `${CLIENT}/setup/inbox/place`)).toEqual([
+    [`${CLIENT}/setup/inbox/place`, { text: FRAGMENT }],
   ])
   expect(within(list).getByLabelText('Date')).toHaveValue('2027-02-03')
   expect(within(inbox).getByRole('group', { name: 'Business list, Day 4' })).toBeInTheDocument()
@@ -108,21 +105,38 @@ test('Paste days places each block with the splitter, dates an undated day after
 
   await waitFor(() => expect(within(inbox).queryByRole('group', { name: 'Business list, Day 3' })).not.toBeInTheDocument())
   expect(await bodiesOf(requests, 'POST', `${CLIENT}/setup/inbox`)).toEqual([
-    [`${CLIENT}/setup/inbox/2027-02-03`, { files: { 'business list': DAY_3_LIST, replies: DAY_3_REPLIES } }],
-    [`${CLIENT}/setup/inbox/2027-02-04`, { files: { 'business list': DAY_4_LIST } }],
+    [`${CLIENT}/setup/inbox/place`, { text: FRAGMENT }],
+    [`${CLIENT}/setup/inbox`, { files: placed.files }],
   ])
 })
 
-test('A date already in the inbox is refused before anything is saved, and the dates can be changed', async () => {
-  const requests = answer({})
+test('A file the API cannot save where it placed it says why, until its date changes', async () => {
+  answer({
+    [`POST ${CLIENT}/setup/inbox/place`]: json(200, {
+      ...placed,
+      problems: [{ file: 2, cause: '2027-02-04 is already an inbox date: change its files in its row' }],
+    }),
+  })
   const inbox = await placeTheFragment()
   const day4 = await within(inbox).findByRole('group', { name: 'Business list, Day 4' })
+  expect(within(day4).getByRole('alert')).toHaveTextContent('2027-02-04 is already an inbox date: change its files in its row')
+
   const date = within(day4).getByLabelText('Date')
   await userEvent.clear(date)
-  await userEvent.type(date, '2027-02-02')
+  await userEvent.type(date, '2027-02-05')
+
+  expect(within(day4).queryByRole('alert')).not.toBeInTheDocument()
+})
+
+test('Adding refused by the API shows its reason and saves nothing', async () => {
+  answer({
+    [`POST ${CLIENT}/setup/inbox`]: json(409, { detail: '2027-02-02 is already an inbox date: change its files in its row' }),
+  })
+  const inbox = await placeTheFragment()
+  await within(inbox).findByRole('group', { name: 'Business list, Day 4' })
 
   await userEvent.click(within(inbox).getByRole('button', { name: 'Save' }))
 
-  expect(await within(inbox).findByRole('alert')).toHaveTextContent('2 Feb 2027 is already an inbox date')
-  expect(await bodiesOf(requests, 'POST', `${CLIENT}/setup/inbox`)).toEqual([])
+  expect(await within(inbox).findByRole('alert')).toHaveTextContent('2027-02-02 is already an inbox date: change its files in its row')
+  expect(within(inbox).getByRole('group', { name: 'Business list, Day 4' })).toBeInTheDocument()
 })

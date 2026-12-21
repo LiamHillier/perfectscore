@@ -4,6 +4,7 @@ A Client is a folder directly in the clients folder holding an identity file, na
 folder's name. Both are read fresh each time, so a Client added while a server runs is found.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,18 +32,31 @@ class ListedClient:
     problem: str | None
 
 
+def require_clients_folder(clients_dir: Path) -> Path:
+    """The clients folder. Raises ClientFolderError when there is none."""
+    if not clients_dir.is_dir():
+        raise ClientFolderError(clients_dir, "there is no clients folder here")
+    return clients_dir
+
+
 def list_clients(clients_dir: Path) -> list[ListedClient]:
     """Every Client in the clients folder, by folder name. One whose identity file fails
     validation is still listed, under its folder's name, with why. A hidden folder, such as the
     one a new Client is made in, is not a Client. Raises ClientFolderError when there is no
     clients folder."""
-    if not clients_dir.is_dir():
-        raise ClientFolderError(clients_dir, "there is no clients folder here")
+    require_clients_folder(clients_dir)
     return [
         _listed(folder)
         for folder in sorted(clients_dir.iterdir(), key=lambda folder: folder.name)
         if (folder / IDENTITY_FILE).is_file() and not folder.name.startswith(".")
     ]
+
+
+def opens_on(clients: Sequence[ListedClient], named: str | None) -> str | None:
+    """The Client the dashboard opens on, by folder name: the one ``named``, while ``clients``
+    holds it; otherwise the first by name. None when there is no Client."""
+    names = [listed.client for listed in clients]
+    return named if named in names else next(iter(names), None)
 
 
 def find_client(clients_dir: Path, client: str) -> Path:

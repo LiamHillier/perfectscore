@@ -1,10 +1,12 @@
 import type { Schemas } from '@/lib/api/client'
+import { csvRows } from '@/lib/csv'
 import type { IdentityLines, Rules, Skill } from '@/features/setup/forms'
 
 /**
  * New Client's review: everything a new Client is made from, as the person checks and edits it
- * before Create. Its data comes from the Brief's CSV blocks, word for word; its rules, identity
- * and Skill from the Brief reader's proposal, or empty when there is none.
+ * before Create. The API gives it whole, from the Brief: its data split from the Brief word for
+ * word, and its rules, identity and Skill from the Brief reader's proposal, or empty without one.
+ * Nothing here merges, places or checks: the API does each.
  */
 
 export type InboxFile = Schemas['InboxFile']
@@ -23,91 +25,46 @@ export interface ReviewInboxFile {
   from: { day: number | null; heading: string | null } | null
 }
 
-/** The rules file, the identity and the Skill: what the Brief reader proposes. */
-export interface ProposedSetup {
+/** What the Brief reader made of the Brief: what reading it cost, or why it could not propose. */
+export type Reading = { usage: Schemas['Usage'] } | { failure: string }
+
+export interface Review {
   identity: IdentityLines
   skill: Skill
   rules: Rules
-}
-
-/** What the Brief reader made of the Brief: its proposal, with what reading the Brief cost and
- * every part that fails as Create checks it; or why it could not propose. */
-export type Reading = { proposal: Schemas['ProposedSetup'] } | { failure: string }
-
-export interface Review extends ProposedSetup {
   factSheet: string
   doNotContactList: string
   inbox: ReviewInboxFile[]
   /** Data the splitter found in the Brief but could not place. */
   unplaced: Schemas['UnplacedText'][]
-  /** What the Brief reader made of the Brief; null for a review started without one. */
+  /** What to notice about how the Brief was read, such as a missing do-not-contact list. */
+  notices: string[]
+  /** What the Brief reader made of the Brief; null for a review started without it. */
   reading: Reading | null
   /** The folder name the person typed; null while it follows the identity's name. */
   folder: string | null
 }
 
-/** The rules, identity and Skill before anything is proposed or typed. The column mapping holds
- * the fields every Client must map. */
-export const EMPTY_SETUP: ProposedSetup = {
-  identity: {
-    name: '',
-    sender_name: '',
-    sign_off: '',
-    unsubscribe_line: '',
-    first_email_subject: '',
-    tagline: null,
-  },
-  skill: { name: '', description: '', body: '' },
-  rules: {
-    columns: [
-      { field: 'id', column: '' },
-      { field: 'business', column: '' },
-      { field: 'email', column: '' },
-    ],
-    field_rules: [],
-    judgement_rules: [],
-    first_email_leaves_out: [],
-    handoff_topics: [],
-    stop_keywords: [],
-    promise_wording: [],
-  },
-}
-
-const EMPTY_FACT_SHEET = 'fact,detail\n'
-/** A Brief with no do-not-contact list gets an empty one with its header. */
-const EMPTY_DO_NOT_CONTACT_LIST = 'email_domain,added\n'
-
-/**
- * The review of a split Brief (null to start without one), with its rules, identity and Skill
- * from the Brief reader's proposal, if it made one, or else empty. The Fact sheet and the
- * do-not-contact list are their blocks; every day's block is an inbox file with its date. The
- * data is never the Brief reader's.
- */
-export function reviewFrom(split: Schemas['SplitBrief'] | null, reading: Reading | null = null): Review {
-  const blocks = split?.blocks ?? []
-  const whole = (kind: Schemas['BlockKind']) => blocks.find((block) => block.kind === kind)?.text
-  const proposed = reading !== null && 'proposal' in reading ? reading.proposal : EMPTY_SETUP
+/** The review the API gave, as the screen edits it, with what the Brief reader made of the
+ * Brief: what it cost, or why it gave no proposal (the review is then the Brief's by code). */
+export function reviewOf(given: Schemas['NewClientReview'], failure: string | null = null): Review {
+  const { client } = given
   return {
-    identity: proposed.identity,
-    skill: proposed.skill,
-    rules: proposed.rules,
-    factSheet: whole('fact sheet') ?? EMPTY_FACT_SHEET,
-    doNotContactList: whole('do-not-contact list') ?? EMPTY_DO_NOT_CONTACT_LIST,
-    inbox: blocks.flatMap((block, key) =>
-      block.kind === 'fact sheet' || block.kind === 'do-not-contact list'
-        ? []
-        : [
-            {
-              key,
-              file: block.kind,
-              runDate: block.run_date ?? '',
-              text: block.text,
-              from: { day: block.day, heading: block.heading },
-            },
-          ],
-    ),
-    unplaced: split?.unplaced ?? [],
-    reading,
+    identity: client.identity,
+    skill: client.skill,
+    rules: client.rules,
+    factSheet: client.fact_sheet,
+    doNotContactList: client.do_not_contact_list,
+    inbox: (client.inbox ?? []).map((file, key) => ({
+      key,
+      file: file.file,
+      runDate: file.run_date ?? '',
+      text: file.text,
+      from: { day: file.day ?? null, heading: file.heading ?? null },
+    })),
+    unplaced: given.unplaced,
+    notices: given.notices,
+    reading: failure !== null ? { failure } : given.usage ? { usage: given.usage } : null,
     folder: null,
   }
 }
@@ -127,7 +84,7 @@ export function folderOf(review: Review): string {
   return review.folder ?? folderFor(review.identity.name)
 }
 
-/** What Create sends. */
+/** What Create, and the check before it, send. */
 export function newClientOf(review: Review): Schemas['NewClient'] {
   return {
     folder: folderOf(review),
@@ -149,36 +106,3 @@ export function factNamesOf(factSheet: string): string[] {
   const [, ...rows] = csvRows(factSheet)
   return [...new Set(rows.map((row) => (row[0] ?? '').trim()).filter(Boolean))]
 }
-
-/** The rows of a CSV text, each a list of its fields; a quoted field may hold commas, doubled
- * quotes and line breaks. Blank lines are no rows. */
-function csvRows(text: string): string[][] {
-  const rows: string[][] = []
-  let row: string[] = []
-  let field = ''
-  let quoted = false
-  for (let at = 0; at < text.length; at++) {
-    const character = text[at]!
-    if (quoted) {
-      if (character === '"' && text[at + 1] === '"') {
-        field += '"'
-        at++
-      } else if (character === '"') quoted = false
-      else field += character
-    } else if (character === '"') quoted = true
-    else if (character === ',') {
-      row.push(field)
-      field = ''
-    } else if (character === '\n' || character === '\r') {
-      if (character === '\r' && text[at + 1] === '\n') at++
-      row.push(field)
-      if (row.some(Boolean)) rows.push(row)
-      row = []
-      field = ''
-    } else field += character
-  }
-  row.push(field)
-  if (row.some(Boolean)) rows.push(row)
-  return rows
-}
-

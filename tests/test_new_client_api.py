@@ -1,4 +1,4 @@
-"""New Client's API, through FastAPI's test client: splitting a Brief and the Brief reader's
+"""New Client's API, through FastAPI's test client: reviewing a Brief and the Brief reader's
 proposal write nothing, and creating a Client makes its folder through the core or refuses with
 every failing part."""
 
@@ -25,39 +25,46 @@ def api(clients_dir: Path) -> Iterator[TestClient]:
         yield client
 
 
-def test_a_brief_is_split_and_nothing_is_written(api: TestClient, clients_dir: Path) -> None:
+def test_a_brief_is_reviewed_by_code_and_nothing_is_written(
+    api: TestClient, clients_dir: Path
+) -> None:
     before = files_in(clients_dir)
 
-    response = api.post("/api/briefs/split", json={"text": BRIEF.read_text(encoding="utf-8")})
+    response = api.post("/api/briefs/review", json={"text": BRIEF.read_text(encoding="utf-8")})
 
     assert response.status_code == 200
-    split = response.json()
-    assert [(b["kind"], b["day"], b["run_date"]) for b in split["blocks"]] == [
+    review = response.json()
+    client = review["client"]
+    assert [(f["file"], f["day"], f["run_date"]) for f in client["inbox"]] == [
         ("business list", 1, "2026-12-21"),
-        ("fact sheet", None, None),
-        ("do-not-contact list", None, None),
         ("business list", 2, "2026-12-22"),
         ("fact changes", 2, "2026-12-22"),
         ("replies", 2, "2026-12-22"),
     ]
-    assert split["blocks"][2] == {
-        "kind": "do-not-contact list",
-        "text": "email_domain,added\nredcliffecars.example,2026-10-14\n",
-        "line": 116,
-        "heading": "### Do-not-contact list",
-        "day": None,
-        "run_date": None,
-    }
-    assert split["unplaced"] == []
+    assert client["do_not_contact_list"] == "email_domain,added\nredcliffecars.example,2026-10-14\n"
+    assert client["rules"]["columns"] == [
+        {"field": "id", "column": ""},
+        {"field": "business", "column": ""},
+        {"field": "email", "column": ""},
+    ]
+    assert (review["unplaced"], review["notices"], review["usage"]) == ([], [], None)
     assert files_in(clients_dir) == before
 
 
-def test_a_fragment_s_undated_day_takes_the_date_given_to_start_from(api: TestClient) -> None:
+def test_later_days_are_placed_from_the_day_after_the_last_and_nothing_is_written(
+    api: TestClient, clients_dir: Path
+) -> None:
     fragment = "DAY 3 REPLIES\nthread,received_at,message\nB-09,2026-12-23T08:15+10:00,Hi.\n"
+    before = files_in(clients_dir)
 
-    response = api.post("/api/briefs/split", json={"text": fragment, "undated_from": "2026-12-23"})
+    response = api.post("/api/clients/perfect-score/setup/inbox/place", json={"text": fragment})
 
-    assert [(b["day"], b["run_date"]) for b in response.json()["blocks"]] == [(3, "2026-12-23")]
+    placed = response.json()
+    assert [(f["file"], f["day"], f["run_date"]) for f in placed["files"]] == [
+        ("replies", 3, "2026-12-23")
+    ]
+    assert (placed["not_saved"], placed["problems"]) == ([], [])
+    assert files_in(clients_dir) == before
 
 
 def test_the_brief_reader_proposes_the_rules_identity_and_skill_and_nothing_is_written(
@@ -74,10 +81,12 @@ def test_the_brief_reader_proposes_the_rules_identity_and_skill_and_nothing_is_w
 
     assert response.status_code == 200
     proposal = response.json()
+    by_code = api_review(clients_dir)
     # The data is never the model's: it comes from splitting the Brief.
-    assert set(proposal) == {"identity", "skill", "rules", "usage", "problems"}
-    assert proposal["identity"]["name"] == "Perfect Score"
-    assert proposal["rules"]["field_rules"][3]["value"] == ["4000-4299", "2485-2486"]
+    for data in ("fact_sheet", "do_not_contact_list", "inbox"):
+        assert proposal["client"][data] == by_code["client"][data]
+    assert proposal["client"]["identity"]["name"] == "Perfect Score"
+    assert proposal["client"]["rules"]["field_rules"][3]["value"] == ["4000-4299", "2485-2486"]
     assert proposal["usage"] == {
         "model": "fake-brief_reader",
         "input_tokens": 100,
@@ -86,6 +95,15 @@ def test_the_brief_reader_proposes_the_rules_identity_and_skill_and_nothing_is_w
     }
     assert proposal["problems"] == []
     assert files_in(clients_dir) == before
+
+
+def api_review(clients_dir: Path) -> dict[str, Any]:
+    """The brief's review by code, from the API."""
+    with TestClient(create_app(clients_dir)) as api:
+        review: dict[str, Any] = api.post(
+            "/api/briefs/review", json={"text": BRIEF.read_text("utf-8")}
+        ).json()
+    return review
 
 
 def test_with_no_brief_reader_settings_the_proposal_is_refused_with_the_reason(
@@ -179,6 +197,35 @@ def test_a_client_with_a_failing_part_is_refused_with_every_part_and_nothing_is_
             },
         ],
     }
+    assert files_in(clients_dir) == before
+
+
+def test_a_new_client_is_checked_as_create_checks_it_and_nothing_is_written(
+    api: TestClient, clients_dir: Path
+) -> None:
+    unmapped = harbour_bakery()
+    unmapped["rules"]["columns"][3]["column"] = "post code"
+    before = files_in(clients_dir)
+
+    good = api.post("/api/clients/check", json=harbour_bakery())
+    checked = api.post("/api/clients/check", json=unmapped)
+
+    assert (good.status_code, good.json()) == (200, [])
+    assert checked.status_code == 200
+    assert checked.json() == [
+        {
+            "part": "rules",
+            "cause": "no column 'post code'",
+            "file": "inbox/2027-01-05/prospects.csv",
+            "inbox_file": None,
+        },
+        {
+            "part": "inbox",
+            "cause": "no column 'post code'",
+            "file": "inbox/2027-01-05/prospects.csv",
+            "inbox_file": 0,
+        },
+    ]
     assert files_in(clients_dir) == before
 
 

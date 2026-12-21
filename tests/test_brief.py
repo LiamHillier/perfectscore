@@ -5,7 +5,9 @@ text. No model is called. Through the core's public interface."""
 from datetime import date
 from pathlib import Path
 
-from outreach import BlockKind, split_brief
+import pytest
+
+from outreach import InboxFile, UndatedFile, split_brief
 
 REPO = Path(__file__).resolve().parents[1]
 BRIEF = REPO / "docs" / "reference" / "brief.md"
@@ -23,12 +25,12 @@ def test_the_brief_splits_into_the_committed_data_files_with_each_day_dated() ->
     split = split_brief(BRIEF.read_text(encoding="utf-8"))
 
     assert [(block.kind, block.day, block.run_date, block.text) for block in split.blocks] == [
-        (BlockKind.BUSINESS_LIST, 1, DAY_1, committed("inbox/2026-12-21/prospects.csv")),
-        (BlockKind.FACT_SHEET, None, None, committed("fact-sheet.csv")),
-        (BlockKind.DO_NOT_CONTACT_LIST, None, None, committed("do-not-contact.csv")),
-        (BlockKind.BUSINESS_LIST, 2, DAY_2, committed("inbox/2026-12-22/prospects.csv")),
-        (BlockKind.FACT_CHANGES, 2, DAY_2, committed("inbox/2026-12-22/fact-changes.csv")),
-        (BlockKind.REPLIES, 2, DAY_2, committed("inbox/2026-12-22/replies.csv")),
+        (InboxFile.BUSINESS_LIST, 1, DAY_1, committed("inbox/2026-12-21/prospects.csv")),
+        (UndatedFile.FACT_SHEET, None, None, committed("fact-sheet.csv")),
+        (UndatedFile.DO_NOT_CONTACT_LIST, None, None, committed("do-not-contact.csv")),
+        (InboxFile.BUSINESS_LIST, 2, DAY_2, committed("inbox/2026-12-22/prospects.csv")),
+        (InboxFile.FACT_CHANGES, 2, DAY_2, committed("inbox/2026-12-22/fact-changes.csv")),
+        (InboxFile.REPLIES, 2, DAY_2, committed("inbox/2026-12-22/replies.csv")),
     ]
     assert split.unplaced == ()
 
@@ -83,9 +85,9 @@ def test_a_business_list_naming_no_day_takes_the_next_and_replies_naming_none_th
     )
 
     assert [(block.kind, block.day, block.run_date) for block in split.blocks] == [
-        (BlockKind.BUSINESS_LIST, 1, date(2027, 1, 5)),
-        (BlockKind.BUSINESS_LIST, 2, date(2027, 1, 6)),
-        (BlockKind.REPLIES, 2, date(2027, 1, 6)),
+        (InboxFile.BUSINESS_LIST, 1, date(2027, 1, 5)),
+        (InboxFile.BUSINESS_LIST, 2, date(2027, 1, 6)),
+        (InboxFile.REPLIES, 2, date(2027, 1, 6)),
     ]
     assert [block.heading for block in split.blocks] == [
         "Businesses",
@@ -105,7 +107,7 @@ def test_a_quoted_field_keeps_its_comma_and_its_line_breaks_inside_the_block() -
 
     split = split_brief(f"DAY 1 REPLIES\n{replies}\nThat is all.\n")
 
-    assert [(block.kind, block.text) for block in split.blocks] == [(BlockKind.REPLIES, replies)]
+    assert [(block.kind, block.text) for block in split.blocks] == [(InboxFile.REPLIES, replies)]
     assert split.unplaced == ()
 
 
@@ -122,7 +124,7 @@ def test_an_unknown_header_is_reported_as_unplaced_and_prose_with_commas_is_not_
         "Who we are,A bakery supplier.\n"
     )
 
-    assert [block.kind for block in split.blocks] == [BlockKind.FACT_SHEET]
+    assert [block.kind for block in split.blocks] == [UndatedFile.FACT_SHEET]
     [unplaced] = split.unplaced
     assert (unplaced.text, unplaced.line) == ("name,phone\nAna,0400 000 000\n", 5)
     assert "header" in unplaced.reason
@@ -146,9 +148,9 @@ def test_a_fragment_s_undated_days_take_the_dates_after_the_last_inbox_date() ->
     split = split_brief(fragment, undated_from=date(2027, 1, 7))
 
     assert [(block.kind, block.day, block.run_date) for block in split.blocks] == [
-        (BlockKind.BUSINESS_LIST, 3, date(2027, 1, 7)),
-        (BlockKind.REPLIES, 3, date(2027, 1, 7)),
-        (BlockKind.BUSINESS_LIST, 4, date(2027, 1, 8)),
+        (InboxFile.BUSINESS_LIST, 3, date(2027, 1, 7)),
+        (InboxFile.REPLIES, 3, date(2027, 1, 7)),
+        (InboxFile.BUSINESS_LIST, 4, date(2027, 1, 8)),
     ]
 
 
@@ -158,6 +160,86 @@ def test_a_heading_with_a_comma_straight_above_a_header_is_a_heading() -> None:
     )
 
     assert [(block.kind, block.day, block.heading) for block in split.blocks] == [
-        (BlockKind.BUSINESS_LIST, 2, "Day 2, new businesses")
+        (InboxFile.BUSINESS_LIST, 2, "Day 2, new businesses")
     ]
     assert split.unplaced == ()
+
+
+def test_a_header_with_ordinary_punctuation_in_a_column_name_is_a_business_list() -> None:
+    business_list = (
+        "id,business,email,phone (mobile),status\n"
+        "X-1,Dock Cafe,hi@dock.example,0400 000 000,trading\n"
+    )
+
+    split = split_brief(f"DAY 1 NEW BUSINESSES\n{business_list}\n")
+
+    assert [(block.kind, block.text) for block in split.blocks] == [
+        (InboxFile.BUSINESS_LIST, business_list)
+    ]
+    assert split.unplaced == ()
+
+
+@pytest.mark.parametrize("header", ["email_domain", "email_domain,added"])
+def test_a_do_not_contact_list_of_one_column_or_two_is_the_do_not_contact_list(
+    header: str,
+) -> None:
+    rows = "taken.example\ngone.example\n" if header == "email_domain" else "taken.example,\n"
+    listed = f"{header}\n{rows}"
+
+    split = split_brief(f"DO NOT CONTACT\n{listed}\nThat is all.\n")
+
+    assert [(block.kind, block.text) for block in split.blocks] == [
+        (UndatedFile.DO_NOT_CONTACT_LIST, listed)
+    ]
+    assert split.unplaced == ()
+
+
+def test_a_one_column_do_not_contact_list_ends_at_its_code_fence() -> None:
+    split = split_brief("```\nemail_domain\ntaken.example\n```\nDAY 1 NEW BUSINESSES\n")
+
+    assert [(block.kind, block.text) for block in split.blocks] == [
+        (UndatedFile.DO_NOT_CONTACT_LIST, "email_domain\ntaken.example\n")
+    ]
+
+
+def test_prose_with_commas_is_never_data() -> None:
+    split = split_brief(
+        "Skip anything in 2487, which is outside the area, and anything from a bought list.\n"
+        "\n"
+        "- Target types: cafes, bakeries, delis.\n"
+        "- Not targets: caterers, grocers, delis.\n"
+        "| P-01, P-02 | Draft | Eligible |\n"
+        "| P-03, P-04 | Skip | Too far |\n"
+        "\n"
+        "Thanks, and good luck.\n"
+    )
+
+    assert split.blocks == ()
+    assert split.unplaced == ()
+
+
+def test_lines_that_look_like_csv_under_no_header_a_client_takes_are_shown_as_not_placed() -> None:
+    split = split_brief(
+        "DAY 1 NEW BUSINESSES\n"
+        "id,business,email@work,status\n"
+        "X-1,Dock Cafe,hi@dock.example,trading\n"
+        "X-2,Pier Bakery,hi@pier.example,trading\n"
+        "\n"
+        "DAY 2 NEW BUSINESSES\n"
+        "id,business,email,status\n"
+        "X-3,Quay Deli,hi@quay.example,trading,closing soon\n"
+    )
+
+    assert split.blocks == ()
+    assert [(text.line, text.text) for text in split.unplaced] == [
+        (
+            2,
+            "id,business,email@work,status\n"
+            "X-1,Dock Cafe,hi@dock.example,trading\n"
+            "X-2,Pier Bakery,hi@pier.example,trading\n",
+        ),
+        (7, "id,business,email,status\nX-3,Quay Deli,hi@quay.example,trading,closing soon\n"),
+    ]
+    first, second = split.unplaced
+    assert "header" in first.reason
+    assert "5 fields" in second.reason

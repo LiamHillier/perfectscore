@@ -62,11 +62,73 @@
         }
       }
     },
-    "/api/briefs/split": {
+    "/api/clients/check": {
       "post": {
-        "summary": "Split A Brief",
-        "description": "Split a Brief into its CSV blocks, word for word, each with its kind and its day's run\ndate, and whatever could not be placed. Code only: no model reads it, and nothing is\nwritten.",
-        "operationId": "split_a_brief",
+        "summary": "Check A Client",
+        "description": "Every part of a new Client that Create would refuse, each with the cause a run would stop\nwith, checked exactly as Create checks it; none when Create would make it. Nothing is\nwritten.",
+        "operationId": "check_a_client",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewClient"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NewClientProblem"
+                  },
+                  "type": "array",
+                  "title": "Response Check A Client"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/formats": {
+      "get": {
+        "summary": "Get Formats",
+        "description": "What every Client's files have in common: each data file's name and header row, the\noperators a Field rule can use with what each takes, and the fields every column mapping\nnames.",
+        "operationId": "get_formats",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Formats"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/briefs/review": {
+      "post": {
+        "summary": "Review A Brief",
+        "description": "A new Client from a Brief without the Brief reader: its data split from the Brief by code,\nword for word, with empty rules, identity and Skill; what could not be placed; and what to\nnotice. No model reads it, and nothing is written.",
+        "operationId": "review_a_brief",
         "requestBody": {
           "content": {
             "application/json": {
@@ -83,7 +145,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SplitBrief"
+                  "$ref": "#/components/schemas/NewClientReview"
                 }
               }
             }
@@ -104,13 +166,13 @@
     "/api/briefs/propose": {
       "post": {
         "summary": "Propose A Setup",
-        "description": "The Brief reader's proposal of a new Client's rules, identity and Skill from a whole\nBrief, with what reading it cost, and every part that fails as Create checks a Client made\nfrom it with the Brief's data. The data is never the model's: it comes from splitting the\nBrief. Nothing is written. A model with no usable answer is 502, and no Brief reader\nsettings 503.",
+        "description": "A new Client from a Brief with the Brief reader's proposal of its rules, identity and\nSkill, what reading it cost, and every part that fails as Create checks it. The data is\nnever the model's: it comes from splitting the Brief. Nothing is written. A model with no\nusable answer is 502, and no Brief reader settings 503.",
         "operationId": "propose_a_setup",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/WholeBrief"
+                "$ref": "#/components/schemas/BriefText"
               }
             }
           },
@@ -122,7 +184,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProposedSetup"
+                  "$ref": "#/components/schemas/NewClientReview"
                 }
               }
             }
@@ -670,11 +732,11 @@
         }
       }
     },
-    "/api/clients/{client}/setup/fact-sheet": {
+    "/api/clients/{client}/setup/text": {
       "post": {
-        "summary": "Save The Fact Sheet",
-        "description": "Replace the Client's Fact sheet file. A file a run would stop on is 422, with the path and\ncause the run would give, and a save while a run is going is 409; each changes nothing.",
-        "operationId": "save_the_fact_sheet",
+        "summary": "Save A Files Text",
+        "description": "Replace the file of one part of the setup with the text given, word for word: the Fact\nsheet and the do-not-contact list, and any file a run would stop on, as text. A file a run\nwould stop on is 422, with the path and cause the run would give, and a save while a run is\ngoing is 409; each changes nothing.",
+        "operationId": "save_a_files_text",
         "parameters": [
           {
             "name": "client",
@@ -729,6 +791,76 @@
               }
             },
             "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileProblem"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        }
+      }
+    },
+    "/api/clients/{client}/setup/inbox/place": {
+      "post": {
+        "summary": "Place Pasted Days",
+        "description": "Later days of the Client's data, pasted in a Brief's shape, placed on dates: each file\nwith its date and kind, what is not saved from here, and why any file could not be saved\nwhere it is placed. A day the text gives no date for starts the day after the last inbox\ndate. Nothing is written.",
+        "operationId": "place_pasted_days",
+        "parameters": [
+          {
+            "name": "client",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Client"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BriefText"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacedDays"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
           },
           "422": {
             "description": "Validation Error",
@@ -743,11 +875,11 @@
         }
       }
     },
-    "/api/clients/{client}/setup/do-not-contact-list": {
+    "/api/clients/{client}/setup/inbox": {
       "post": {
-        "summary": "Save The Do Not Contact List",
-        "description": "Replace the Client's do-not-contact list. A file a run would stop on is 422, with the path\nand cause the run would give, and a save while a run is going is 409; each changes nothing.",
-        "operationId": "save_the_do_not_contact_list",
+        "summary": "Add New Inbox Dates",
+        "description": "Add new inbox dates, each with its files; all of them or none. A file a run would stop on\nis 422, with the path and cause the run would give; a file with no date, a date the Client\nalready has, a date with two files of one kind, and a save while a run is going are 409.",
+        "operationId": "add_new_inbox_dates",
         "parameters": [
           {
             "name": "client",
@@ -764,7 +896,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/FileText"
+                "$ref": "#/components/schemas/NewInboxFiles"
               }
             }
           }
@@ -804,14 +936,14 @@
             "description": "Conflict"
           },
           "422": {
-            "description": "Validation Error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/FileProblem"
                 }
               }
-            }
+            },
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -887,14 +1019,14 @@
             "description": "Conflict"
           },
           "422": {
-            "description": "Validation Error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/FileProblem"
                 }
               }
-            }
+            },
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -963,7 +1095,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/FileProblem"
                 }
               }
             },
@@ -1036,7 +1168,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/FileProblem"
                 }
               }
             },
@@ -1109,7 +1241,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/FileProblem"
                 }
               }
             },
@@ -1943,95 +2075,11 @@
         "title": "ApproveAllResult",
         "description": "What approving every queued Draft did."
       },
-      "BlockKind": {
-        "type": "string",
-        "enum": [
-          "business list",
-          "fact sheet",
-          "do-not-contact list",
-          "fact changes",
-          "replies"
-        ],
-        "title": "BlockKind",
-        "description": "What a CSV block of a Brief holds, found from its header row. The three a day has are\nnamed as Setup names an inbox date's files."
-      },
-      "BriefBlock": {
-        "properties": {
-          "kind": {
-            "$ref": "#/components/schemas/BlockKind"
-          },
-          "text": {
-            "type": "string",
-            "title": "Text"
-          },
-          "line": {
-            "type": "integer",
-            "title": "Line"
-          },
-          "heading": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Heading"
-          },
-          "day": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Day"
-          },
-          "run_date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Run Date"
-          }
-        },
-        "type": "object",
-        "required": [
-          "kind",
-          "text",
-          "line",
-          "heading",
-          "day",
-          "run_date"
-        ],
-        "title": "BriefBlock",
-        "description": "One CSV block of a Brief, as it will be written to its file."
-      },
       "BriefText": {
         "properties": {
           "text": {
             "type": "string",
             "title": "Text"
-          },
-          "undated_from": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Undated From"
           }
         },
         "type": "object",
@@ -2039,7 +2087,7 @@
           "text"
         ],
         "title": "BriefText",
-        "description": "A Brief, or a fragment of one, as a person pasted it."
+        "description": "A Brief, or later days of a Client's data in a Brief's shape, as a person pasted it."
       },
       "Business": {
         "properties": {
@@ -2206,6 +2254,44 @@
         ],
         "title": "DataFile",
         "description": "One of the Client's data files as it stands."
+      },
+      "DataFileFormat": {
+        "properties": {
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InboxFile"
+              },
+              {
+                "$ref": "#/components/schemas/UndatedFile"
+              }
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "header": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Header"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "name",
+          "header"
+        ],
+        "title": "DataFileFormat",
+        "description": "How one kind of a Client's data file is written."
       },
       "DataFiles": {
         "properties": {
@@ -2511,8 +2597,35 @@
         "title": "Fact",
         "description": "One named entry in the Fact sheet in force: its name and the detail it gives."
       },
+      "FileProblem": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "cause": {
+            "type": "string",
+            "title": "Cause"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail",
+          "path",
+          "cause"
+        ],
+        "title": "FileProblem",
+        "description": "A Client file a run would stop on, so it was not changed: the file and the cause, as a\nrun's alert gives them, and the two in one line."
+      },
       "FileText": {
         "properties": {
+          "part": {
+            "$ref": "#/components/schemas/SetupPart"
+          },
           "text": {
             "type": "string",
             "title": "Text"
@@ -2520,10 +2633,52 @@
         },
         "type": "object",
         "required": [
+          "part",
           "text"
         ],
         "title": "FileText",
-        "description": "A data file's new text, word for word: a header row, then its rows."
+        "description": "A file's new text for one part of the setup, word for word."
+      },
+      "Formats": {
+        "properties": {
+          "data_files": {
+            "items": {
+              "$ref": "#/components/schemas/DataFileFormat"
+            },
+            "type": "array",
+            "title": "Data Files"
+          },
+          "inbox_files": {
+            "items": {
+              "$ref": "#/components/schemas/InboxFile"
+            },
+            "type": "array",
+            "title": "Inbox Files"
+          },
+          "operators": {
+            "items": {
+              "$ref": "#/components/schemas/OperatorFormat"
+            },
+            "type": "array",
+            "title": "Operators"
+          },
+          "required_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Required Fields"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data_files",
+          "inbox_files",
+          "operators",
+          "required_fields"
+        ],
+        "title": "Formats",
+        "description": "What every Client's files have in common, as the forms that edit them need it."
       },
       "Guidance": {
         "properties": {
@@ -2791,7 +2946,7 @@
           "first_email_subject"
         ],
         "title": "Identity",
-        "description": "How the Client appears in every email, from its identity file."
+        "description": "How the Client appears in every email, from its identity file, every line checked as a\nrun reads it. The lines as a person edits them, before they are checked, are\n``SetupIdentity``."
       },
       "InboxDateFiles": {
         "properties": {
@@ -3143,6 +3298,53 @@
         "title": "NewClientProblem",
         "description": "Why a part of a new Client fails, with the cause a run would stop with."
       },
+      "NewClientReview": {
+        "properties": {
+          "client": {
+            "$ref": "#/components/schemas/NewClient"
+          },
+          "unplaced": {
+            "items": {
+              "$ref": "#/components/schemas/UnplacedText"
+            },
+            "type": "array",
+            "title": "Unplaced"
+          },
+          "notices": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notices"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/NewClientProblem"
+            },
+            "type": "array",
+            "title": "Problems",
+            "default": []
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "client",
+          "unplaced",
+          "notices"
+        ],
+        "title": "NewClientReview",
+        "description": "A new Client as New Client's review shows it, for a person to check and change before\nCreate: its data from a Brief's CSV blocks, word for word, and its rules, identity and Skill\nas the Brief reader proposed them, or empty. Its folder is the person's to name."
+      },
       "NewInboxFile": {
         "properties": {
           "run_date": {
@@ -3163,6 +3365,28 @@
           "text": {
             "type": "string",
             "title": "Text"
+          },
+          "day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day"
+          },
+          "heading": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heading"
           }
         },
         "type": "object",
@@ -3172,7 +3396,72 @@
           "text"
         ],
         "title": "NewInboxFile",
-        "description": "One of a new Client's inbox files: a business list, Fact changes or replies."
+        "description": "An inbox file to add: a business list, Fact changes or replies, for one run date."
+      },
+      "NewInboxFiles": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/NewInboxFile"
+            },
+            "type": "array",
+            "title": "Files"
+          }
+        },
+        "type": "object",
+        "required": [
+          "files"
+        ],
+        "title": "NewInboxFiles",
+        "description": "New inbox dates' files, each with the date it arrives on."
+      },
+      "NotSaved": {
+        "properties": {
+          "line": {
+            "type": "integer",
+            "title": "Line"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why"
+          }
+        },
+        "type": "object",
+        "required": [
+          "line",
+          "why"
+        ],
+        "title": "NotSaved",
+        "description": "Something pasted with later days that is not saved with them, and why."
+      },
+      "Operator": {
+        "type": "string",
+        "enum": [
+          "is one of",
+          "is not one of",
+          "in ranges",
+          "equals",
+          "is not empty"
+        ],
+        "title": "Operator",
+        "description": "A Field rule's test, spelt as a rules file writes it. The set is fixed in code."
+      },
+      "OperatorFormat": {
+        "properties": {
+          "operator": {
+            "$ref": "#/components/schemas/Operator"
+          },
+          "takes": {
+            "$ref": "#/components/schemas/ValueKind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "operator",
+          "takes"
+        ],
+        "title": "OperatorFormat",
+        "description": "A Field rule's operator, and what it takes as its value."
       },
       "OutboxEntry": {
         "properties": {
@@ -3235,6 +3524,58 @@
         "title": "Outcome",
         "description": "What a run decided for an item."
       },
+      "PlacedDays": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/NewInboxFile"
+            },
+            "type": "array",
+            "title": "Files"
+          },
+          "not_saved": {
+            "items": {
+              "$ref": "#/components/schemas/NotSaved"
+            },
+            "type": "array",
+            "title": "Not Saved"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/PlacedFileProblem"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "files",
+          "not_saved",
+          "problems"
+        ],
+        "title": "PlacedDays",
+        "description": "Later days pasted in the Brief's shape, placed on dates for a person to confirm or change\nbefore they are saved as new inbox dates."
+      },
+      "PlacedFileProblem": {
+        "properties": {
+          "file": {
+            "type": "integer",
+            "title": "File"
+          },
+          "cause": {
+            "type": "string",
+            "title": "Cause"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file",
+          "cause"
+        ],
+        "title": "PlacedFileProblem",
+        "description": "Why a placed file cannot be saved as it is placed."
+      },
       "Problem": {
         "properties": {
           "detail": {
@@ -3248,39 +3589,6 @@
         ],
         "title": "Problem",
         "description": "Why a request was refused or found nothing, in one line."
-      },
-      "ProposedSetup": {
-        "properties": {
-          "identity": {
-            "$ref": "#/components/schemas/SetupIdentity"
-          },
-          "skill": {
-            "$ref": "#/components/schemas/Skill"
-          },
-          "rules": {
-            "$ref": "#/components/schemas/SetupRules"
-          },
-          "usage": {
-            "$ref": "#/components/schemas/Usage"
-          },
-          "problems": {
-            "items": {
-              "$ref": "#/components/schemas/NewClientProblem"
-            },
-            "type": "array",
-            "title": "Problems"
-          }
-        },
-        "type": "object",
-        "required": [
-          "identity",
-          "skill",
-          "rules",
-          "usage",
-          "problems"
-        ],
-        "title": "ProposedSetup",
-        "description": "The Brief reader's proposal for a new Client's rules, identity and Skill, for a person to\ncheck and change before Create, with what reading the Brief cost."
       },
       "ProspectField": {
         "properties": {
@@ -3712,11 +4020,13 @@
         "properties": {
           "field": {
             "type": "string",
-            "title": "Field"
+            "title": "Field",
+            "description": "The field's name, as the rules use it: lower case, with _."
           },
           "column": {
             "type": "string",
-            "title": "Column"
+            "title": "Column",
+            "description": "The column's heading, exactly as the business lists give it."
           }
         },
         "type": "object",
@@ -3761,26 +4071,30 @@
         "properties": {
           "name": {
             "type": "string",
-            "title": "Name"
+            "title": "Name",
+            "description": "What the rule is called, in a few words."
           },
           "field": {
             "type": "string",
-            "title": "Field"
+            "title": "Field",
+            "description": "The mapped field it checks."
           },
           "operator": {
-            "type": "string",
-            "title": "Operator"
+            "$ref": "#/components/schemas/Operator"
           },
           "value": {
-            "$ref": "#/components/schemas/RuleValue"
+            "$ref": "#/components/schemas/RuleValue",
+            "description": "A list for \"is one of\", \"is not one of\" and \"in ranges\"; one value for \"equals\"; null for \"is not empty\"."
           },
           "reason": {
             "type": "string",
-            "title": "Reason"
+            "title": "Reason",
+            "description": "Why a row is skipped, in one short line; {value} is its value."
           },
           "withdraws_queued_draft": {
             "type": "boolean",
             "title": "Withdraws Queued Draft",
+            "description": "False for a rule about the contact rather than the business; else true.",
             "default": true
           }
         },
@@ -3799,23 +4113,28 @@
         "properties": {
           "name": {
             "type": "string",
-            "title": "Name"
+            "title": "Name",
+            "description": "The Client's name, as every email must give it."
           },
           "sender_name": {
             "type": "string",
-            "title": "Sender Name"
+            "title": "Sender Name",
+            "description": "Who the emails are from."
           },
           "sign_off": {
             "type": "string",
-            "title": "Sign Off"
+            "title": "Sign Off",
+            "description": "How every email is signed off."
           },
           "unsubscribe_line": {
             "type": "string",
-            "title": "Unsubscribe Line"
+            "title": "Unsubscribe Line",
+            "description": "The sentence code adds to the end of every email."
           },
           "first_email_subject": {
             "type": "string",
-            "title": "First Email Subject"
+            "title": "First Email Subject",
+            "description": "The subject of every first email."
           },
           "tagline": {
             "anyOf": [
@@ -3826,7 +4145,8 @@
                 "type": "null"
               }
             ],
-            "title": "Tagline"
+            "title": "Tagline",
+            "description": "A short line shown under the name, or null."
           }
         },
         "type": "object",
@@ -3865,6 +4185,17 @@
           "cause": {
             "type": "string",
             "title": "Cause"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
           }
         },
         "type": "object",
@@ -3890,53 +4221,56 @@
               "$ref": "#/components/schemas/SetupFieldRule"
             },
             "type": "array",
-            "title": "Field Rules"
+            "title": "Field Rules",
+            "description": "In the order they run.",
+            "default": []
           },
           "judgement_rules": {
             "items": {
               "type": "string"
             },
             "type": "array",
-            "title": "Judgement Rules"
+            "title": "Judgement Rules",
+            "description": "Each one plain sentence.",
+            "default": []
           },
           "first_email_leaves_out": {
             "items": {
               "type": "string"
             },
             "type": "array",
-            "title": "First Email Leaves Out"
+            "title": "First Email Leaves Out",
+            "description": "Names of Facts no first email uses, exactly as the fact sheet names them.",
+            "default": []
           },
           "handoff_topics": {
             "items": {
               "type": "string"
             },
             "type": "array",
-            "title": "Handoff Topics"
+            "title": "Handoff Topics",
+            "default": []
           },
           "stop_keywords": {
             "items": {
               "type": "string"
             },
             "type": "array",
-            "title": "Stop Keywords"
+            "title": "Stop Keywords",
+            "default": []
           },
           "promise_wording": {
             "items": {
               "type": "string"
             },
             "type": "array",
-            "title": "Promise Wording"
+            "title": "Promise Wording",
+            "default": []
           }
         },
         "type": "object",
         "required": [
-          "columns",
-          "field_rules",
-          "judgement_rules",
-          "first_email_leaves_out",
-          "handoff_topics",
-          "stop_keywords",
-          "promise_wording"
+          "columns"
         ],
         "title": "SetupRules",
         "description": "The Client's rules file, as a person edits it."
@@ -3988,15 +4322,18 @@
         "properties": {
           "name": {
             "type": "string",
-            "title": "Name"
+            "title": "Name",
+            "description": "Lower-case letters, digits and hyphens."
           },
           "description": {
             "type": "string",
-            "title": "Description"
+            "title": "Description",
+            "description": "What it is for and when to use it, in one line."
           },
           "body": {
             "type": "string",
-            "title": "Body"
+            "title": "Body",
+            "description": "Markdown: the business rules and the tone of the emails."
           }
         },
         "type": "object",
@@ -4007,31 +4344,6 @@
         ],
         "title": "Skill",
         "description": "The Client's Skill: a Claude Skill file holding its business rules and tone."
-      },
-      "SplitBrief": {
-        "properties": {
-          "blocks": {
-            "items": {
-              "$ref": "#/components/schemas/BriefBlock"
-            },
-            "type": "array",
-            "title": "Blocks"
-          },
-          "unplaced": {
-            "items": {
-              "$ref": "#/components/schemas/UnplacedText"
-            },
-            "type": "array",
-            "title": "Unplaced"
-          }
-        },
-        "type": "object",
-        "required": [
-          "blocks",
-          "unplaced"
-        ],
-        "title": "SplitBrief",
-        "description": "A Brief split into its CSV blocks, in the order the Brief gives them."
       },
       "Suppression": {
         "properties": {
@@ -4256,6 +4568,15 @@
         "title": "ThreadSummary",
         "description": "One row of the list of Threads: a Business, and whether a Draft or a Hand-off waits on\nits Thread."
       },
+      "UndatedFile": {
+        "type": "string",
+        "enum": [
+          "fact sheet",
+          "do-not-contact list"
+        ],
+        "title": "UndatedFile",
+        "description": "One of a Client's data files that belongs to no inbox date."
+      },
       "UnplacedText": {
         "properties": {
           "text": {
@@ -4349,19 +4670,15 @@
         ],
         "title": "ValidationError"
       },
-      "WholeBrief": {
-        "properties": {
-          "text": {
-            "type": "string",
-            "title": "Text"
-          }
-        },
-        "type": "object",
-        "required": [
-          "text"
+      "ValueKind": {
+        "type": "string",
+        "enum": [
+          "list",
+          "one",
+          "none"
         ],
-        "title": "WholeBrief",
-        "description": "A whole Brief, as a person pasted it into New Client."
+        "title": "ValueKind",
+        "description": "What a Field rule's value is, as its operator takes it."
       },
       "_Text": {
         "type": "string",

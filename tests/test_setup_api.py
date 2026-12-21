@@ -142,13 +142,32 @@ def test_a_rule_the_run_would_stop_on_is_refused_with_the_runs_message(
     response = api.post(f"{SETUP}/rules", json=rules)
 
     assert response.status_code == 422
+    cause = "field rule 'Still trading': 'equals' needs a single value"
     assert response.json() == {
-        "detail": (
-            f"{perfect_score / 'rules.toml'}: field rule 'Still trading': "
-            "'equals' needs a single value"
-        )
+        "detail": f"{perfect_score / 'rules.toml'}: {cause}",
+        "path": str(perfect_score / "rules.toml"),
+        "cause": cause,
     }
     assert _files(perfect_score) == before
+
+
+def test_a_file_a_run_would_stop_on_is_shown_as_text_and_fixed_as_text(
+    api: TestClient, perfect_score: Path
+) -> None:
+    rules_file = perfect_score / "rules.toml"
+    as_supplied = rules_file.read_text(encoding="utf-8")
+    broken = as_supplied.replace('biz_id"', "biz_id", 1)
+    rules_file.write_text(broken, encoding="utf-8")
+    [problem] = api.get(SETUP).json()["problems"]
+    assert (problem["part"], problem["text"]) == ("rules", broken)
+
+    still_broken = api.post(f"{SETUP}/text", json={"part": "rules", "text": broken})
+    fixed = api.post(f"{SETUP}/text", json={"part": "rules", "text": as_supplied})
+
+    assert still_broken.status_code == 422
+    assert still_broken.json()["cause"] == problem["cause"]
+    assert fixed.status_code == 204
+    assert api.get(SETUP).json()["problems"] == []
 
 
 def test_the_identity_and_skill_saved_are_written_and_read_back(
@@ -213,17 +232,20 @@ def test_the_setup_is_only_read_and_each_part_is_written_by_its_own_save(api: Te
         (path, method)
         for path, operations in paths.items()
         for method in operations
-        if method != "get" and path.startswith("/api/clients/{client}/setup")
+        if method != "get"
+        and path.startswith("/api/clients/{client}/setup")
+        # Placing pasted days only reads: it is posted because the days can be long.
+        and path != "/api/clients/{client}/setup/inbox/place"
     }
 
     assert set(paths["/api/clients/{client}/setup"]) == {"get"}
     assert setup_writes == {
-        ("/api/clients/{client}/setup/do-not-contact-list", "post"),
-        ("/api/clients/{client}/setup/fact-sheet", "post"),
         ("/api/clients/{client}/setup/identity", "post"),
+        ("/api/clients/{client}/setup/inbox", "post"),
         ("/api/clients/{client}/setup/inbox/{run_date}", "post"),
         ("/api/clients/{client}/setup/rules", "post"),
         ("/api/clients/{client}/setup/skill", "post"),
+        ("/api/clients/{client}/setup/text", "post"),
     }
 
 

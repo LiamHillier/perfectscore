@@ -1,5 +1,6 @@
+import { useSuspenseQuery } from '@tanstack/react-query'
 import { useBlocker, useNavigate } from '@tanstack/react-router'
-import { type ReactNode, useCallback, useId, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react'
 
 import { Scroll } from '@/components/layout'
 import { Button } from '@/components/ui/button'
@@ -9,9 +10,17 @@ import { CsvBox } from '@/features/setup/csv-box'
 import { DatedFile } from '@/features/setup/dated-file'
 import { IdentityForm, RulesForm, SkillForm, WordsForm } from '@/features/setup/forms'
 import { Section } from '@/features/setup/section'
-import { INBOX_FILES } from '@/features/setup/setup'
+import { emptyFile, formatOf, INBOX_FILE_HEADINGS } from '@/features/setup/setup'
+import type { Schemas } from '@/lib/api/client'
 import { plural } from '@/lib/format'
-import { CreateRefusedError, useCreateClient, useProposeSetup, useSplitBrief } from '@/lib/queries'
+import {
+  CreateRefusedError,
+  formatsQuery,
+  useCheckClient,
+  useCreateClient,
+  useProposeSetup,
+  useReviewBrief,
+} from '@/lib/queries'
 
 import {
   factNamesOf,
@@ -23,29 +32,38 @@ import {
   type Reading,
   type Review,
   type ReviewInboxFile,
-  reviewFrom,
+  reviewOf,
 } from './new-client'
 
+/** How long after the last change the review is checked again. */
+const CHECK_AFTER_MS = 400
+
 /**
- * New Client, in two steps. First the Brief, pasted whole into one box: "Read brief" splits it
- * and asks the Brief reader (Claude) to propose the rules, identity and Skill, or the person
- * starts without one. Then the review: every part of the new Client in the forms Setup uses,
- * filled from the proposal, with what reading the Brief cost or why there is no proposal; each
- * day's file with its date; and what the Brief held that could not be placed. A proposal's
- * failing parts show beside each from the start. Nothing is written until Create, which makes
+ * New Client, in two steps. First the Brief, pasted whole into one box: "Read brief" asks the API
+ * for the review with the Brief reader's (Claude's) proposal of the rules, identity and Skill, or
+ * the person starts without one. Then the review: every part of the new Client in the forms Setup
+ * uses, filled from the proposal, with what reading the Brief cost or why there is no proposal;
+ * each day's file with its date; what the Brief held that could not be placed; and what to
+ * notice. Every part is checked by the API as Create checks it, a moment after each change, and
+ * each message shows beside the part it comes from. Nothing is written until Create, which makes
  * the Client's folder and opens its Setup screen; a refused Create shows why beside each part and
  * keeps everything as typed.
  */
 export function NewClientScreen() {
   const [brief, setBrief] = useState('')
-  const [review, setReview] = useState<Review | null>(null)
+  const [started, setStarted] = useState<{ review: Review; problems: NewClientProblem[] } | null>(null)
   return (
     <Scroll>
       <div className="flex flex-col gap-6 px-9 pt-8 pb-10">
-        {review === null ? (
-          <BriefStep brief={brief} onBrief={setBrief} onRead={setReview} />
+        {started === null ? (
+          <BriefStep brief={brief} onBrief={setBrief} onRead={(review, problems) => setStarted({ review, problems })} />
         ) : (
-          <ReviewStep review={review} onChange={setReview} onBack={() => setReview(null)} />
+          <ReviewStep
+            review={started.review}
+            problems={started.problems}
+            onChange={(review) => setStarted({ ...started, review })}
+            onBack={() => setStarted(null)}
+          />
         )}
       </div>
     </Scroll>
@@ -73,28 +91,21 @@ function BriefStep({
 }: {
   brief: string
   onBrief: (brief: string) => void
-  onRead: (review: Review) => void
+  onRead: (review: Review, problems: NewClientProblem[]) => void
 }) {
   const id = useId()
-  const split = useSplitBrief()
+  const byCode = useReviewBrief()
   const propose = useProposeSetup()
+  const opened = (given: Schemas['NewClientReview'], failure: string | null = null) =>
+    onRead(reviewOf(given, failure), given.problems)
   // The data is split by code; the Brief reader proposes the rest. Without a proposal, the
   // review still opens with the data, and says why.
   const read = () =>
-    split.mutate(
-      { text: brief },
-      {
-        onSuccess: (found) =>
-          propose.mutate(
-            { text: brief },
-            {
-              onSuccess: (proposal) => onRead(reviewFrom(found, { proposal })),
-              onError: (error) => onRead(reviewFrom(found, { failure: error.message })),
-            },
-          ),
-      },
-    )
-  const pending = split.isPending || propose.isPending
+    propose.mutate(brief, {
+      onSuccess: (proposed) => opened(proposed),
+      onError: (error) => byCode.mutate(brief, { onSuccess: (given) => opened(given, error.message) }),
+    })
+  const pending = byCode.isPending || propose.isPending
   return (
     <>
       <Heading>
@@ -116,9 +127,9 @@ function BriefStep({
             onChange={(event) => onBrief(event.target.value)}
             className="w-full resize-y rounded-md border border-line-input bg-white px-3 py-2.5 font-mono text-12 leading-5 text-fg-body placeholder:text-fg-muted"
           />
-          {split.error && (
+          {byCode.error && (
             <div role="alert" className="rounded bg-danger-bg px-3.5 py-3 text-14 text-danger-deep">
-              {split.error.message}
+              {byCode.error.message}
             </div>
           )}
           <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
@@ -128,7 +139,11 @@ function BriefStep({
                 : 'Each CSV block is found by its header row; each day’s date comes from the brief where it names one. Any file can be pasted or uploaded on its own in the next step.'}
             </p>
             <div className="flex gap-2.5">
-              <Button variant="secondary" disabled={pending} onClick={() => onRead(reviewFrom(null))}>
+              <Button
+                variant="secondary"
+                disabled={pending}
+                onClick={() => byCode.mutate('', { onSuccess: (given) => opened(given) })}
+              >
                 Start without a brief
               </Button>
               <Button disabled={brief.trim() === '' || pending} onClick={read}>
@@ -144,8 +159,8 @@ function BriefStep({
 
 // --- Step two: the review -----------------------------------------------------------------
 
-/** A refused Create's message, beside the part it is about. An inbox file's is kept by its key,
- * so it stays with the file while others are added or removed. */
+/** A message from checking the review, beside the part it is about. An inbox file's is kept by
+ * its key, so it stays with the file while others are added or removed. */
 interface Shown {
   part: NewClientPart
   cause: string
@@ -155,30 +170,50 @@ interface Shown {
 
 function ReviewStep({
   review,
+  problems,
   onChange,
   onBack,
 }: {
   review: Review
+  /** Every part that fails as the review opens, as the API checked it. */
+  problems: NewClientProblem[]
   onChange: (review: Review) => void
   onBack: () => void
 }) {
   const navigate = useNavigate()
+  const formats = useSuspenseQuery(formatsQuery).data
   const create = useCreateClient()
+  const check = useCheckClient().mutate
   // A proposal's failing parts show beside each from the start, as a refused Create's would.
-  const [shown, setShown] = useState<Shown[]>(() =>
-    review.reading !== null && 'proposal' in review.reading
-      ? shownOf(review.reading.proposal.problems, review.inbox)
-      : [],
-  )
+  const [shown, setShown] = useState<Shown[]>(() => shownOf(problems, review.inbox))
   const [refusal, setRefusal] = useState<string>()
+  // Each change is checked as Create checks it, a moment after the last; only the latest check's
+  // answer is shown, so a message never outlives the change that fixed it.
+  const changed = useRef(false)
+  const checks = useRef(0)
+  useEffect(() => {
+    if (!changed.current) return
+    const at = ++checks.current
+    const timer = setTimeout(() => {
+      const inbox = review.inbox
+      check(newClientOf(review), {
+        onSuccess: (found) => {
+          if (at === checks.current) setShown(shownOf(found, inbox))
+        },
+      })
+    }, CHECK_AFTER_MS)
+    return () => clearTimeout(timer)
+  }, [review, check])
   const [askingBack, setAskingBack] = useState(false)
   const created = useRef(false)
   const shouldBlock = useCallback(() => !created.current, [])
   const leaving = useBlocker({ shouldBlockFn: shouldBlock, enableBeforeUnload: shouldBlock, withResolver: true })
 
-  /** Change part of the review; that part's messages are out of date, so they go. */
-  const change = (part: NewClientPart, changed: Partial<Review>, key?: number) => {
-    onChange({ ...review, ...changed })
+  /** Change part of the review; that part's messages are out of date, so they go until the
+   * check after the change says what still fails. */
+  const change = (part: NewClientPart, edit: Partial<Review>, key?: number) => {
+    changed.current = true
+    onChange({ ...review, ...edit })
     setShown((was) => was.filter((each) => each.part !== part || (key !== undefined && each.key !== key)))
   }
   const of = (part: NewClientPart) => shown.filter((each) => each.part === part)
@@ -186,6 +221,8 @@ function ReviewStep({
 
   const submit = () => {
     if (create.isPending) return
+    // Create checks every part exactly as the check does; a check still on its way is dropped.
+    checks.current++
     setRefusal(undefined)
     const sent = review.inbox
     create.mutate(newClientOf(review), {
@@ -219,7 +256,8 @@ function ReviewStep({
         Check every part of the new Client, and change anything here. Nothing is written until
         Create, which checks each part as a run reads its file.
       </Heading>
-      {review.reading !== null && <BriefReader reading={review.reading} />}
+      {review.reading !== null && <BriefReader reading={review.reading} failing={new Set(shown.map((each) => each.part)).size} />}
+      {review.notices.length > 0 && <Notices notices={review.notices} />}
       <div className="flex flex-wrap items-start gap-6">
         <div className="flex min-w-0 flex-[3_1_520px] flex-col gap-6">
           <Section label="Rules" note="Saved as the rules file">
@@ -232,21 +270,25 @@ function ReviewStep({
               />
             </div>
           </Section>
-          <Section label="Fact sheet" note="Saved as fact-sheet.csv">
+          <Section label="Fact sheet" note={`Saved as ${formatOf(formats, 'fact sheet').name}`}>
             <div className="flex flex-col gap-3.5 px-5 pb-5">
               <p className="m-0 text-13 text-fg-muted">The only source of answers, word for word.</p>
               <Problems shown={of('fact sheet')} />
-              <CsvBox file="fact-sheet.csv" value={review.factSheet} onChange={(factSheet) => change('fact sheet', { factSheet })} />
+              <CsvBox
+                file={formatOf(formats, 'fact sheet').name}
+                value={review.factSheet}
+                onChange={(factSheet) => change('fact sheet', { factSheet })}
+              />
             </div>
           </Section>
-          <Section label="Do-not-contact list" note="Saved as do-not-contact.csv">
+          <Section label="Do-not-contact list" note={`Saved as ${formatOf(formats, 'do-not-contact list').name}`}>
             <div className="flex flex-col gap-3.5 px-5 pb-5">
               <p className="m-0 text-13 text-fg-muted">
                 Businesses never to contact, by email domain, with the date each was added if known.
               </p>
               <Problems shown={of('do-not-contact list')} />
               <CsvBox
-                file="do-not-contact.csv"
+                file={formatOf(formats, 'do-not-contact list').name}
                 value={review.doNotContactList}
                 onChange={(doNotContactList) => change('do-not-contact list', { doNotContactList })}
               />
@@ -323,7 +365,7 @@ function shownOf(problems: NewClientProblem[], inbox: ReviewInboxFile[]): Shown[
  * identity and Skill, with the model, tokens and cost of reading it; or why it could not, with
  * the forms left empty to fill in.
  */
-function BriefReader({ reading }: { reading: Reading }) {
+function BriefReader({ reading, failing }: { reading: Reading; failing: number }) {
   if ('failure' in reading) {
     return (
       <section aria-label="Brief reader">
@@ -341,7 +383,7 @@ function BriefReader({ reading }: { reading: Reading }) {
       </section>
     )
   }
-  const { usage, problems } = reading.proposal
+  const { usage } = reading
   const chips = [
     usage.model,
     `${count(usage.input_tokens)} tokens in · ${count(usage.output_tokens)} out`,
@@ -357,8 +399,7 @@ function BriefReader({ reading }: { reading: Reading }) {
         <p className="mt-1.5 mb-0 text-13 leading-5 text-fg-secondary">
           The rules, identity and Skill below are the Brief reader&rsquo;s proposal from the brief:
           check each before Create. The data is the brief&rsquo;s own, copied word for word by code.
-          {problems.length > 0 &&
-            ` ${plural(problems.length, 'part')} would stop a run: see why beside ${problems.length === 1 ? 'it' : 'each'}.`}
+          {failing > 0 && ` ${plural(failing, 'part')} would stop a run: see why beside ${failing === 1 ? 'it' : 'each'}.`}
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -375,7 +416,24 @@ function BriefReader({ reading }: { reading: Reading }) {
   )
 }
 
-/** A refused Create's messages for one part, beside it. */
+/** What to notice about how the Brief was read, such as that it holds no do-not-contact list. */
+function Notices({ notices }: { notices: string[] }) {
+  return (
+    <section
+      aria-label="Notices"
+      role="status"
+      className="flex flex-col gap-1 rounded-md border border-warn-line-soft bg-warn-bg px-5 py-3.5 text-13 leading-5 text-warn-deep"
+    >
+      {notices.map((notice) => (
+        <p key={notice} className="m-0">
+          {notice}
+        </p>
+      ))}
+    </section>
+  )
+}
+
+/** The messages for one part, beside it. */
 function Problems({ shown }: { shown: Shown[] }) {
   if (shown.length === 0) return null
   return (
@@ -391,13 +449,6 @@ function Problems({ shown }: { shown: Shown[] }) {
   )
 }
 
-/** The header an added file starts with, where every Client's is the same. */
-const STARTS_WITH: Record<InboxFile, string> = {
-  'business list': '',
-  'fact changes': 'fact,new detail\n',
-  replies: 'thread,received_at,message\n',
-}
-
 function InboxSection({
   inbox,
   shown,
@@ -410,7 +461,8 @@ function InboxSection({
   onFiles: (inbox: ReviewInboxFile[]) => void
 }) {
   const kindId = useId()
-  const [adding, setAdding] = useState<InboxFile>('business list')
+  const formats = useSuspenseQuery(formatsQuery).data
+  const [adding, setAdding] = useState<InboxFile>(formats.inbox_files[0]!)
   const dates = new Set(inbox.map((given) => given.runDate).filter(Boolean))
   const loose = shown.filter((each) => each.part === 'inbox' && each.key === null)
   return (
@@ -442,9 +494,9 @@ function InboxSection({
               onChange={(event) => setAdding(event.target.value as InboxFile)}
               className="min-h-9 rounded-md border border-line-input bg-white px-3 pr-8 text-14 text-fg-body"
             >
-              {INBOX_FILES.map(({ file, heading }) => (
+              {formats.inbox_files.map((file) => (
                 <option key={file} value={file}>
-                  {heading}
+                  {INBOX_FILE_HEADINGS[file]}
                 </option>
               ))}
             </select>
@@ -459,7 +511,7 @@ function InboxSection({
                   key: Math.max(-1, ...inbox.map((each) => each.key)) + 1,
                   file: adding,
                   runDate: '',
-                  text: STARTS_WITH[adding],
+                  text: emptyFile(formats, adding),
                   from: null,
                 },
               ])
@@ -484,7 +536,9 @@ function InboxFileCard({
   onChange: (changed: Partial<ReviewInboxFile>) => void
   onRemove: () => void
 }) {
-  const { heading, name } = INBOX_FILES.find((each) => each.file === given.file)!
+  const formats = useSuspenseQuery(formatsQuery).data
+  const heading = INBOX_FILE_HEADINGS[given.file]
+  const { name } = formatOf(formats, given.file)
   const day = given.from?.day ?? null
   return (
     <DatedFile

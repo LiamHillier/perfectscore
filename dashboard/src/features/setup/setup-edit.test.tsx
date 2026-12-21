@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 
 import type { Schemas } from '@/lib/api/client'
-import { clientList, json, renderApp, stubApi } from '@/test/harness'
+import { clientList, formats, json, renderApp, stubApi } from '@/test/harness'
 
 const CLIENT = '/api/clients/tidewater'
 
@@ -78,6 +78,7 @@ const files: Schemas['DataFiles'] = {
 function answer(writes: Record<string, (request: Request) => Response | Promise<Response>> = {}) {
   return stubApi({
     'GET /api/clients': clientList('tidewater'),
+    'GET /api/formats': formats(),
     [`GET ${CLIENT}`]: json(200, { name: 'Tidewater Home Loans', tagline: null }),
     [`GET ${CLIENT}/threads`]: json(200, []),
     [`GET ${CLIENT}/outbox`]: json(200, []),
@@ -136,7 +137,12 @@ test('A refused save shows the reason beside the buttons and keeps what was type
   const user = userEvent.setup()
   const reason = "field rule 'Melbourne': 'equals' needs a single value"
   answer({
-    [`POST ${CLIENT}/setup/rules`]: () => json(422, { detail: `/srv/clients/tidewater/rules.toml: ${reason}` }),
+    [`POST ${CLIENT}/setup/rules`]: () =>
+      json(422, {
+        detail: `/srv/clients/tidewater/rules.toml: ${reason}`,
+        path: 'clients/tidewater/rules.toml',
+        cause: reason,
+      }),
   })
   renderApp('/clients/tidewater/setup')
 
@@ -149,7 +155,7 @@ test('A refused save shows the reason beside the buttons and keeps what was type
 
   const refusal = await within(section).findByRole('alert')
   expect(refusal).toHaveTextContent('Not saved · the file is unchanged')
-  expect(refusal).toHaveTextContent(`rules.toml: ${reason}`)
+  expect(refusal).toHaveTextContent(`clients/tidewater/rules.toml: ${reason}`)
   expect(refusal).not.toHaveTextContent('/srv/clients')
   expect(within(melbourne).getByLabelText('Name')).toHaveValue('Inner Melbourne')
   expect(within(section).getByRole('button', { name: 'Save' })).toBeEnabled()

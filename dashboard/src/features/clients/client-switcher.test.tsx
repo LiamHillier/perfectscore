@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 
 import type { Schemas } from '@/lib/api/client'
-import { clientList, json, renderApp, stubApi } from '@/test/harness'
+import { clientList, formats, json, renderApp, stubApi } from '@/test/harness'
 
 function setupOf(name: string, sender: string): Schemas['Setup'] {
   return {
@@ -39,6 +39,7 @@ function twoClients() {
       { client: 'tidewater', name: 'Tidewater Home Loans' },
       { client: 'harbour-dental', name: 'Harbour Dental', tagline: 'Est. 1998' },
     ),
+    'GET /api/formats': formats(),
   }
   for (const [client, name, sender] of [
     ['tidewater', 'Tidewater Home Loans', 'The Tidewater desk'],

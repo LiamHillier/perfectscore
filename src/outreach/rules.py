@@ -77,28 +77,68 @@ class IsNotEmpty:
 
 type Check = IsOneOf | IsNotOneOf | InRanges | Equals | IsNotEmpty
 
-#: The operators a Field rule can use, spelt as a rules file writes them.
-OPERATORS = ("is one of", "is not one of", "in ranges", "equals", "is not empty")
+
+class Operator(StrEnum):
+    """A Field rule's test, spelt as a rules file writes it. The set is fixed in code."""
+
+    IS_ONE_OF = "is one of"
+    IS_NOT_ONE_OF = "is not one of"
+    IN_RANGES = "in ranges"
+    EQUALS = "equals"
+    IS_NOT_EMPTY = "is not empty"
+
+
+class ValueKind(StrEnum):
+    """What a Field rule's value is, as its operator takes it."""
+
+    LIST = "list"
+    ONE = "one"
+    NONE = "none"
+
+
+#: The operators a Field rule can use, in the order a person is shown them.
+OPERATORS = tuple(Operator)
+
+#: What each operator takes as its value: "in ranges" takes ranges such as "1000-1999".
+OPERATOR_TAKES = {
+    Operator.IS_ONE_OF: ValueKind.LIST,
+    Operator.IS_NOT_ONE_OF: ValueKind.LIST,
+    Operator.IN_RANGES: ValueKind.LIST,
+    Operator.EQUALS: ValueKind.ONE,
+    Operator.IS_NOT_EMPTY: ValueKind.NONE,
+}
+
+
+def operators_taking(kind: ValueKind) -> str:
+    """The operators that take a value of ``kind``, quoted, as a sentence lists them, such as
+    '"is one of", "is not one of" and "in ranges"'."""
+    quoted = [f'"{operator}"' for operator in OPERATORS if OPERATOR_TAKES[operator] is kind]
+    return quoted[0] if len(quoted) == 1 else f"{', '.join(quoted[:-1])} and {quoted[-1]}"
 
 
 def build_check(operator: str, value: RuleValue) -> Check:
     """The check a rules file entry describes. Raises ValueError naming what is wrong."""
-    match operator:
-        case "is one of":
-            return IsOneOf(frozenset(_normal(text) for text in _as_list(operator, value)))
-        case "is not one of":
-            return IsNotOneOf(frozenset(_normal(text) for text in _as_list(operator, value)))
-        case "in ranges":
-            return InRanges(tuple(_parse_range(text) for text in _as_list(operator, value)))
-        case "equals":
+    try:
+        known = Operator(operator)
+    except ValueError:
+        raise ValueError(
+            f"unknown operator {operator!r}; the operators are: {', '.join(OPERATORS)}"
+        ) from None
+    match known:
+        case Operator.IS_ONE_OF:
+            return IsOneOf(frozenset(_normal(text) for text in _as_list(known, value)))
+        case Operator.IS_NOT_ONE_OF:
+            return IsNotOneOf(frozenset(_normal(text) for text in _as_list(known, value)))
+        case Operator.IN_RANGES:
+            return InRanges(tuple(_parse_range(text) for text in _as_list(known, value)))
+        case Operator.EQUALS:
             if not isinstance(value, str):
                 raise ValueError(f"{operator!r} needs a single value")
             return Equals(_normal(value))
-        case "is not empty":
+        case Operator.IS_NOT_EMPTY:
             if value is not None:
                 raise ValueError(f"{operator!r} takes no value")
             return IsNotEmpty()
-    raise ValueError(f"unknown operator {operator!r}; the operators are: {', '.join(OPERATORS)}")
 
 
 def _normal(text: str) -> str:
@@ -175,7 +215,8 @@ class SystemRule(StrEnum):
 
 @dataclass(frozen=True)
 class FieldRule:
-    """One Field rule from a rules file."""
+    """One Field rule from a rules file, as a run reads it: checked, with the test it runs. A
+    rule as a person edits it, before the run's reader checks it, is ``SetupFieldRule``."""
 
     name: str
     field: str
@@ -183,7 +224,7 @@ class FieldRule:
     #: The one-line reason for a skip; ``{value}`` becomes the Prospect's value for the field.
     reason: str
     #: The operator and value as the rules file writes them, which ``check`` was built from.
-    operator: str
+    operator: Operator
     value: RuleValue
     #: Whether a later list naming a Business with a Draft waiting, in a row that fails it,
     #: withdraws that Draft. True unless the rules file opts out, as a rule about the contact

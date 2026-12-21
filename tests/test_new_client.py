@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 
 from outreach import (
-    BlockKind,
     InboxFile,
     ListedClient,
     NewClient,
@@ -17,16 +16,18 @@ from outreach import (
     NewClientProblem,
     NewClientRefusedError,
     NewInboxFile,
+    Operator,
     SetupFieldRule,
     SetupIdentity,
     approve_all,
+    check_new_client,
     create_client,
     list_clients,
     list_handoffs,
     list_queue,
     read_setup,
+    review_brief,
     run_day,
-    split_brief,
 )
 from tests.answer_key import answer_day_2
 from tests.conftest import day_1_model
@@ -40,25 +41,19 @@ APPROVED_AT = datetime(2026, 12, 21, 16, 30, tzinfo=timezone(timedelta(hours=10)
 
 
 def from_the_brief(folder: str, perfect_score: Path) -> NewClient:
-    """A new Client made from the split brief, with Perfect Score's rules, identity and Skill."""
-    split = split_brief(BRIEF.read_text(encoding="utf-8"))
+    """A new Client made from the brief's review, with Perfect Score's rules, identity and
+    Skill."""
+    review = review_brief(BRIEF.read_text(encoding="utf-8"))
     setup = read_setup(perfect_score)
     assert setup.identity is not None
     assert setup.skill is not None
     assert setup.rules is not None
-    whole = {block.kind: block.text for block in split.blocks if block.day is None}
-    return NewClient(
+    return replace(
+        review.client,
         folder=folder,
         identity=SetupIdentity(**setup.identity.model_dump()),
         skill=setup.skill,
         rules=setup.rules,
-        fact_sheet=whole[BlockKind.FACT_SHEET],
-        do_not_contact_list=whole[BlockKind.DO_NOT_CONTACT_LIST],
-        inbox=tuple(
-            NewInboxFile(block.run_date, InboxFile(block.kind), block.text)
-            for block in split.blocks
-            if block.day is not None
-        ),
     )
 
 
@@ -105,7 +100,7 @@ def test_every_part_that_fails_is_refused_with_its_cause_and_nothing_is_written(
     clients_dir: Path, perfect_score: Path
 ) -> None:
     good = from_the_brief("broken", perfect_score)
-    unmapped = SetupFieldRule("Region", "region", "equals", "north", "Region is {value}")
+    unmapped = SetupFieldRule("Region", "region", Operator.EQUALS, "north", "Region is {value}")
     day_1_list, fact_sheet, *rest = good.inbox
     broken = replace(
         good,
@@ -152,7 +147,7 @@ def test_every_part_that_fails_is_refused_with_its_cause_and_nothing_is_written(
     )
 
 
-def test_an_inbox_file_a_run_would_stop_on_is_refused_with_the_runs_cause(
+def test_an_inbox_file_a_run_would_stop_on_is_refused_with_the_runs_cause_beside_its_part(
     clients_dir: Path, perfect_score: Path
 ) -> None:
     good = from_the_brief("broken", perfect_score)
@@ -174,7 +169,12 @@ def test_an_inbox_file_a_run_would_stop_on_is_refused_with_the_runs_cause(
     with pytest.raises(NewClientRefusedError) as refused:
         create_client(clients_dir, broken)
 
+    # A business list without a column the rules map is a problem of the rules as much as of
+    # the list: it shows beside both, naming the list.
     assert refused.value.problems == (
+        NewClientProblem(
+            NewClientPart.RULES, "no column 'email'", file="inbox/2026-12-21/prospects.csv"
+        ),
         NewClientProblem(
             NewClientPart.INBOX,
             "changes the Fact 'Opening hours', which the Fact sheet does not have",
@@ -188,6 +188,31 @@ def test_an_inbox_file_a_run_would_stop_on_is_refused_with_the_runs_cause(
             inbox_file=0,
         ),
     )
+
+
+def test_checking_a_new_client_gives_what_create_would_refuse_and_writes_nothing(
+    clients_dir: Path, perfect_score: Path
+) -> None:
+    good = from_the_brief("checked", perfect_score)
+    unmapped = SetupFieldRule("Region", "region", Operator.EQUALS, "north", "Region is {value}")
+    broken = replace(good, rules=replace(good.rules, field_rules=(unmapped,)))
+    before = files_in(clients_dir)
+
+    assert check_new_client(clients_dir, good) == ()
+    assert check_new_client(clients_dir, broken) == (
+        NewClientProblem(
+            NewClientPart.RULES,
+            "field rule 'Region' uses field 'region', which [columns] does not map",
+            file="rules.toml",
+        ),
+    )
+    assert check_new_client(clients_dir, replace(good, folder="perfect-score")) == (
+        NewClientProblem(
+            NewClientPart.FOLDER,
+            "The clients folder already has perfect-score: give the new Client another name",
+        ),
+    )
+    assert files_in(clients_dir) == before
 
 
 def test_a_folder_name_the_clients_folder_has_is_refused_and_nothing_is_written(
@@ -237,3 +262,14 @@ def files_in(folder: Path) -> dict[str, bytes]:
         for path in sorted(folder.rglob("*"))
         if path.is_file()
     }
+
+
+def test_a_brief_with_no_do_not_contact_list_gives_an_empty_one_and_says_so() -> None:
+    brief = BRIEF.read_text(encoding="utf-8")
+    without = brief.replace("email_domain,added\nredcliffecars.example,2026-10-14\n", "")
+
+    review = review_brief(without)
+
+    assert review_brief(brief).notices == ()
+    assert review.notices == ("No do-not-contact list found: the Client gets an empty one",)
+    assert review.client.do_not_contact_list == "email_domain,added\n"

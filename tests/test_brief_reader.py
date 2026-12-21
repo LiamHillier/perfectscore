@@ -9,21 +9,18 @@ from typing import Any
 import pytest
 
 from outreach import (
-    BlockKind,
-    InboxFile,
     ModelError,
     NewClient,
     NewClientPart,
     NewClientProblem,
     NewClientRefusedError,
-    NewInboxFile,
-    ProposedSetup,
+    NewClientReview,
     Setup,
     SetupIdentity,
     create_client,
     propose_setup,
     read_setup,
-    split_brief,
+    review_brief,
 )
 from outreach.model import DataBlock, Role, Usage
 from tests.fakes.model import FAKE_COST_USD, FAKE_INPUT_TOKENS, FAKE_OUTPUT_TOKENS, FakeModel
@@ -39,7 +36,7 @@ def reading_of(setup: Setup) -> dict[str, object]:
     assert setup.identity is not None
     assert setup.skill is not None
     return {
-        **asdict(setup.rules),
+        "rules": asdict(setup.rules),
         "identity": setup.identity.model_dump(),
         "skill": asdict(setup.skill),
     }
@@ -57,33 +54,25 @@ def test_the_proposal_is_the_setup_the_brief_reader_read_with_what_reading_cost(
     assert setup.identity is not None
     assert setup.skill is not None
     assert setup.rules is not None
-    assert proposal == ProposedSetup(
-        identity=SetupIdentity(**setup.identity.model_dump()),
-        skill=setup.skill,
-        rules=setup.rules,
-        usage=Usage("fake-brief_reader", FAKE_INPUT_TOKENS, FAKE_OUTPUT_TOKENS, FAKE_COST_USD),
-        problems=(),
-    )
-
-
-def made_from(folder: str, proposal: ProposedSetup) -> NewClient:
-    """A new Client with the proposal's rules, identity and Skill and the brief's data, as New
-    Client's review makes one when nothing is changed in it."""
-    split = split_brief(BRIEF)
-    whole = {block.kind: block.text for block in split.blocks if block.day is None}
-    return NewClient(
-        folder=folder,
-        identity=proposal.identity,
-        skill=proposal.skill,
-        rules=proposal.rules,
-        fact_sheet=whole[BlockKind.FACT_SHEET],
-        do_not_contact_list=whole[BlockKind.DO_NOT_CONTACT_LIST],
-        inbox=tuple(
-            NewInboxFile(block.run_date, InboxFile(block.kind), block.text)
-            for block in split.blocks
-            if block.day is not None
+    # The brief's review by code, with the rules, identity and Skill the Brief reader read.
+    by_code = review_brief(BRIEF)
+    assert proposal == NewClientReview(
+        client=replace(
+            by_code.client,
+            identity=SetupIdentity(**setup.identity.model_dump()),
+            skill=setup.skill,
+            rules=setup.rules,
         ),
+        unplaced=by_code.unplaced,
+        notices=by_code.notices,
+        problems=(),
+        usage=Usage("fake-brief_reader", FAKE_INPUT_TOKENS, FAKE_OUTPUT_TOKENS, FAKE_COST_USD),
     )
+
+
+def made_from(folder: str, proposal: NewClientReview) -> NewClient:
+    """The new Client a proposal's review holds, as Create makes it when nothing is changed."""
+    return replace(proposal.client, folder=folder)
 
 
 def test_a_client_made_from_the_proposal_and_the_briefs_data_runs_as_the_hand_made_one_does(
@@ -101,13 +90,16 @@ def test_a_client_made_from_the_proposal_and_the_briefs_data_runs_as_the_hand_ma
 
 def with_field_rule(reading: dict[str, Any], **changed: object) -> dict[str, Any]:
     """The reading with its first Field rule changed."""
-    first, *rest = reading["field_rules"]
-    return {**reading, "field_rules": [{**first, **changed}, *rest]}
+    rules = reading["rules"]
+    first, *rest = rules["field_rules"]
+    return {**reading, "rules": {**rules, "field_rules": [{**first, **changed}, *rest]}}
 
 
 def with_column(reading: dict[str, Any], field: str, column: str) -> dict[str, Any]:
     """The reading with one more field mapped."""
-    return {**reading, "columns": [*reading["columns"], {"field": field, "column": column}]}
+    rules = reading["rules"]
+    mapped = [*rules["columns"], {"field": field, "column": column}]
+    return {**reading, "rules": {**rules, "columns": mapped}}
 
 
 @pytest.mark.parametrize(
@@ -123,22 +115,9 @@ def with_column(reading: dict[str, Any], field: str, column: str) -> dict[str, A
             id="unmapped field",
         ),
         pytest.param(
-            lambda reading: with_field_rule(reading, operator="is like"),
-            NewClientProblem(
-                NewClientPart.RULES,
-                "field rule 'Not a competitor': unknown operator 'is like'; the operators are: "
-                "is one of, is not one of, in ranges, equals, is not empty",
-                file="rules.toml",
-            ),
-            id="unknown operator",
-        ),
-        pytest.param(
             lambda reading: with_column(reading, "region", "region"),
             NewClientProblem(
-                NewClientPart.INBOX,
-                "no column 'region'",
-                file="inbox/2026-12-21/prospects.csv",
-                inbox_file=0,
+                NewClientPart.RULES, "no column 'region'", file="inbox/2026-12-21/prospects.csv"
             ),
             id="a column the business lists lack",
         ),
@@ -163,7 +142,8 @@ def test_an_invalid_proposal_shows_why_beside_its_part_and_create_is_refused_unt
 
     setup = read_setup(perfect_score)
     assert setup.rules is not None
-    create_client(clients_dir, made_from("from-the-proposal", replace(proposal, rules=setup.rules)))
+    fixed = replace(proposal, client=replace(proposal.client, rules=setup.rules))
+    create_client(clients_dir, made_from("from-the-proposal", fixed))
     assert (clients_dir / "from-the-proposal" / "rules.toml").is_file()
 
 
@@ -180,6 +160,18 @@ def test_the_brief_reaches_the_brief_reader_only_inside_a_data_block(perfect_sco
     assert lines
     assert [line for line in lines if line in request.instructions] == []
     assert "Perfect Score" not in request.system
+
+
+def test_an_operator_outside_the_fixed_set_is_no_usable_answer(perfect_score: Path) -> None:
+    reading = reading_of(read_setup(perfect_score))
+    model = FakeModel()
+    model.script(Role.BRIEF_READER, with_field_rule(reading, operator="is like"))
+
+    with pytest.raises(ModelError) as error:
+        propose_setup(model, BRIEF)
+
+    assert "the brief_reader's output is invalid" in str(error.value)
+    assert "operator" in str(error.value)
 
 
 def test_a_brief_reader_with_no_usable_answer_is_a_model_error_and_proposes_nothing() -> None:

@@ -1,6 +1,7 @@
 """Changing a Client's setup from the dashboard: the core writes the rules file, the identity
 file and the Skill from what a person saved, after checking each with the readers a run uses."""
 
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -15,17 +16,18 @@ from outreach import (
     RefusedError,
     SetupColumn,
     SetupIdentity,
+    SetupPart,
     Skill,
     approve_all,
     list_run_decisions,
     read_setup,
     run_day,
     run_next_date,
+    save_file_text,
     save_identity,
     save_rules,
     save_skill,
 )
-from outreach.client import read_identity, read_rules, read_skill
 from tests.conftest import CLIENTS
 from tests.fakes.held import HeldModel, Running
 from tests.fakes.model import FakeModel
@@ -66,7 +68,6 @@ def test_each_clients_rules_identity_and_skill_read_back_as_they_were_once_saved
 ) -> None:
     folder = clients_dir / client if client == "perfect-score" else make_tidewater(tmp_path)
     before = read_setup(folder)
-    rules, identity, skill = read_rules(folder), read_identity(folder), read_skill(folder)
     assert before.rules is not None
     assert before.identity is not None
     assert before.skill is not None
@@ -76,11 +77,6 @@ def test_each_clients_rules_identity_and_skill_read_back_as_they_were_once_saved
     save_skill(folder, before.skill)
 
     assert read_setup(folder) == before
-    assert (read_rules(folder), read_identity(folder), read_skill(folder)) == (
-        rules,
-        identity,
-        skill,
-    )
 
 
 # --- A save that would fail the run's reader -------------------------------------------------
@@ -152,6 +148,29 @@ def test_a_field_mapped_twice_is_refused_as_the_run_would_refuse_the_file(
     assert _files(perfect_score) == before
 
 
+def test_a_column_mapping_a_business_list_not_yet_run_lacks_is_refused_with_the_runs_message(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    run_day(perfect_score, DAY_1, model)
+    rules = read_setup(perfect_score).rules
+    assert rules is not None
+    renamed = tuple(
+        SetupColumn(mapped.field, "suburb_name") if mapped.field == "suburb" else mapped
+        for mapped in rules.columns
+    )
+    before = _files(perfect_score)
+
+    with pytest.raises(ClientFolderError) as refused:
+        save_rules(perfect_score, replace(rules, columns=renamed))
+
+    # Day 1 has been run, so its list is not checked again; Day 2's is, as its run would read it.
+    assert (refused.value.path, refused.value.cause) == (
+        perfect_score / "inbox" / "2026-12-22" / "prospects.csv",
+        "no column 'suburb_name'",
+    )
+    assert _files(perfect_score) == before
+
+
 def test_an_identity_with_a_blank_line_is_refused_with_the_runs_message_and_changes_no_file(
     perfect_score: Path,
 ) -> None:
@@ -214,7 +233,8 @@ def test_a_saved_identity_and_skill_are_what_the_next_run_reads(perfect_score: P
         Skill("northwind-outreach", "How Northwind writes: plainly.", "# Tone\n\nPlain.\n\n"),
     )
 
-    assert read_identity(perfect_score) == Identity(
+    saved = read_setup(perfect_score)
+    assert saved.identity == Identity(
         name="Northwind Lending",
         sender_name="Northwind Lending",
         sign_off="Regards,\nThe Northwind desk",
@@ -222,7 +242,7 @@ def test_a_saved_identity_and_skill_are_what_the_next_run_reads(perfect_score: P
         first_email_subject='A "quick" note',
         tagline=None,
     )
-    assert read_skill(perfect_score) == Skill(
+    assert saved.skill == Skill(
         "northwind-outreach", "How Northwind writes: plainly.", "# Tone\n\nPlain."
     )
     # Unchanged: as copied from the checkout, whatever its line endings.
@@ -298,20 +318,22 @@ def test_while_a_run_is_going_every_save_is_refused_and_changes_no_file(
     perfect_score: Path, model: FakeModel
 ) -> None:
     setup = read_setup(perfect_score)
-    assert setup.rules is not None
-    assert setup.identity is not None
-    assert setup.skill is not None
+    rules, identity, skill = setup.rules, setup.identity, setup.skill
+    assert rules is not None
+    assert identity is not None
+    assert skill is not None
     before = _files(perfect_score)
     held = HeldModel(model)
     running = Running(lambda: run_next_date(perfect_score, held))
     held.wait_until_asked()
 
     try:
-        for save in (
-            lambda: save_rules(perfect_score, setup.rules),
-            lambda: save_identity(perfect_score, SetupIdentity(**setup.identity.model_dump())),
-            lambda: save_skill(perfect_score, setup.skill),
-        ):
+        saves: list[Callable[[], None]] = [
+            lambda: save_rules(perfect_score, rules),
+            lambda: save_identity(perfect_score, SetupIdentity(**identity.model_dump())),
+            lambda: save_skill(perfect_score, skill),
+        ]
+        for save in saves:
             with pytest.raises(RefusedError) as refused:
                 save()
             assert refused.value.reason == (
@@ -323,7 +345,7 @@ def test_while_a_run_is_going_every_save_is_refused_and_changes_no_file(
     running.result()
 
     assert own_files == before
-    save_rules(perfect_score, setup.rules)
+    save_rules(perfect_score, rules)
 
 
 def _files(folder: Path) -> dict[str, bytes]:
@@ -338,3 +360,25 @@ def _files(folder: Path) -> dict[str, bytes]:
 def _committed(name: str) -> bytes:
     """A committed Client file as git keeps it, whatever the checkout's line endings."""
     return (COMMITTED / name).read_bytes().replace(b"\r\n", b"\n")
+
+
+# --- A file a run would stop on, fixed as text -----------------------------------------------
+
+
+def test_a_file_that_fails_is_shown_as_text_and_saved_as_text_only_once_it_passes(
+    perfect_score: Path,
+) -> None:
+    identity_file = perfect_score / "identity.toml"
+    as_supplied = identity_file.read_text(encoding="utf-8")
+    broken = as_supplied.replace("sign_off", "signoff")
+    identity_file.write_text(broken, encoding="utf-8")
+    [problem] = read_setup(perfect_score).problems
+    assert (problem.part, problem.text) == (SetupPart.IDENTITY, broken)
+
+    with pytest.raises(ClientFolderError) as refused:
+        save_file_text(perfect_score, SetupPart.IDENTITY, broken.replace("Perfect", ""))
+
+    assert (refused.value.path, refused.value.cause) == (problem.path, problem.cause)
+    assert identity_file.read_text(encoding="utf-8") == broken
+    save_file_text(perfect_score, SetupPart.IDENTITY, as_supplied)
+    assert read_setup(perfect_score).problems == ()

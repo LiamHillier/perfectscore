@@ -49,7 +49,6 @@ from outreach import (
     draft_from_handoff,
     edit_draft,
     find_client,
-    list_clients,
     list_decisions,
     list_handoffs,
     list_outbox,
@@ -62,6 +61,7 @@ from outreach import (
     render_handoffs,
     render_queue,
     render_runs,
+    require_clients_folder,
     resolve_handoff,
     run_day,
     shown_path,
@@ -249,8 +249,7 @@ def server_config(argv: Sequence[str], *, env_file: Path = ENV_FILE) -> uvicorn.
 
 
 def _server_config(args: argparse.Namespace, env_file: Path) -> uvicorn.Config:
-    clients_dir: Path = args.clients
-    list_clients(clients_dir)
+    clients_dir = require_clients_folder(args.clients)
     if args.client is not None:
         find_client(clients_dir, args.client)
     app = create_app(clients_dir, env_file=env_file, opens_on=args.client)

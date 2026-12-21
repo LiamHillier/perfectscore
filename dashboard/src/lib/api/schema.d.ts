@@ -32,7 +32,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/briefs/split": {
+    "/api/clients/check": {
         parameters: {
             query?: never;
             header?: never;
@@ -42,12 +42,56 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Split A Brief
-         * @description Split a Brief into its CSV blocks, word for word, each with its kind and its day's run
-         *     date, and whatever could not be placed. Code only: no model reads it, and nothing is
+         * Check A Client
+         * @description Every part of a new Client that Create would refuse, each with the cause a run would stop
+         *     with, checked exactly as Create checks it; none when Create would make it. Nothing is
          *     written.
          */
-        post: operations["split_a_brief"];
+        post: operations["check_a_client"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/formats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Formats
+         * @description What every Client's files have in common: each data file's name and header row, the
+         *     operators a Field rule can use with what each takes, and the fields every column mapping
+         *     names.
+         */
+        get: operations["get_formats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/briefs/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review A Brief
+         * @description A new Client from a Brief without the Brief reader: its data split from the Brief by code,
+         *     word for word, with empty rules, identity and Skill; what could not be placed; and what to
+         *     notice. No model reads it, and nothing is written.
+         */
+        post: operations["review_a_brief"];
         delete?: never;
         options?: never;
         head?: never;
@@ -65,11 +109,10 @@ export interface paths {
         put?: never;
         /**
          * Propose A Setup
-         * @description The Brief reader's proposal of a new Client's rules, identity and Skill from a whole
-         *     Brief, with what reading it cost, and every part that fails as Create checks a Client made
-         *     from it with the Brief's data. The data is never the model's: it comes from splitting the
-         *     Brief. Nothing is written. A model with no usable answer is 502, and no Brief reader
-         *     settings 503.
+         * @description A new Client from a Brief with the Brief reader's proposal of its rules, identity and
+         *     Skill, what reading it cost, and every part that fails as Create checks it. The data is
+         *     never the model's: it comes from splitting the Brief. Nothing is written. A model with no
+         *     usable answer is 502, and no Brief reader settings 503.
          */
         post: operations["propose_a_setup"];
         delete?: never;
@@ -243,7 +286,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/clients/{client}/setup/fact-sheet": {
+    "/api/clients/{client}/setup/text": {
         parameters: {
             query?: never;
             header?: never;
@@ -253,18 +296,20 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Save The Fact Sheet
-         * @description Replace the Client's Fact sheet file. A file a run would stop on is 422, with the path and
-         *     cause the run would give, and a save while a run is going is 409; each changes nothing.
+         * Save A Files Text
+         * @description Replace the file of one part of the setup with the text given, word for word: the Fact
+         *     sheet and the do-not-contact list, and any file a run would stop on, as text. A file a run
+         *     would stop on is 422, with the path and cause the run would give, and a save while a run is
+         *     going is 409; each changes nothing.
          */
-        post: operations["save_the_fact_sheet"];
+        post: operations["save_a_files_text"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/clients/{client}/setup/do-not-contact-list": {
+    "/api/clients/{client}/setup/inbox/place": {
         parameters: {
             query?: never;
             header?: never;
@@ -274,11 +319,35 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Save The Do Not Contact List
-         * @description Replace the Client's do-not-contact list. A file a run would stop on is 422, with the path
-         *     and cause the run would give, and a save while a run is going is 409; each changes nothing.
+         * Place Pasted Days
+         * @description Later days of the Client's data, pasted in a Brief's shape, placed on dates: each file
+         *     with its date and kind, what is not saved from here, and why any file could not be saved
+         *     where it is placed. A day the text gives no date for starts the day after the last inbox
+         *     date. Nothing is written.
          */
-        post: operations["save_the_do_not_contact_list"];
+        post: operations["place_pasted_days"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clients/{client}/setup/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add New Inbox Dates
+         * @description Add new inbox dates, each with its files; all of them or none. A file a run would stop on
+         *     is 422, with the path and cause the run would give; a file with no date, a date the Client
+         *     already has, a date with two files of one kind, and a save while a run is going are 409.
+         */
+        post: operations["add_new_inbox_dates"];
         delete?: never;
         options?: never;
         head?: never;
@@ -624,38 +693,12 @@ export interface components {
             };
         };
         /**
-         * BlockKind
-         * @description What a CSV block of a Brief holds, found from its header row. The three a day has are
-         *     named as Setup names an inbox date's files.
-         * @enum {string}
-         */
-        BlockKind: "business list" | "fact sheet" | "do-not-contact list" | "fact changes" | "replies";
-        /**
-         * BriefBlock
-         * @description One CSV block of a Brief, as it will be written to its file.
-         */
-        BriefBlock: {
-            kind: components["schemas"]["BlockKind"];
-            /** Text */
-            text: string;
-            /** Line */
-            line: number;
-            /** Heading */
-            heading: string | null;
-            /** Day */
-            day: number | null;
-            /** Run Date */
-            run_date: string | null;
-        };
-        /**
          * BriefText
-         * @description A Brief, or a fragment of one, as a person pasted it.
+         * @description A Brief, or later days of a Client's data in a Brief's shape, as a person pasted it.
          */
         BriefText: {
             /** Text */
             text: string;
-            /** Undated From */
-            undated_from?: string | null;
         };
         /**
          * Business
@@ -729,6 +772,18 @@ export interface components {
             text: string;
             /** Rows */
             rows: number | null;
+        };
+        /**
+         * DataFileFormat
+         * @description How one kind of a Client's data file is written.
+         */
+        DataFileFormat: {
+            /** Kind */
+            kind: components["schemas"]["InboxFile"] | components["schemas"]["UndatedFile"];
+            /** Name */
+            name: string;
+            /** Header */
+            header: string | null;
         };
         /**
          * DataFiles
@@ -843,12 +898,40 @@ export interface components {
             was?: string | null;
         };
         /**
+         * FileProblem
+         * @description A Client file a run would stop on, so it was not changed: the file and the cause, as a
+         *     run's alert gives them, and the two in one line.
+         */
+        FileProblem: {
+            /** Detail */
+            detail: string;
+            /** Path */
+            path: string;
+            /** Cause */
+            cause: string;
+        };
+        /**
          * FileText
-         * @description A data file's new text, word for word: a header row, then its rows.
+         * @description A file's new text for one part of the setup, word for word.
          */
         FileText: {
+            part: components["schemas"]["SetupPart"];
             /** Text */
             text: string;
+        };
+        /**
+         * Formats
+         * @description What every Client's files have in common, as the forms that edit them need it.
+         */
+        Formats: {
+            /** Data Files */
+            data_files: components["schemas"]["DataFileFormat"][];
+            /** Inbox Files */
+            inbox_files: components["schemas"]["InboxFile"][];
+            /** Operators */
+            operators: components["schemas"]["OperatorFormat"][];
+            /** Required Fields */
+            required_fields: string[];
         };
         /**
          * Guidance
@@ -934,7 +1017,9 @@ export interface components {
         HandOffStatus: "open" | "resolved";
         /**
          * Identity
-         * @description How the Client appears in every email, from its identity file.
+         * @description How the Client appears in every email, from its identity file, every line checked as a
+         *     run reads it. The lines as a person edits them, before they are checked, are
+         *     ``SetupIdentity``.
          */
         Identity: {
             name: components["schemas"]["_Text"];
@@ -1085,8 +1170,27 @@ export interface components {
             inbox_file?: number | null;
         };
         /**
+         * NewClientReview
+         * @description A new Client as New Client's review shows it, for a person to check and change before
+         *     Create: its data from a Brief's CSV blocks, word for word, and its rules, identity and Skill
+         *     as the Brief reader proposed them, or empty. Its folder is the person's to name.
+         */
+        NewClientReview: {
+            client: components["schemas"]["NewClient"];
+            /** Unplaced */
+            unplaced: components["schemas"]["UnplacedText"][];
+            /** Notices */
+            notices: string[];
+            /**
+             * Problems
+             * @default []
+             */
+            problems: components["schemas"]["NewClientProblem"][];
+            usage?: components["schemas"]["Usage"] | null;
+        };
+        /**
          * NewInboxFile
-         * @description One of a new Client's inbox files: a business list, Fact changes or replies.
+         * @description An inbox file to add: a business list, Fact changes or replies, for one run date.
          */
         NewInboxFile: {
             /** Run Date */
@@ -1094,6 +1198,42 @@ export interface components {
             file: components["schemas"]["InboxFile"];
             /** Text */
             text: string;
+            /** Day */
+            day?: number | null;
+            /** Heading */
+            heading?: string | null;
+        };
+        /**
+         * NewInboxFiles
+         * @description New inbox dates' files, each with the date it arrives on.
+         */
+        NewInboxFiles: {
+            /** Files */
+            files: components["schemas"]["NewInboxFile"][];
+        };
+        /**
+         * NotSaved
+         * @description Something pasted with later days that is not saved with them, and why.
+         */
+        NotSaved: {
+            /** Line */
+            line: number;
+            /** Why */
+            why: string;
+        };
+        /**
+         * Operator
+         * @description A Field rule's test, spelt as a rules file writes it. The set is fixed in code.
+         * @enum {string}
+         */
+        Operator: "is one of" | "is not one of" | "in ranges" | "equals" | "is not empty";
+        /**
+         * OperatorFormat
+         * @description A Field rule's operator, and what it takes as its value.
+         */
+        OperatorFormat: {
+            operator: components["schemas"]["Operator"];
+            takes: components["schemas"]["ValueKind"];
         };
         /**
          * OutboxEntry
@@ -1125,25 +1265,35 @@ export interface components {
          */
         Outcome: "eligible" | "draft" | "skip" | "hand off" | "stop" | "draft and hand off" | "deferred" | "fact changed" | "withdrawn";
         /**
+         * PlacedDays
+         * @description Later days pasted in the Brief's shape, placed on dates for a person to confirm or change
+         *     before they are saved as new inbox dates.
+         */
+        PlacedDays: {
+            /** Files */
+            files: components["schemas"]["NewInboxFile"][];
+            /** Not Saved */
+            not_saved: components["schemas"]["NotSaved"][];
+            /** Problems */
+            problems: components["schemas"]["PlacedFileProblem"][];
+        };
+        /**
+         * PlacedFileProblem
+         * @description Why a placed file cannot be saved as it is placed.
+         */
+        PlacedFileProblem: {
+            /** File */
+            file: number;
+            /** Cause */
+            cause: string;
+        };
+        /**
          * Problem
          * @description Why a request was refused or found nothing, in one line.
          */
         Problem: {
             /** Detail */
             detail: string;
-        };
-        /**
-         * ProposedSetup
-         * @description The Brief reader's proposal for a new Client's rules, identity and Skill, for a person to
-         *     check and change before Create, with what reading the Brief cost.
-         */
-        ProposedSetup: {
-            identity: components["schemas"]["SetupIdentity"];
-            skill: components["schemas"]["Skill"];
-            rules: components["schemas"]["SetupRules"];
-            usage: components["schemas"]["Usage"];
-            /** Problems */
-            problems: components["schemas"]["NewClientProblem"][];
         };
         /**
          * ProspectField
@@ -1326,9 +1476,15 @@ export interface components {
          * @description One line of the column mapping: which column of the Prospect list holds a field.
          */
         SetupColumn: {
-            /** Field */
+            /**
+             * Field
+             * @description The field's name, as the rules use it: lower case, with _.
+             */
             field: string;
-            /** Column */
+            /**
+             * Column
+             * @description The column's heading, exactly as the business lists give it.
+             */
             column: string;
         };
         /**
@@ -1347,17 +1503,27 @@ export interface components {
          * @description A Field rule as the rules file writes it.
          */
         SetupFieldRule: {
-            /** Name */
+            /**
+             * Name
+             * @description What the rule is called, in a few words.
+             */
             name: string;
-            /** Field */
+            /**
+             * Field
+             * @description The mapped field it checks.
+             */
             field: string;
-            /** Operator */
-            operator: string;
+            operator: components["schemas"]["Operator"];
+            /** @description A list for "is one of", "is not one of" and "in ranges"; one value for "equals"; null for "is not empty". */
             value: components["schemas"]["RuleValue"];
-            /** Reason */
+            /**
+             * Reason
+             * @description Why a row is skipped, in one short line; {value} is its value.
+             */
             reason: string;
             /**
              * Withdraws Queued Draft
+             * @description False for a rule about the contact rather than the business; else true.
              * @default true
              */
             withdraws_queued_draft: boolean;
@@ -1368,17 +1534,35 @@ export interface components {
          *     tagline is none.
          */
         SetupIdentity: {
-            /** Name */
+            /**
+             * Name
+             * @description The Client's name, as every email must give it.
+             */
             name: string;
-            /** Sender Name */
+            /**
+             * Sender Name
+             * @description Who the emails are from.
+             */
             sender_name: string;
-            /** Sign Off */
+            /**
+             * Sign Off
+             * @description How every email is signed off.
+             */
             sign_off: string;
-            /** Unsubscribe Line */
+            /**
+             * Unsubscribe Line
+             * @description The sentence code adds to the end of every email.
+             */
             unsubscribe_line: string;
-            /** First Email Subject */
+            /**
+             * First Email Subject
+             * @description The subject of every first email.
+             */
             first_email_subject: string;
-            /** Tagline */
+            /**
+             * Tagline
+             * @description A short line shown under the name, or null.
+             */
             tagline?: string | null;
         };
         /**
@@ -1401,6 +1585,8 @@ export interface components {
             path: string;
             /** Cause */
             cause: string;
+            /** Text */
+            text?: string | null;
         };
         /**
          * SetupRules
@@ -1409,17 +1595,38 @@ export interface components {
         SetupRules: {
             /** Columns */
             columns: components["schemas"]["SetupColumn"][];
-            /** Field Rules */
+            /**
+             * Field Rules
+             * @description In the order they run.
+             * @default []
+             */
             field_rules: components["schemas"]["SetupFieldRule"][];
-            /** Judgement Rules */
+            /**
+             * Judgement Rules
+             * @description Each one plain sentence.
+             * @default []
+             */
             judgement_rules: string[];
-            /** First Email Leaves Out */
+            /**
+             * First Email Leaves Out
+             * @description Names of Facts no first email uses, exactly as the fact sheet names them.
+             * @default []
+             */
             first_email_leaves_out: string[];
-            /** Handoff Topics */
+            /**
+             * Handoff Topics
+             * @default []
+             */
             handoff_topics: string[];
-            /** Stop Keywords */
+            /**
+             * Stop Keywords
+             * @default []
+             */
             stop_keywords: string[];
-            /** Promise Wording */
+            /**
+             * Promise Wording
+             * @default []
+             */
             promise_wording: string[];
         };
         /**
@@ -1439,22 +1646,21 @@ export interface components {
          * @description The Client's Skill: a Claude Skill file holding its business rules and tone.
          */
         Skill: {
-            /** Name */
+            /**
+             * Name
+             * @description Lower-case letters, digits and hyphens.
+             */
             name: string;
-            /** Description */
+            /**
+             * Description
+             * @description What it is for and when to use it, in one line.
+             */
             description: string;
-            /** Body */
+            /**
+             * Body
+             * @description Markdown: the business rules and the tone of the emails.
+             */
             body: string;
-        };
-        /**
-         * SplitBrief
-         * @description A Brief split into its CSV blocks, in the order the Brief gives them.
-         */
-        SplitBrief: {
-            /** Blocks */
-            blocks: components["schemas"]["BriefBlock"][];
-            /** Unplaced */
-            unplaced: components["schemas"]["UnplacedText"][];
         };
         /**
          * Suppression
@@ -1551,6 +1757,12 @@ export interface components {
             handoffs: components["schemas"]["HandOff"][];
         };
         /**
+         * UndatedFile
+         * @description One of a Client's data files that belongs to no inbox date.
+         * @enum {string}
+         */
+        UndatedFile: "fact sheet" | "do-not-contact list";
+        /**
          * UnplacedText
          * @description Data in a Brief that the splitter found but could not place, and why.
          */
@@ -1590,13 +1802,11 @@ export interface components {
             ctx?: Record<string, never>;
         };
         /**
-         * WholeBrief
-         * @description A whole Brief, as a person pasted it into New Client.
+         * ValueKind
+         * @description What a Field rule's value is, as its operator takes it.
+         * @enum {string}
          */
-        WholeBrief: {
-            /** Text */
-            text: string;
-        };
+        ValueKind: "list" | "one" | "none";
         _Text: string;
     };
     responses: never;
@@ -1660,7 +1870,60 @@ export interface operations {
             };
         };
     };
-    split_a_brief: {
+    check_a_client: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewClient"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewClientProblem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_formats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Formats"];
+                };
+            };
+        };
+    };
+    review_a_brief: {
         parameters: {
             query?: never;
             header?: never;
@@ -1679,7 +1942,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SplitBrief"];
+                    "application/json": components["schemas"]["NewClientReview"];
                 };
             };
             /** @description Validation Error */
@@ -1702,7 +1965,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["WholeBrief"];
+                "application/json": components["schemas"]["BriefText"];
             };
         };
         responses: {
@@ -1712,7 +1975,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProposedSetup"];
+                    "application/json": components["schemas"]["NewClientReview"];
                 };
             };
             /** @description Validation Error */
@@ -2138,7 +2401,7 @@ export interface operations {
             };
         };
     };
-    save_the_fact_sheet: {
+    save_a_files_text: {
         parameters: {
             query?: never;
             header?: never;
@@ -2180,6 +2443,59 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileProblem"];
+                };
+            };
+        };
+    };
+    place_pasted_days: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                client: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BriefText"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacedDays"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2198,7 +2514,7 @@ export interface operations {
             };
         };
     };
-    save_the_do_not_contact_list: {
+    add_new_inbox_dates: {
         parameters: {
             query?: never;
             header?: never;
@@ -2209,7 +2525,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["FileText"];
+                "application/json": components["schemas"]["NewInboxFiles"];
             };
         };
         responses: {
@@ -2247,13 +2563,13 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["FileProblem"];
                 };
             };
         };
@@ -2308,13 +2624,13 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["FileProblem"];
                 };
             };
         };
@@ -2374,7 +2690,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Problem"];
+                    "application/json": components["schemas"]["FileProblem"];
                 };
             };
         };
@@ -2434,7 +2750,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Problem"];
+                    "application/json": components["schemas"]["FileProblem"];
                 };
             };
         };
@@ -2494,7 +2810,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Problem"];
+                    "application/json": components["schemas"]["FileProblem"];
                 };
             };
         };

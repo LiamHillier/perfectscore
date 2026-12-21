@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 
 import type { Schemas } from '@/lib/api/client'
-import { clientList, json, renderApp, stubApi } from '@/test/harness'
+import { clientList, formats, json, renderApp, stubApi } from '@/test/harness'
 
 const CLIENT = '/api/clients/tidewater'
 
@@ -95,15 +95,17 @@ const files: Schemas['DataFiles'] = {
   new_date: null,
 }
 
-function answer(body: Schemas['Setup']) {
+function answer(body: Schemas['Setup'] | (() => Response), writes: Record<string, (request: Request) => Promise<Response>> = {}) {
   return stubApi({
+    ...writes,
     'GET /api/clients': clientList('tidewater'),
+    'GET /api/formats': formats(),
     [`GET ${CLIENT}`]: json(200, { name: 'Tidewater Home Loans', tagline: 'ACL 100200' }),
     [`GET ${CLIENT}/threads`]: json(200, []),
     [`GET ${CLIENT}/outbox`]: json(200, []),
     [`GET ${CLIENT}/runs`]: json(200, { runs: [], outside_runs: [] }),
     [`GET ${CLIENT}/simulation`]: json(200, { dates: [], next_date: null, running: null }),
-    [`GET ${CLIENT}/setup`]: json(200, body),
+    [`GET ${CLIENT}/setup`]: typeof body === 'function' ? body : json(200, body),
     [`GET ${CLIENT}/setup/files`]: json(200, files),
   })
 }
@@ -204,4 +206,57 @@ test('A file a run would stop on shows the message the run stops with', async ()
   expect(within(facts).getByText('The Fact sheet cannot be used: file is missing.')).toBeInTheDocument()
   const rules = screen.getByRole('region', { name: 'Rules' })
   expect(within(rules).getByText('A Stop is permanent.')).toBeInTheDocument()
+})
+
+test('A rules file a run would stop on is edited as text until a run would read it, then its form returns', async () => {
+  const user = userEvent.setup()
+  const broken = 'id = "ref\n'
+  const cause = 'Invalid TOML: illegal character at line 1'
+  let fixed = false
+  const sent: unknown[] = []
+  answer(
+    () =>
+      json(
+        200,
+        fixed
+          ? setup
+          : {
+              ...setup,
+              rules: null,
+              problems: [{ part: 'rules', path: '/clients/tidewater/rules.toml', cause, text: broken }],
+            },
+      ),
+    {
+      [`POST ${CLIENT}/setup/text`]: async (request) => {
+        const body = (await request.json()) as { part: string; text: string }
+        sent.push(body)
+        if (body.text === broken) {
+          return json(422, { detail: `/clients/tidewater/rules.toml: ${cause}`, path: 'clients/tidewater/rules.toml', cause })
+        }
+        fixed = true
+        return new Response(null, { status: 204 })
+      },
+    },
+  )
+  renderApp('/clients/tidewater/setup')
+
+  const rules = await screen.findByRole('region', { name: 'Rules' })
+  expect(within(rules).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+  await user.click(within(rules).getByRole('button', { name: 'Edit as text' }))
+  const box = within(rules).getByRole('textbox', { name: '/clients/tidewater/rules.toml' })
+  expect(box).toHaveValue(broken)
+
+  await user.click(within(rules).getByRole('button', { name: 'Save' }))
+  expect(await within(rules).findByRole('alert')).toHaveTextContent(`clients/tidewater/rules.toml: ${cause}`)
+
+  await user.clear(box)
+  await user.type(box, 'id = "ref"')
+  await user.click(within(rules).getByRole('button', { name: 'Save' }))
+
+  expect(await within(rules).findByRole('button', { name: 'Edit' })).toBeInTheDocument()
+  expect(within(rules).queryByRole('textbox')).not.toBeInTheDocument()
+  expect(sent).toEqual([
+    { part: 'rules', text: broken },
+    { part: 'rules', text: 'id = "ref"' },
+  ])
 })

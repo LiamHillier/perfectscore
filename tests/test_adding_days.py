@@ -1,20 +1,27 @@
-"""Adding later days to a Client: a fragment in the Brief's shape is split as a Brief is, a day it
-gives no date for takes the day after the Client's last inbox date, and each day is saved through
-the inbox write. The simulation then offers it next. Through the core's public interface, with
-the fake model, on a temporary copy of the Client folder."""
+"""Adding later days to a Client: a fragment in the Brief's shape is placed as a Brief is split,
+a day it gives no date for takes the day after the Client's last inbox date, and the days are
+added as new inbox dates, checked as a run reads them. The simulation then offers each next.
+Through the core's public interface, with the fake model, on a temporary copy of the Client
+folder."""
 
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
+
 from outreach import (
     InboxFile,
+    NotSaved,
     Outcome,
+    PlacedFileProblem,
+    RefusedError,
+    add_inbox_days,
     approve_all,
+    place_days,
     read_data_files,
     read_simulation,
     run_next_date,
-    save_inbox_date,
-    split_brief,
 )
 from tests.answer_key import answer_day_2
 from tests.fakes.model import FakeModel
@@ -43,15 +50,14 @@ def test_a_pasted_third_day_with_no_date_is_saved_after_the_last_and_offered_nex
     run_next_date(perfect_score, model)
     assert read_simulation(perfect_score).next_date is None
 
-    split = split_brief(FRAGMENT, undated_from=read_data_files(perfect_score).new_date)
-    for block in split.blocks:
-        assert block.run_date is not None
-        save_inbox_date(perfect_score, block.run_date, {InboxFile(block.kind): block.text})
+    placed = place_days(perfect_score, FRAGMENT)
+    add_inbox_days(perfect_score, placed.files)
 
-    assert [(block.day, block.run_date) for block in split.blocks] == [(3, DAY_3), (3, DAY_3)]
+    assert [(given.day, given.run_date) for given in placed.files] == [(3, DAY_3), (3, DAY_3)]
+    assert (placed.not_saved, placed.problems) == ((), ())
     [day_3] = [day for day in read_data_files(perfect_score).inbox_days if day.run_date == DAY_3]
     assert {file: data.text for file, data in day_3.files.items()} == {
-        InboxFile(block.kind): block.text for block in split.blocks
+        given.file: given.text for given in placed.files
     }
     assert read_simulation(perfect_score).next_date == DAY_3
 
@@ -61,3 +67,51 @@ def test_a_pasted_third_day_with_no_date_is_saved_after_the_last_and_offered_nex
     assert [(d.item_id, d.outcome) for d in ran.decisions if d.item_id == "B-17"] == [
         ("B-17", Outcome.DRAFT)
     ]
+
+
+def test_placing_says_what_is_not_saved_and_why_a_file_cannot_be_saved_where_it_is_placed(
+    perfect_score: Path,
+) -> None:
+    fragment = (
+        "FACT SHEET\nfact,detail\nWho we are,Us.\n\n"
+        "DAY 2 (22 December 2026) REPLIES\nthread,received_at,message\n"
+        "B-09,2026-12-22T08:15+10:00,Hi.\n"
+    )
+
+    placed = place_days(perfect_score, fragment)
+
+    assert [(given.file, given.run_date) for given in placed.files] == [
+        (InboxFile.REPLIES, date(2026, 12, 22))
+    ]
+    assert placed.not_saved == (NotSaved(2, "A Fact sheet: replace it in its own section"),)
+    assert placed.problems == (
+        PlacedFileProblem(0, "2026-12-22 is already an inbox date: change its files in its row"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (
+            lambda given: replace(given, run_date=date(2026, 12, 22)),
+            "2026-12-22 is already an inbox date: change its files in its row",
+        ),
+        (lambda given: replace(given, run_date=None), "Give each file the date it arrives on"),
+        (
+            lambda given: replace(given, file=InboxFile.BUSINESS_LIST),
+            "2026-12-23 has two business lists: change the date of one",
+        ),
+    ],
+)
+def test_days_that_cannot_be_added_are_refused_and_nothing_is_written(
+    perfect_score: Path, change: object, reason: str
+) -> None:
+    business_list, replies = place_days(perfect_score, FRAGMENT).files
+    assert callable(change)
+    before = read_data_files(perfect_score)
+
+    with pytest.raises(RefusedError) as refused:
+        add_inbox_days(perfect_score, (business_list, change(replies)))
+
+    assert refused.value.reason == reason
+    assert read_data_files(perfect_score) == before
