@@ -478,6 +478,11 @@ Greetings, courtesies, the sign-off ({sign_off}) and the closing unsubscribe lin
 claims: do not judge them. Nor is saying that a member of the team will follow up on something,
 so long as it names no time or day."""
 
+_REVIEWER_WITH_BUSINESS = """\
+The "business" data block is the business the email is written to, as the email's writer was
+given it. What the email says about that business, and how a Fact applies to it (such as that it
+is in a place a Fact names), is supported if that block and a Fact support it."""
+
 _REVIEWER_WITH_GUIDANCE = """\
 A person at {name} has also answered what the "guidance" data block lists, in their own words.
 A claim is supported if it is a Fact or what that person said; answer "fail" for a claim that
@@ -491,12 +496,18 @@ def review_draft(
     facts: Mapping[str, str],
     text: str,
     guidance: Sequence[GuidanceOn] = (),
+    business: Mapping[str, str] | None = None,
 ) -> CheckResult:
     """The Reviewer's verdict on a Draft's full text against the Facts it was written from, and
     any Guidance it was written from, which it is given in a data block of its own: a claim
-    passes only if one of them supports it."""
+    passes only if one of them supports it. For a first email, ``business`` is the business it
+    is written to, as the Writer was shown it (never its notes), so that what the email says of
+    that business can be checked too."""
     instructions = _REVIEWER.format(name=identity.name, sign_off=identity.sign_off)
     data = [DataBlock("fact sheet", _fact_sheet(facts))]
+    if business is not None:
+        instructions += "\n\n" + _REVIEWER_WITH_BUSINESS
+        data.append(DataBlock("business", _as_json(business)))
     if guidance:
         instructions += "\n\n" + _REVIEWER_WITH_GUIDANCE.format(name=identity.name)
         data.append(DataBlock("guidance", _guidance(guidance)))

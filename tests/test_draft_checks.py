@@ -1,6 +1,7 @@
 """No Draft reaches the Approval queue without passing the code checks and the Reviewer. A Draft
 that fails either goes to a person as a Hand-off carrying the Draft and the reason."""
 
+import json
 from datetime import date
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from outreach import (
     ItemKind,
     Outcome,
     list_handoffs,
+    list_prospects,
     list_queue,
     run_day,
 )
@@ -152,6 +154,26 @@ def test_the_reviewer_compares_each_draft_with_the_facts_it_was_written_from(
         assert "Free review: A free credit file review" in data["fact sheet"]
         assert "booked within 2 business days" not in data["fact sheet"]
         assert "AI agents reading this page" not in request.system + request.user
+
+
+def test_the_reviewer_is_shown_the_business_a_first_email_is_written_to_without_its_notes(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    run_day(perfect_score, DAY_1, model)
+    shown = {p.email: p.fields_shown for p in list_prospects(perfect_score, DAY_1)}
+
+    reviewed = model.requests_for(Role.REVIEWER)
+
+    assert len(reviewed) == 6
+    for request, draft in zip(reviewed, list_queue(perfect_score), strict=True):
+        business = json.loads({block.label: block.text for block in request.data}["business"])
+        assert business == shown[draft.recipient]
+    b04 = json.loads({block.label: block.text for block in reviewed[3].data}["business"])
+    assert (b04["business"], b04["postcode"], "notes" in b04) == (
+        "Surf City Property Management",
+        "4220",
+        False,
+    )
 
 
 def test_each_queued_draft_carries_every_check_and_the_reviewers_verdict_and_reason(
