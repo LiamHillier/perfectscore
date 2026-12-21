@@ -2,6 +2,7 @@
 
 # Agent worktrees
 .claude/worktrees/
+.claude/settings.json
 
 # Python
 .venv/
