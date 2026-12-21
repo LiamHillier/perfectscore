@@ -1,7 +1,7 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useParams } from '@tanstack/react-router'
 
-import { api, type Schemas, unwrap } from '@/lib/api/client'
+import { api, ApiError, type Schemas, unwrap } from '@/lib/api/client'
 
 /**
  * Every read the dashboard makes, as TanStack Query options, and every write, as a mutation.
@@ -341,5 +341,47 @@ export function useSaveInboxDate(client: string) {
       )
     },
     onSettled: refresh,
+  })
+}
+
+/**
+ * Split a Brief, or a fragment of one, into its CSV blocks, each with its kind and its day's
+ * run date. Code only, and nothing is written; it is a POST only because a Brief is long.
+ * `undated_from` is where a day the Brief gives no date for starts.
+ */
+export function useSplitBrief() {
+  return useMutation({
+    mutationFn: async (brief: Schemas['BriefText']) =>
+      unwrap(await api.POST('/api/briefs/split', { body: brief })),
+  })
+}
+
+/** A new Client the API refused, with every part that fails. Nothing was written. */
+export class CreateRefusedError extends ApiError {
+  readonly problems: Schemas['NewClientProblem'][]
+
+  constructor(refusal: Schemas['CreateRefusal']) {
+    super(422, refusal.detail)
+    this.name = 'CreateRefusedError'
+    this.problems = refusal.problems
+  }
+}
+
+/**
+ * Make a new Client folder from its parts. The API checks every part as a run reads its file;
+ * a refusal is a `CreateRefusedError` naming each failing part. The Client list is read again,
+ * so the new Client is in the switcher.
+ */
+export function useCreateClient() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (client: Schemas['NewClient']) => {
+      const result = await api.POST('/api/clients', { body: client })
+      if (result.response.status === 422 && result.error && 'problems' in result.error) {
+        throw new CreateRefusedError(result.error)
+      }
+      return unwrap(result)
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: clientListQuery.queryKey }),
   })
 }

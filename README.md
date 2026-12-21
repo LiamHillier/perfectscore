@@ -11,6 +11,7 @@ It runs from the command line or from a local dashboard. The words used here (Cl
 - [The dashboard](#the-dashboard)
 - [The command line](#the-command-line)
 - [Clients](#clients)
+- [Pointing it at a new business](#pointing-it-at-a-new-business)
 - [Architecture](#architecture)
 - [MCP server](#mcp-server)
 - [Scheduling](#scheduling)
@@ -61,14 +62,15 @@ uv run outreach serve [client] [--port 8000] [--clients DIR]
 
 One dashboard serves every Client in the clients folder. The Client named only says which one it opens on; without one it opens on the first by name. The dashboard is served by the same Python process from committed, pre-built files (React and Vite). It needs no Node, loads nothing from another site, and runs locally for one person. Actions that can't be undone ask first.
 
-The **sidebar** lists every Client by name and short line. Picking another opens the same screen for it, and the address names the Client and screen, so a copied link opens them again. A Client folder added while the server runs shows without a restart; one whose identity file is not valid is still listed, and its Setup screen says why. **New Client** is a placeholder for now.
+The **sidebar** lists every Client by name and short line. Picking another opens the same screen for it, and the address names the Client and screen, so a copied link opens them again. A Client folder added while the server runs shows without a restart; one whose identity file is not valid is still listed, and its Setup screen says why. **New Client** makes a Client from the dashboard (see [Pointing it at a new business](#pointing-it-at-a-new-business)).
 
+- **New Client** has two steps. First, one box for the business's brief, with **Read brief** and **Start without a brief**. Then the review: the identity, Skill, rules, Fact sheet, do-not-contact list and inbox files in the same forms Setup uses, each inbox file with its date to confirm or set, any file pasted or uploaded on its own, and whatever in the brief could not be placed. **Create** checks every part as a run reads its file and writes the Client's folder only if all pass; otherwise each part's reason shows beside it and everything typed is kept. Once made, the Client's Setup screen opens and it is in the sidebar. Leaving the review before **Create** asks first, and saves nothing.
 - **Threads** is where a person works. Every Business that needs them, filtered by Needs you, Approval queue, Hand-offs, Outbox and All. Picking one shows its Thread in order, any open Hand-off and any waiting Draft. Beside a Draft: why it was drafted, what it was checked against, and what it was written from. Under a waiting Draft are **Approve**, **Edit** and **Reject** (the A and R keys work too), with **Approve all** above the list. An open Hand-off has one box: draft an email from it as Guidance, or close it without an email.
 - **Runs** lists every run with its status and counts. For the run picked: every Prospect, reply and Fact change with its outcome, rule and one-line reason (filterable by outcome), and the calls, tokens and cost by role. A stopped run shows its alert.
 - **Setup** shows what the pipeline works from: the identity, the Skill, the Field rules, Judgement rules and Guarantees, the Hand-off topics, Stop keywords and promise wording, the Fact sheet in force with each change applied, the never-contact list, and the inbox days. It is read from the Client's folder on each visit, so a change to a file shows at once. Every part but the Guarantees is edited here:
   - **Rules**, **Words and topics**, **Skill** and **Identity** have **Edit**, which turns the section into a form. Rules holds the Field rules (each a name, a field, a test, its values, a reason and whether it withdraws a waiting Draft; added, moved up or down, or removed), the Judgement rules, the column mapping and the Facts a first email leaves out. Words and topics holds the Hand-off topics, Stop keywords and promise wording. Skill is its name, description and body; Identity is the name, sender, first subject, sign-off, unsubscribe line and the line under the name. A save writes the whole file with its explanatory comments, so it reads like one written by hand.
   - **Fact sheet** and **Never contact** have **Edit**: the file's text in a box, **Upload** to fill it from a CSV file, then **Save** or **Cancel**. The Fact sheet in force, with each change applied, still shows below.
-  - **Inbox days** lists every date with its business list, Fact changes and replies (rows in each) and whether it has been run. **Add a date** starts on the day after the last and takes any of the three files, pasted or uploaded; **Change** on a date not yet run replaces its files, and an emptied box removes one. A date added after the others is offered next by the top bar's **Run <date>**, and its replies answer Threads from earlier days.
+  - **Inbox days** lists every date with its business list, Fact changes and replies (rows in each) and whether it has been run. **Paste days** takes later days written as a brief writes them ("DAY 3 NEW BUSINESSES" and its CSV, "DAY 3 REPLIES" and its CSV), places each block the way New Client does, dates a day the text gives no date for on the day after the last inbox date, and saves each date once you confirm the dates; a Fact sheet or do-not-contact list in the text is listed, not saved. **Add a date** starts on the day after the last and takes any of the three files, pasted or uploaded; **Change** on a date not yet run replaces its files, and an emptied box removes one. A date added after the others is offered next by the top bar's **Run <date>**, and its replies answer Threads from earlier days.
   - Each save is read back first by the same code a run uses, and writes nothing if a run would stop on it: the reason (the run's own message, naming the file and the problem) shows beside the buttons and the input is kept. A save is refused while a run of the Client is going, and a date that has been run can't change ("Already run: Start over first"). No save touches memory, the Outbox file, alerts or reports; the next run uses the new files, and earlier runs keep their decisions.
 
 The **top bar** of every screen has a control that runs the Client's days from the dashboard, using the real model from `.env`:
@@ -117,9 +119,9 @@ A Client is a folder under `clients/`. Nothing about any Client is in code, so a
 
 A run writes into the Client's folder: its memory (`memory.sqlite3`), its Outbox file (`outbox.jsonl`), a report per run (`reports/`) and an alert per stopped run (`alerts/`). Git ignores all four. A run never changes a Client's input files.
 
-**To add a Client**, make `clients/<name>/` with the files above and run `uv run outreach run <name> <date>`. A file that fails validation stops the run with a message naming the file and the problem.
+**To add a Client**, use **New Client** on the dashboard (see [Pointing it at a new business](#pointing-it-at-a-new-business)), or make `clients/<name>/` with the files above by hand and run `uv run outreach run <name> <date>`. Either way the folder holds the same plain files. A file that fails validation stops the run with a message naming the file and the problem.
 
-**To add a day**, press **Add a date** under Inbox days on Setup and paste or upload its business list, Fact changes and replies (any of them), or make `inbox/YYYY-MM-DD/` by hand. A Client has as many days as it has inbox dates. The simulation runs the earliest date not yet run, so a day added after the others is run next. The Fact sheet and the do-not-contact list are replaced the same way, with **Edit** in their sections.
+**To add a day**, press **Paste days** under Inbox days on Setup and paste the day as a brief gives it, or **Add a date** and paste or upload its business list, Fact changes and replies (any of them), or make `inbox/YYYY-MM-DD/` by hand. A Client has as many days as it has inbox dates. The simulation runs the earliest date not yet run, so a day added after the others is run next. The Fact sheet and the do-not-contact list are replaced the same way, with **Edit** in their sections.
 
 **To change a rule**, press **Edit** in its section on Setup, or edit `rules.toml`. The identity and the Skill change the same way. The next run uses the change, and the Setup screen shows a file edit at once.
 
@@ -128,6 +130,22 @@ A run writes into the Client's folder: its memory (`memory.sqlite3`), its Outbox
 - When a later list has a row for a Business with a Draft waiting, and the row fails a Field rule, that Draft is withdrawn. A rule about the contact rather than the Business opts out with `withdraws_queued_draft = false`, so another contact at the same Business failing it withdraws nothing.
 
 The Guarantees and the code checks hold whatever the file says.
+
+## Pointing it at a new business
+
+A business's brief gives its rules as prose and its data as CSV blocks: a business list for each day, a Fact sheet, a do-not-contact list, Fact changes and replies, under headings naming the day. To run the pipeline for it:
+
+1. Start the dashboard (`uv run outreach serve`) and press **New Client** in the sidebar.
+2. Paste the whole brief into the box and press **Read brief**. Code, not a model, finds each CSV block by its header row and copies it word for word, each line trimmed:
+   - `fact,detail` is the Fact sheet, `fact,new detail` Fact changes, a header starting `email_domain` the do-not-contact list, `thread,received_at,message` replies, and any other header of three or more columns a business list;
+   - a block's day comes from the nearest heading above it naming "Day <n>"; a business list naming none takes the next day, and Fact changes or replies naming none the last;
+   - a day's run date comes from the brief where it pairs the day with a date ("Day 1 (run date 2027-01-05)", "DAY 3 (7 Jan 2027)"). A day it gives no date for is left for you to date, and **Create** waits until you do;
+   - a block whose header is none of these is listed as not placed, for you to paste where it belongs.
+3. Check the review. Fill in the rules (the column mapping first: which column holds each field), the identity and the Skill; correct any file, or paste or upload one on its own. The folder name follows the identity's name.
+4. Press **Create**. Every part is checked as a run reads its file; a part that fails shows the run's own message beside it, and nothing is written until all pass. The Client's folder is written whole, then its Setup screen opens.
+5. Run its days from the top bar (**Run <date>**), approving Drafts on Threads between days. A later day's data goes in with **Paste days** on Setup and is offered next.
+
+A rule asked for later is changed on Setup with **Edit**, and the next run uses it.
 
 ## Architecture
 
@@ -222,6 +240,7 @@ A missing, empty or unparseable Fact sheet stops the run before any model call. 
 | [approval.py](src/outreach/approval.py), [guidance.py](src/outreach/guidance.py), [handoffs.py](src/outreach/handoffs.py), [reads.py](src/outreach/reads.py) | A person's actions on a Draft, drafting from Guidance, opening and closing Hand-offs, and what is read back from memory |
 | [client.py](src/outreach/client.py), [client_setup.py](src/outreach/client_setup.py), [clients_folder.py](src/outreach/clients_folder.py) | Reading and validating a Client folder, saving its rules, identity and Skill from Setup (written with their comments, then read back as a run reads them), and finding the Clients in the clients folder; all file reading is here |
 | [data_files.py](src/outreach/data_files.py) | Saving the Fact sheet, the do-not-contact list and an inbox date's files from Setup, each checked first by the readers a run uses |
+| [brief.py](src/outreach/brief.py), [new_client.py](src/outreach/new_client.py) | Splitting a brief into its CSV blocks, in code; making a new Client folder, every part checked by the readers a run uses, written into a hidden folder and renamed into place |
 | [rules.py](src/outreach/rules.py), [checks.py](src/outreach/checks.py) | The Field rule operators and the Guarantees; the code checks on every Draft |
 | [roles.py](src/outreach/roles.py), [model.py](src/outreach/model.py) | The three roles (every word a model is sent); the model interface and the real model |
 | [memory.py](src/outreach/memory.py) | Every database read and write |

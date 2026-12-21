@@ -225,7 +225,10 @@ def test_a_saved_identity_and_skill_are_what_the_next_run_reads(perfect_score: P
     assert read_skill(perfect_score) == Skill(
         "northwind-outreach", "How Northwind writes: plainly.", "# Tone\n\nPlain."
     )
-    assert (perfect_score / "rules.toml").read_bytes() == _committed("rules.toml")
+    # Unchanged: as copied from the checkout, whatever its line endings.
+    assert (perfect_score / "rules.toml").read_bytes().replace(b"\r\n", b"\n") == _committed(
+        "rules.toml"
+    )
 
 
 # --- What a save changes ----------------------------------------------------------------------

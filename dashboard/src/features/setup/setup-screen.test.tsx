@@ -177,7 +177,7 @@ test('Setup shows what the pipeline works from, with Edit on every part but the 
       .getAllByRole('button')
       .filter((button) => !simulation.contains(button))
       .map((button) => button.textContent),
-  ).toEqual(['Edit', 'Edit', 'Edit', 'Add a date', 'Edit', 'Show less', 'Edit', 'Edit'])
+  ).toEqual(['Edit', 'Edit', 'Edit', 'Paste days', 'Add a date', 'Edit', 'Show less', 'Edit', 'Edit'])
   expect(within(page).queryByRole('textbox')).not.toBeInTheDocument()
 })
 

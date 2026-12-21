@@ -44,3 +44,10 @@ export function validity(setup: Setup): { valid: boolean; label: string } {
   if (invalid.length === 2) return { valid: false, label: 'The rules and identity files are not valid' }
   return { valid: false, label: `${sentence(partName(invalid[0]!))} is not valid` }
 }
+
+/** An inbox date's files, in the order a day lists them, each with the file it is saved as. */
+export const INBOX_FILES: { file: Schemas['InboxFile']; name: string; heading: string }[] = [
+  { file: 'business list', name: 'prospects.csv', heading: 'Business list' },
+  { file: 'fact changes', name: 'fact-changes.csv', heading: 'Fact changes' },
+  { file: 'replies', name: 'replies.csv', heading: 'Replies' },
+]

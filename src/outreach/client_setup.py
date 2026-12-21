@@ -252,9 +252,7 @@ def save_rules(client_folder: Path, rules: SetupRules) -> SetupRules:
     folder = require_client_folder(client_folder)
     with changing_files(folder):
         path = folder / RULES_FILE
-        text = rules_file_text(_client_name(folder), rules)
-        parse_rules(text, path)
-        replace_file(path, text)
+        replace_file(path, checked_rules_text(_client_name(folder), rules, path))
         return _rules(folder)
 
 
@@ -270,9 +268,7 @@ def save_identity(client_folder: Path, identity: SetupIdentity) -> Identity:
     folder = require_client_folder(client_folder)
     with changing_files(folder):
         path = folder / IDENTITY_FILE
-        text = identity_file_text(identity)
-        parse_identity(text, path)
-        replace_file(path, text)
+        replace_file(path, checked_identity_text(identity, path))
         return read_identity(folder)
 
 
@@ -288,11 +284,36 @@ def save_skill(client_folder: Path, skill: Skill) -> Skill:
     folder = require_client_folder(client_folder)
     with changing_files(folder):
         path = folder / SKILL_FILE
-        text = skill_file_text(skill)
-        if parse_skill(text, path) != _trimmed_skill(skill):
-            raise ClientFolderError(path, "the name and the description must each be one line")
-        replace_file(path, text)
+        replace_file(path, checked_skill_text(skill, path))
         return read_skill(folder)
+
+
+# Each file's text, checked as the run's reader would read it at ``path``: what the saves above
+# write, and what a new Client's folder is made from. Each raises ClientFolderError naming
+# ``path``, with the cause a run would stop with.
+
+
+def checked_rules_text(client_name: str, rules: SetupRules, path: Path) -> str:
+    """The text of a rules file holding ``rules``, once the run's reader accepts it."""
+    text = rules_file_text(client_name, rules)
+    parse_rules(text, path)
+    return text
+
+
+def checked_identity_text(identity: SetupIdentity, path: Path) -> str:
+    """The text of an identity file holding ``identity``, once the run's reader accepts it."""
+    text = identity_file_text(identity)
+    parse_identity(text, path)
+    return text
+
+
+def checked_skill_text(skill: Skill, path: Path) -> str:
+    """The text of a Skill file holding ``skill``, once the Writer's reader would load it as
+    given."""
+    text = skill_file_text(skill)
+    if parse_skill(text, path) != _trimmed_skill(skill):
+        raise ClientFolderError(path, "the name and the description must each be one line")
+    return text
 
 
 def _client_name(folder: Path) -> str:

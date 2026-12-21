@@ -23,6 +23,82 @@
             }
           }
         }
+      },
+      "post": {
+        "summary": "Create A Client",
+        "description": "Make a new Client folder in the clients folder from its parts, as the clients folder then\nlists it. Every part is checked as a run reads its file; if any fails, or the folder name is\ntaken or not a name, it is 422 with every failing part, and nothing is written.",
+        "operationId": "create_a_client",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewClient"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListedClient"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateRefusal"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/briefs/split": {
+      "post": {
+        "summary": "Split A Brief",
+        "description": "Split a Brief into its CSV blocks, word for word, each with its kind and its day's run\ndate, and whatever could not be placed. Code only: no model reads it, and nothing is\nwritten.",
+        "operationId": "split_a_brief",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BriefText"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitBrief"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/clients/{client}": {
@@ -1808,6 +1884,104 @@
         "title": "ApproveAllResult",
         "description": "What approving every queued Draft did."
       },
+      "BlockKind": {
+        "type": "string",
+        "enum": [
+          "business list",
+          "fact sheet",
+          "do-not-contact list",
+          "fact changes",
+          "replies"
+        ],
+        "title": "BlockKind",
+        "description": "What a CSV block of a Brief holds, found from its header row. The three a day has are\nnamed as Setup names an inbox date's files."
+      },
+      "BriefBlock": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/BlockKind"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "line": {
+            "type": "integer",
+            "title": "Line"
+          },
+          "heading": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heading"
+          },
+          "day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day"
+          },
+          "run_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "text",
+          "line",
+          "heading",
+          "day",
+          "run_date"
+        ],
+        "title": "BriefBlock",
+        "description": "One CSV block of a Brief, as it will be written to its file."
+      },
+      "BriefText": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "undated_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undated From"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "BriefText",
+        "description": "A Brief, or a fragment of one, as a person pasted it."
+      },
       "Business": {
         "properties": {
           "domain": {
@@ -1925,6 +2099,28 @@
         ],
         "title": "ClientName",
         "description": "The Client's name as it must appear, and the short line shown under it, if any."
+      },
+      "CreateRefusal": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/NewClientProblem"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail",
+          "problems"
+        ],
+        "title": "CreateRefusal",
+        "description": "Why a new Client was not made: every part that fails, each with the cause a run would\nstop with. Nothing was written."
       },
       "DataFile": {
         "properties": {
@@ -2790,6 +2986,135 @@
         "title": "NeverContactSource",
         "description": "Why a Business must never be contacted."
       },
+      "NewClient": {
+        "properties": {
+          "folder": {
+            "type": "string",
+            "title": "Folder"
+          },
+          "identity": {
+            "$ref": "#/components/schemas/SetupIdentity"
+          },
+          "skill": {
+            "$ref": "#/components/schemas/Skill"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/SetupRules"
+          },
+          "fact_sheet": {
+            "type": "string",
+            "title": "Fact Sheet"
+          },
+          "do_not_contact_list": {
+            "type": "string",
+            "title": "Do Not Contact List"
+          },
+          "inbox": {
+            "items": {
+              "$ref": "#/components/schemas/NewInboxFile"
+            },
+            "type": "array",
+            "title": "Inbox",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "folder",
+          "identity",
+          "skill",
+          "rules",
+          "fact_sheet",
+          "do_not_contact_list"
+        ],
+        "title": "NewClient",
+        "description": "Everything a new Client's folder is made from."
+      },
+      "NewClientPart": {
+        "type": "string",
+        "enum": [
+          "folder",
+          "identity",
+          "skill",
+          "rules",
+          "fact sheet",
+          "do-not-contact list",
+          "inbox"
+        ],
+        "title": "NewClientPart",
+        "description": "A part of a new Client, as New Client's review shows it."
+      },
+      "NewClientProblem": {
+        "properties": {
+          "part": {
+            "$ref": "#/components/schemas/NewClientPart"
+          },
+          "cause": {
+            "type": "string",
+            "title": "Cause"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File"
+          },
+          "inbox_file": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inbox File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "part",
+          "cause"
+        ],
+        "title": "NewClientProblem",
+        "description": "Why a part of a new Client fails, with the cause a run would stop with."
+      },
+      "NewInboxFile": {
+        "properties": {
+          "run_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Date"
+          },
+          "file": {
+            "$ref": "#/components/schemas/InboxFile"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_date",
+          "file",
+          "text"
+        ],
+        "title": "NewInboxFile",
+        "description": "One of a new Client's inbox files: a business list, Fact changes or replies."
+      },
       "OutboxEntry": {
         "properties": {
           "draft_id": {
@@ -3590,6 +3915,31 @@
         "title": "Skill",
         "description": "The Client's Skill: a Claude Skill file holding its business rules and tone."
       },
+      "SplitBrief": {
+        "properties": {
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/BriefBlock"
+            },
+            "type": "array",
+            "title": "Blocks"
+          },
+          "unplaced": {
+            "items": {
+              "$ref": "#/components/schemas/UnplacedText"
+            },
+            "type": "array",
+            "title": "Unplaced"
+          }
+        },
+        "type": "object",
+        "required": [
+          "blocks",
+          "unplaced"
+        ],
+        "title": "SplitBrief",
+        "description": "A Brief split into its CSV blocks, in the order the Brief gives them."
+      },
       "Suppression": {
         "properties": {
           "domain": {
@@ -3812,6 +4162,30 @@
         ],
         "title": "ThreadSummary",
         "description": "One row of the list of Threads: a Business, and whether a Draft or a Hand-off waits on\nits Thread."
+      },
+      "UnplacedText": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "line": {
+            "type": "integer",
+            "title": "Line"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "line",
+          "reason"
+        ],
+        "title": "UnplacedText",
+        "description": "Data in a Brief that the splitter found but could not place, and why."
       },
       "ValidationError": {
         "properties": {

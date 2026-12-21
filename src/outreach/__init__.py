@@ -12,6 +12,7 @@ from outreach.approval import (
     log_contact,
     reject,
 )
+from outreach.brief import BlockKind, BriefBlock, SplitBrief, UnplacedText, split_brief
 from outreach.client import ClientFolderError, Identity, Skill
 from outreach.client_setup import (
     NeverContact,
@@ -90,6 +91,14 @@ from outreach.handoffs import (
 )
 from outreach.mcp_handoffs import McpHandOffs
 from outreach.model import AnthropicModel, Model, ModelError
+from outreach.new_client import (
+    NewClient,
+    NewClientPart,
+    NewClientProblem,
+    NewClientRefusedError,
+    NewInboxFile,
+    create_client,
+)
 from outreach.paths import shown_path
 from outreach.reads import (
     list_decisions,
@@ -140,6 +149,8 @@ __all__ = [
     "Alert",
     "AnthropicModel",
     "ApproveAllResult",
+    "BlockKind",
+    "BriefBlock",
     "Business",
     "BusinessState",
     "CheckResult",
@@ -174,6 +185,11 @@ __all__ = [
     "ModelError",
     "NeverContact",
     "NeverContactSource",
+    "NewClient",
+    "NewClientPart",
+    "NewClientProblem",
+    "NewClientRefusedError",
+    "NewInboxFile",
     "NotFoundError",
     "OutboxEntry",
     "Outcome",
@@ -201,13 +217,16 @@ __all__ = [
     "SetupRules",
     "Simulation",
     "Skill",
+    "SplitBrief",
     "Suppression",
     "Thread",
     "ThreadDraft",
     "ThreadProspect",
     "ThreadSummary",
+    "UnplacedText",
     "approve",
     "approve_all",
+    "create_client",
     "draft_from_handoff",
     "edit_draft",
     "find_client",
@@ -250,6 +269,7 @@ __all__ = [
     "save_rules",
     "save_skill",
     "shown_path",
+    "split_brief",
     "start_over",
     "usage_outside_runs",
     "write_run_report",
