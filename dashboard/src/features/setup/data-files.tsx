@@ -17,7 +17,9 @@ import { cn } from '@/lib/utils'
 
 import { CsvBox } from './csv-box'
 import { refusalText, SaveBar } from './edit-in-place'
+import { PasteDaysForm } from './paste-days'
 import { Section, TABLE, TD, TH } from './section'
+import { INBOX_FILES } from './setup'
 
 /**
  * The Client's data files on Setup: the Fact sheet and the do-not-contact list, each replaced whole
@@ -29,13 +31,6 @@ import { Section, TABLE, TD, TH } from './section'
 type InboxFile = Schemas['InboxFile']
 type InboxDay = Schemas['InboxDay']
 type DataFile = Schemas['DataFile']
-
-/** An inbox date's files, in the order a day lists them, each with the file it is saved as. */
-export const INBOX_FILES: { file: InboxFile; name: string; heading: string }[] = [
-  { file: 'business list', name: 'prospects.csv', heading: 'Business list' },
-  { file: 'fact changes', name: 'fact-changes.csv', heading: 'Fact changes' },
-  { file: 'replies', name: 'replies.csv', heading: 'Replies' },
-]
 
 /** "8 rows", "1 row", or "Not CSV" for a file that does not read as CSV. */
 function rowsLabel(file: DataFile): string {
@@ -109,12 +104,14 @@ function FileEditor({
   )
 }
 
-/** Which form is open in the inbox days: adding a date, or changing one not yet run. */
-type Open = { kind: 'add' } | { kind: 'change'; day: InboxDay } | null
+/** Which form is open in the inbox days: adding a date, pasting days, or changing a date not yet
+ * run. */
+type Open = { kind: 'add' } | { kind: 'paste' } | { kind: 'change'; day: InboxDay } | null
 
 /**
- * Every inbox date with its three files, their rows and whether it has been run. "Add a date"
- * starts the day after the last; a date not yet run can have each file replaced or removed.
+ * Every inbox date with its three files, their rows and whether it has been run. "Paste days"
+ * places later days given in the Brief's shape; "Add a date" starts the day after the last; a date
+ * not yet run can have each file replaced or removed.
  */
 export function InboxDaysSection() {
   const client = useClient()
@@ -126,9 +123,14 @@ export function InboxDaysSection() {
       label="Inbox days"
       note={days.length === 0 ? 'No inbox dates yet' : plural(days.length, 'date')}
       action={
-        <Button size="sm" variant="secondary" disabled={open !== null} onClick={() => setOpen({ kind: 'add' })}>
-          Add a date
-        </Button>
+        <div className="flex gap-2">
+          <Button size="sm" variant="secondary" disabled={open !== null} onClick={() => setOpen({ kind: 'paste' })}>
+            Paste days
+          </Button>
+          <Button size="sm" variant="secondary" disabled={open !== null} onClick={() => setOpen({ kind: 'add' })}>
+            Add a date
+          </Button>
+        </div>
       }
     >
       <p className="-mt-2.5 mb-0 px-5 pb-3.5 text-13 text-fg-muted">
@@ -196,6 +198,13 @@ export function InboxDaysSection() {
           </tbody>
         </table>
       </div>
+      {open?.kind === 'paste' && (
+        <PasteDaysForm
+          startDate={files.new_date}
+          taken={days.map((day) => day.run_date)}
+          onDone={() => setOpen(null)}
+        />
+      )}
       {open?.kind === 'add' && (
         <InboxDateForm
           key="add"

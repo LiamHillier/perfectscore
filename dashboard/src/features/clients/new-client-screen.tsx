@@ -4,14 +4,13 @@ import { type ReactNode, useCallback, useId, useRef, useState } from 'react'
 import { Scroll } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
-import { Pill } from '@/components/ui/pill'
 import { CsvBox } from '@/features/setup/csv-box'
-import { INBOX_FILES } from '@/features/setup/data-files'
+import { DatedFile } from '@/features/setup/dated-file'
 import { IdentityForm, RulesForm, SkillForm, WordsForm } from '@/features/setup/forms'
 import { Section } from '@/features/setup/section'
+import { INBOX_FILES } from '@/features/setup/setup'
 import { plural } from '@/lib/format'
 import { CreateRefusedError, useCreateClient, useSplitBrief } from '@/lib/queries'
-import { cn } from '@/lib/utils'
 
 import {
   factNamesOf,
@@ -398,47 +397,26 @@ function InboxFileCard({
   onChange: (changed: Partial<ReviewInboxFile>) => void
   onRemove: () => void
 }) {
-  const dateId = useId()
   const { heading, name } = INBOX_FILES.find((each) => each.file === given.file)!
   const day = given.from?.day ?? null
-  const label = day === null ? heading : `${heading}, Day ${day}`
   return (
-    <div role="group" aria-label={label} className="flex flex-col gap-3 rounded-md border border-line px-4 py-3.5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <h3 className="m-0 text-13 font-semibold text-ink">{label}</h3>
-          <span className={cn('text-12 text-fg-muted', given.from?.heading && 'font-mono')}>
-            {given.from === null ? 'Added here' : (given.from.heading ?? 'From the brief')}
-          </span>
-        </div>
-        <div className="flex items-end gap-2.5">
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor={dateId} className="text-12 font-medium text-fg-secondary">
-              Date
-            </label>
-            <input
-              id={dateId}
-              type="date"
-              value={given.runDate}
-              onChange={(event) => onChange({ runDate: event.target.value })}
-              className="min-h-9 w-[180px] rounded-md border border-line-input bg-white px-3 text-14 text-fg-body tabular-nums"
-            />
-          </div>
-          <Button variant="secondary" size="sm" aria-label={`Remove ${label}`} onClick={onRemove}>
-            Remove
-          </Button>
-        </div>
-      </div>
-      {given.runDate === '' && (
-        <Pill tone="amber" className="self-start whitespace-normal">
-          {day === null
-            ? 'Give the date it arrives on'
-            : `The brief gives no date for Day ${day}: give the date it arrives on`}
-        </Pill>
-      )}
+    <DatedFile
+      label={day === null ? heading : `${heading}, Day ${day}`}
+      source={given.from === null ? 'Added here' : (given.from.heading ?? 'From the brief')}
+      runDate={given.runDate}
+      onRunDate={(runDate) => onChange({ runDate })}
+      missingDate={
+        day === null
+          ? 'Give the date it arrives on'
+          : `The brief gives no date for Day ${day}: give the date it arrives on`
+      }
+      file={name}
+      text={given.text}
+      onText={(text) => onChange({ text })}
+      onRemove={onRemove}
+    >
       <Problems shown={shown} />
-      <CsvBox file={name} value={given.text} onChange={(text) => onChange({ text })} />
-    </div>
+    </DatedFile>
   )
 }
 
