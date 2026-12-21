@@ -12,6 +12,7 @@ from outreach.approval import (
     log_contact,
     reject,
 )
+from outreach.brief import BlockKind, BriefBlock, SplitBrief, UnplacedText, split_brief
 from outreach.client import ClientFolderError, Identity, Skill
 from outreach.client_setup import (
     NeverContact,
@@ -140,6 +141,8 @@ __all__ = [
     "Alert",
     "AnthropicModel",
     "ApproveAllResult",
+    "BlockKind",
+    "BriefBlock",
     "Business",
     "BusinessState",
     "CheckResult",
@@ -201,11 +204,13 @@ __all__ = [
     "SetupRules",
     "Simulation",
     "Skill",
+    "SplitBrief",
     "Suppression",
     "Thread",
     "ThreadDraft",
     "ThreadProspect",
     "ThreadSummary",
+    "UnplacedText",
     "approve",
     "approve_all",
     "draft_from_handoff",
@@ -250,6 +255,7 @@ __all__ = [
     "save_rules",
     "save_skill",
     "shown_path",
+    "split_brief",
     "start_over",
     "usage_outside_runs",
     "write_run_report",
