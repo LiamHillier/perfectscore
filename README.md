@@ -65,7 +65,10 @@ The **sidebar** lists every Client by name and short line. Picking another opens
 
 - **Threads** is where a person works. Every Business that needs them, filtered by Needs you, Approval queue, Hand-offs, Outbox and All. Picking one shows its Thread in order, any open Hand-off and any waiting Draft. Beside a Draft: why it was drafted, what it was checked against, and what it was written from. Under a waiting Draft are **Approve**, **Edit** and **Reject** (the A and R keys work too), with **Approve all** above the list. An open Hand-off has one box: draft an email from it as Guidance, or close it without an email.
 - **Runs** lists every run with its status and counts. For the run picked: every Prospect, reply and Fact change with its outcome, rule and one-line reason (filterable by outcome), and the calls, tokens and cost by role. A stopped run shows its alert.
-- **Setup** shows what the pipeline works from: the identity, the Skill, the Field rules, Judgement rules and Guarantees, the Hand-off topics, Stop keywords and promise wording, the Fact sheet in force with each change applied, and the never-contact list. It is read from the Client's folder on each visit, so a change to a file shows at once.
+- **Setup** shows what the pipeline works from: the identity, the Skill, the Field rules, Judgement rules and Guarantees, the Hand-off topics, Stop keywords and promise wording, the Fact sheet in force with each change applied, the never-contact list, and the inbox days. It is read from the Client's folder on each visit, so a change to a file shows at once. The data files are edited here:
+  - **Fact sheet** and **Never contact** have **Edit**: the file's text in a box, **Upload** to fill it from a CSV file, then **Save** or **Cancel**. The Fact sheet in force, with each change applied, still shows below.
+  - **Inbox days** lists every date with its business list, Fact changes and replies (rows in each) and whether it has been run. **Add a date** starts on the day after the last and takes any of the three files, pasted or uploaded; **Change** on a date not yet run replaces its files, and an emptied box removes one. A date added after the others is offered next by the top bar's **Run <date>**, and its replies answer Threads from earlier days.
+  - Each save is read back first by the same code a run uses, and writes nothing if a run would stop on it: the reason (the run's own message, naming the file and the problem) shows beside the buttons and the text is kept. A save is refused while a run of the Client is going, and a date that has been run can't change ("Already run: Start over first"). No save touches memory, the Outbox file, alerts or reports; the next run uses the new files.
 
 The **top bar** of every screen has a control that runs the Client's days from the dashboard, using the real model from `.env`:
 
@@ -115,7 +118,9 @@ A run writes into the Client's folder: its memory (`memory.sqlite3`), its Outbox
 
 **To add a Client**, make `clients/<name>/` with the files above and run `uv run outreach run <name> <date>`. A file that fails validation stops the run with a message naming the file and the problem.
 
-**To change a rule**, edit `rules.toml`. The next run uses it, and the Setup screen shows it at once.
+**To add a day**, press **Add a date** under Inbox days on Setup and paste or upload its business list, Fact changes and replies (any of them), or make `inbox/YYYY-MM-DD/` by hand. A Client has as many days as it has inbox dates. The simulation runs the earliest date not yet run, so a day added after the others is run next. The Fact sheet and the do-not-contact list are replaced the same way, with **Edit** in their sections.
+
+**To change a rule**, edit `rules.toml` (the Setup screen doesn't edit rules yet). The next run uses it, and the Setup screen shows it at once.
 
 - A Field rule's values (types, ranges, an allowed value) are a one-line edit.
 - A rule no operator fits is one sentence under `[[judgement_rules]]`.
@@ -215,11 +220,12 @@ A missing, empty or unparseable Fact sheet stops the run before any model call. 
 | [run.py](src/outreach/run.py), [replies.py](src/outreach/replies.py), [drafting.py](src/outreach/drafting.py) | A run: deciding each item, reading and answering replies, writing and checking a Draft |
 | [approval.py](src/outreach/approval.py), [guidance.py](src/outreach/guidance.py), [handoffs.py](src/outreach/handoffs.py), [reads.py](src/outreach/reads.py) | A person's actions on a Draft, drafting from Guidance, opening and closing Hand-offs, and what is read back from memory |
 | [client.py](src/outreach/client.py), [client_setup.py](src/outreach/client_setup.py), [clients_folder.py](src/outreach/clients_folder.py) | Reading and validating a Client folder, and finding the Clients in the clients folder; all file reading is here |
+| [data_files.py](src/outreach/data_files.py) | Saving the Fact sheet, the do-not-contact list and an inbox date's files from Setup, each checked first by the readers a run uses |
 | [rules.py](src/outreach/rules.py), [checks.py](src/outreach/checks.py) | The Field rule operators and the Guarantees; the code checks on every Draft |
 | [roles.py](src/outreach/roles.py), [model.py](src/outreach/model.py) | The three roles (every word a model is sent); the model interface and the real model |
 | [memory.py](src/outreach/memory.py) | Every database read and write |
 | [settings.py](src/outreach/settings.py) | The project's paths, the clock, and the settings from `.env` |
-| [simulation.py](src/outreach/simulation.py) | The dashboard's run control: the next date, the run without the Fact sheet, starting over |
+| [simulation.py](src/outreach/simulation.py) | The dashboard's run control: the next date, the run without the Fact sheet, starting over, and the one-at-a-time lock that a save holds too |
 | [report.py](src/outreach/report.py) | The run report and the run log |
 | [cli.py](src/outreach/cli.py), [api.py](src/outreach/api.py), [mcp_server.py](src/outreach/mcp_server.py), [mcp_handoffs.py](src/outreach/mcp_handoffs.py) | The adapters |
 | [dashboard/](dashboard/) | The dashboard's source, and its committed build in `dist/` |
@@ -262,4 +268,4 @@ A test keeps every word specific to the example Client out of `src/`, `scripts/`
 - **Contacts logged through the MCP server don't appear on the dashboard.** Such a Business has no messages or Drafts, so the Threads list leaves it out.
 - **The run control's lock is inside the server.** It stops two runs from the dashboard, but not an `outreach run` from the command line at the same moment. Its Run buttons don't ask for confirmation; Start over does.
 - **Below 768 px wide** the dashboard stacks and the page scrolls as one document. At 768 px and wider it fills the window and only the long parts scroll.
-- **The setup screen is read-only.** Rules, the Skill and the Fact sheet change in the Client's files.
+- **Setup edits only the data files.** The Fact sheet, the do-not-contact list and the inbox days are edited there; the rules, the identity and the Skill still change in the Client's files.

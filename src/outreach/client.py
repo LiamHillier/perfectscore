@@ -196,11 +196,12 @@ def parse_skill(text: str, path: Path) -> Skill:
 
 
 def replace_file(path: Path, text: str) -> None:
-    """Write ``text`` to ``path`` whole, or leave the file as it was: it is written beside the
-    file first and then renamed over it, so nothing ever reads it half-written."""
+    """Write ``text`` to ``path`` whole and exactly as given, or leave the file as it was: it is
+    written beside the file first and then renamed over it, so nothing ever reads it
+    half-written."""
     written = path.with_name(f"{path.name}.saving")
     try:
-        written.write_text(text, encoding="utf-8", newline="\n")
+        written.write_text(text, encoding="utf-8", newline="")
         written.replace(path)
     finally:
         written.unlink(missing_ok=True)
@@ -474,9 +475,15 @@ def read_inbox(client: Client, run_date: date) -> Inbox:
 
     Raises ClientFolderError, naming the file and the problem, for a file that does not parse.
     """
-    inbox = client.folder / INBOX_DIR / run_date.isoformat()
+    return read_inbox_files(client.folder, client.rules.columns, run_date)
+
+
+def read_inbox_files(folder: Path, columns: Mapping[str, str], run_date: date) -> Inbox:
+    """What :func:`read_inbox` reads, from the Client folder ``folder`` with the column mapping
+    ``columns``: the Prospects and replies that arrived for a run date."""
+    inbox = folder / INBOX_DIR / run_date.isoformat()
     return Inbox(
-        prospects=_read_prospects(inbox / PROSPECTS_FILE, client.rules.columns),
+        prospects=_read_prospects(inbox / PROSPECTS_FILE, columns),
         replies=_read_replies(inbox / REPLIES_FILE),
     )
 

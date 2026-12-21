@@ -67,6 +67,13 @@ const setup: Schemas['Setup'] = {
   problems: [],
 }
 
+const files: Schemas['DataFiles'] = {
+  fact_sheet: { text: 'fact,detail\nWho we are,Tidewater Home Loans.\n', rows: 1 },
+  do_not_contact_list: { text: 'email_domain\n', rows: 0 },
+  inbox_days: [],
+  new_date: null,
+}
+
 /** The API for Setup, with `writes` answering the saves. Returns the requests made. */
 function answer(writes: Record<string, (request: Request) => Response | Promise<Response>> = {}) {
   return stubApi({
@@ -77,6 +84,7 @@ function answer(writes: Record<string, (request: Request) => Response | Promise<
     [`GET ${CLIENT}/runs`]: json(200, { runs: [], outside_runs: [] }),
     [`GET ${CLIENT}/simulation`]: json(200, { dates: [], next_date: null, running: null }),
     [`GET ${CLIENT}/setup`]: json(200, setup),
+    [`GET ${CLIENT}/setup/files`]: json(200, files),
     ...writes,
   })
 }
@@ -87,7 +95,7 @@ function saves() {
   const answer = async (request: Request) => {
     const body: unknown = await request.json()
     bodies.push(body)
-    return json(200, body)
+    return new Response(null, { status: 204 })
   }
   return { bodies, answer }
 }
@@ -95,7 +103,7 @@ function saves() {
 test('A Field rule is moved up and changed in place, and the whole rules file is saved', async () => {
   const user = userEvent.setup()
   const saved = saves()
-  answer({ [`PUT ${CLIENT}/setup/rules`]: saved.answer })
+  answer({ [`POST ${CLIENT}/setup/rules`]: saved.answer })
   renderApp('/clients/tidewater/setup')
 
   const section = await screen.findByRole('region', { name: 'Rules' })
@@ -126,8 +134,10 @@ test('A Field rule is moved up and changed in place, and the whole rules file is
 
 test('A refused save shows the reason beside the buttons and keeps what was typed', async () => {
   const user = userEvent.setup()
-  const reason = "/clients/tidewater/rules.toml: field rule 'Melbourne': 'equals' needs a single value"
-  answer({ [`PUT ${CLIENT}/setup/rules`]: () => json(422, { detail: reason }) })
+  const reason = "field rule 'Melbourne': 'equals' needs a single value"
+  answer({
+    [`POST ${CLIENT}/setup/rules`]: () => json(422, { detail: `/srv/clients/tidewater/rules.toml: ${reason}` }),
+  })
   renderApp('/clients/tidewater/setup')
 
   const section = await screen.findByRole('region', { name: 'Rules' })
@@ -139,7 +149,8 @@ test('A refused save shows the reason beside the buttons and keeps what was type
 
   const refusal = await within(section).findByRole('alert')
   expect(refusal).toHaveTextContent('Not saved · the file is unchanged')
-  expect(refusal).toHaveTextContent(reason)
+  expect(refusal).toHaveTextContent(`rules.toml: ${reason}`)
+  expect(refusal).not.toHaveTextContent('/srv/clients')
   expect(within(melbourne).getByLabelText('Name')).toHaveValue('Inner Melbourne')
   expect(within(section).getByRole('button', { name: 'Save' })).toBeEnabled()
 

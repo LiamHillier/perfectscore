@@ -30,6 +30,16 @@ from outreach.client_setup import (
     save_skill,
 )
 from outreach.clients_folder import ClientNameError, ListedClient, find_client, list_clients
+from outreach.data_files import (
+    DataFile,
+    DataFiles,
+    InboxDay,
+    InboxFile,
+    read_data_files,
+    save_do_not_contact_list,
+    save_fact_sheet,
+    save_inbox_date,
+)
 from outreach.domain import (
     Alert,
     Business,
@@ -135,6 +145,8 @@ __all__ = [
     "CheckResult",
     "ClientFolderError",
     "ClientNameError",
+    "DataFile",
+    "DataFiles",
     "Decision",
     "Draft",
     "DraftStatus",
@@ -150,6 +162,8 @@ __all__ = [
     "HandOffStatus",
     "HandOffsNotOpenedError",
     "Identity",
+    "InboxDay",
+    "InboxFile",
     "ItemKind",
     "ListedClient",
     "LoggedContact",
@@ -211,6 +225,7 @@ __all__ = [
     "log_contact",
     "now",
     "open_handoff",
+    "read_data_files",
     "read_draft",
     "read_handoff",
     "read_identity",
@@ -228,7 +243,10 @@ __all__ = [
     "run_again_without_fact_sheet",
     "run_day",
     "run_next_date",
+    "save_do_not_contact_list",
+    "save_fact_sheet",
     "save_identity",
+    "save_inbox_date",
     "save_rules",
     "save_skill",
     "shown_path",

@@ -7,9 +7,10 @@ returns what it returns; nothing here decides anything. Approval, editing and dr
 Hand-off read the clock and pass the time to the core; drafting, and a run the simulation
 starts, ask the real model, set up from the environment file, read each time they ask. Running
 the last date again without the Fact sheet asks no model, so it needs no model settings. A run's
-date is always the Client's next inbox date, never the clock. The rules, the identity and the
-Skill are saved through the core, which checks each as a run reads it; no endpoint reads or
-changes a setting.
+date is always the Client's next inbox date, never the clock. No endpoint reads or changes a
+setting. A Client's rules, identity, Skill and data files (the Fact sheet, the do-not-contact
+list and the inbox dates' files) are changed only through the core, which checks each change as
+a run would read it.
 
 Everything outside ``/api`` is the dashboard's built files (``dashboard/dist``), with any other
 path answered by its ``index.html``, so a deep link opens the right screen.
@@ -17,7 +18,7 @@ path answered by its ``index.html``, so a deep link opens the right screen.
 
 import json
 from collections.abc import Awaitable, Callable
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -34,11 +35,12 @@ from outreach import (
     ApproveAllResult,
     ClientFolderError,
     ClientNameError,
+    DataFiles,
     Draft,
     GuidanceDraft,
     HandOff,
     HandOffOpener,
-    Identity,
+    InboxFile,
     ListedClient,
     Model,
     ModelError,
@@ -69,6 +71,7 @@ from outreach import (
     list_runs,
     list_threads,
     now,
+    read_data_files,
     read_identity,
     read_settings,
     read_setup,
@@ -78,7 +81,10 @@ from outreach import (
     resolve_handoff,
     run_again_without_fact_sheet,
     run_next_date,
+    save_do_not_contact_list,
+    save_fact_sheet,
     save_identity,
+    save_inbox_date,
     save_rules,
     save_skill,
     start_over,
@@ -177,6 +183,19 @@ class HandOffNote(BaseModel):
     """What a person writes to close a Hand-off without an email: what they did about it."""
 
     note: str
+
+
+class FileText(BaseModel):
+    """A data file's new text, word for word: a header row, then its rows."""
+
+    text: str
+
+
+class InboxDateFiles(BaseModel):
+    """The files of an inbox date to change: text replaces a file whole, null removes it. A file
+    not named is kept."""
+
+    files: dict[InboxFile, str | None]
 
 
 def create_app(
@@ -295,28 +314,58 @@ def get_setup(folder: ClientFolder) -> Setup:
     return read_setup(folder)
 
 
-@_api.put("/clients/{client}/setup/rules", responses=_SAVING)
-def put_rules(folder: ClientFolder, rules: SetupRules) -> SetupRules:
-    """Write the Client's rules file from the rules given, and return them as a run will read
-    them. One the run's reader refuses is 422 with the message a run would stop with; a save
-    while a run is going is 409. Either way nothing is written."""
-    return save_rules(folder, rules)
+@_api.get("/clients/{client}/setup/files", responses=_NOT_FOUND)
+def get_data_files(folder: ClientFolder) -> DataFiles:
+    """The Client's Fact sheet, do-not-contact list and inbox dates, each file word for word with
+    its count of rows, whether each date has been run, and the date a new one starts at."""
+    return read_data_files(folder)
 
 
-@_api.put("/clients/{client}/setup/identity", responses=_SAVING)
-def put_identity(folder: ClientFolder, identity: SetupIdentity) -> Identity:
-    """Write the Client's identity file from the lines given, and return the identity as a run
-    will read it. A blank required line is 422 with the run's message; a save while a run is
+@_api.post("/clients/{client}/setup/fact-sheet", status_code=204, responses=_REFUSED)
+def save_the_fact_sheet(folder: ClientFolder, saved: FileText) -> None:
+    """Replace the Client's Fact sheet file. A file a run would stop on is 422, with the path and
+    cause the run would give, and a save while a run is going is 409; each changes nothing."""
+    save_fact_sheet(folder, saved.text)
+
+
+@_api.post("/clients/{client}/setup/do-not-contact-list", status_code=204, responses=_REFUSED)
+def save_the_do_not_contact_list(folder: ClientFolder, saved: FileText) -> None:
+    """Replace the Client's do-not-contact list. A file a run would stop on is 422, with the path
+    and cause the run would give, and a save while a run is going is 409; each changes nothing."""
+    save_do_not_contact_list(folder, saved.text)
+
+
+@_api.post("/clients/{client}/setup/inbox/{run_date}", status_code=204, responses=_REFUSED)
+def save_an_inbox_date(folder: ClientFolder, run_date: date, saved: InboxDateFiles) -> None:
+    """Change an inbox date's files, adding the date if it is new; a date left with none is
+    removed. A file a run would stop on is 422, with the path and cause the run would give; a
+    date a run has decided from, a new date with no file, and a save while a run is going are
+    409. Each changes nothing."""
+    save_inbox_date(folder, run_date, saved.files)
+
+
+@_api.post("/clients/{client}/setup/rules", status_code=204, responses=_SAVING)
+def save_the_rules(folder: ClientFolder, rules: SetupRules) -> None:
+    """Write the Client's rules file from the rules given, with its explanatory comments. One the
+    run's reader refuses is 422, with the path and cause a run would stop with; a save while a
+    run is going is 409. Either way nothing is written."""
+    save_rules(folder, rules)
+
+
+@_api.post("/clients/{client}/setup/identity", status_code=204, responses=_SAVING)
+def save_the_identity(folder: ClientFolder, identity: SetupIdentity) -> None:
+    """Write the Client's identity file from the lines given, with its explanatory comments. A
+    blank required line is 422, with the path and cause a run would stop with; a save while a
+    run is going is 409. Either way nothing is written."""
+    save_identity(folder, identity)
+
+
+@_api.post("/clients/{client}/setup/skill", status_code=204, responses=_SAVING)
+def save_the_skill(folder: ClientFolder, skill: Skill) -> None:
+    """Write the Client's Skill file from the name, description and body given. One the run's
+    reader refuses is 422, with the path and cause a run would stop with; a save while a run is
     going is 409. Either way nothing is written."""
-    return save_identity(folder, identity)
-
-
-@_api.put("/clients/{client}/setup/skill", responses=_SAVING)
-def put_skill(folder: ClientFolder, skill: Skill) -> Skill:
-    """Write the Client's Skill file from the name, description and body given, and return the
-    Skill as the Writer will load it. One the run's reader refuses is 422 with its message; a
-    save while a run is going is 409. Either way nothing is written."""
-    return save_skill(folder, skill)
+    save_skill(folder, skill)
 
 
 @_api.post("/clients/{client}/drafts/approve-all", responses=_NOT_FOUND)

@@ -8,15 +8,17 @@ import { longDate, sentence } from '@/lib/format'
 import { clientQueries, useClient, useSaveIdentity, useSaveRules, useSaveSkill } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
-import { SaveBar, useEditing } from './editing'
-import { IdentityForm, RulesForm, SkillForm, WordsForm, type Rules } from './forms'
+import { DoNotContactEditor, FactSheetEditor, InboxDaysSection } from './data-files'
+import { EditButton, SaveBar, useEditInPlace } from './edit-in-place'
+import { IdentityForm, type Rules, RulesForm, SkillForm, WordsForm } from './forms'
+import { Section, TABLE, TD, TH } from './section'
 import { partName, problemWith, ruleValue, type Setup, type SetupProblem, validity } from './setup'
 
 /**
  * Setup: what the pipeline works from for this Client, read from its folder each time the screen
- * loads. The rules, the identity and the Skill each have Edit, which opens their form in place;
- * a save writes the Client's file, checked as a run reads it. It scrolls as one page under the
- * top bar.
+ * loads. Every part but the Guarantees is edited in place: the rules, the identity and the Skill in
+ * forms, the Fact sheet, the do-not-contact list and the inbox days as their files. Each save
+ * writes the Client's file, checked as a run reads it. It scrolls as one page under the top bar.
  */
 export function SetupScreen() {
   const client = useClient()
@@ -31,7 +33,8 @@ export function SetupScreen() {
             <h1 className="serif m-0 text-34">Setup</h1>
             <p className="mt-1.5 mb-0 max-w-[720px] text-14 text-fg-secondary">
               What the pipeline works from for this Client. It is read from the Client's folder each
-              time this screen loads. Edit a part here, or its file; the next run uses the new value.
+              time this screen loads. Edit a part here, or change it in its file; the next run uses
+              the new value.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -48,6 +51,7 @@ export function SetupScreen() {
             <RulesSection setup={setup} />
             <FactSheetSection setup={setup} />
             <NeverContactSection setup={setup} />
+            <InboxDaysSection />
           </div>
           <div className="flex min-w-0 flex-[2_1_340px] flex-col gap-6">
             <SkillSection setup={setup} />
@@ -78,68 +82,6 @@ function StopBanner({ problem }: { problem: SetupProblem }) {
   )
 }
 
-function Section({
-  label,
-  note,
-  mono = false,
-  onEdit,
-  children,
-  className,
-}: {
-  label: string
-  note?: ReactNode
-  mono?: boolean
-  /** Opens the section's form in place; no Edit is shown without it, or while it is open. */
-  onEdit?: () => void
-  children: ReactNode
-  className?: string
-}) {
-  return (
-    <section
-      aria-label={label}
-      className={cn('flex flex-col rounded-md border border-line bg-white', className)}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-[18px] pb-3.5">
-        <h2 className="serif m-0 text-24">{label}</h2>
-        <div className="flex flex-wrap items-center gap-3">
-          {note !== undefined && (
-            <span className={cn('text-12 text-fg-muted', mono && 'font-mono')}>{note}</span>
-          )}
-          {onEdit && (
-            <Button variant="secondary" size="sm" onClick={onEdit}>
-              Edit
-            </Button>
-          )}
-        </div>
-      </div>
-      {children}
-    </section>
-  )
-}
-
-/** A section's form, opened in place, with Cancel and Save below it. */
-function EditForm({
-  editing,
-  onSave,
-  children,
-}: {
-  editing: { refusal: string | undefined; pending: boolean; cancel: () => void }
-  onSave: () => void
-  children: ReactNode
-}) {
-  return (
-    <div className="flex flex-col gap-5 px-5 pb-5">
-      {children}
-      <SaveBar refusal={editing.refusal} pending={editing.pending} onCancel={editing.cancel} onSave={onSave} />
-    </div>
-  )
-}
-
-/** The Fact names a first email can leave out: the Fact sheet's, when it can be read. */
-function factNames(setup: Setup): string[] {
-  return setup.fact_sheet?.facts.map((fact) => fact.name) ?? []
-}
-
 /** In place of a part whose file a run would stop on. */
 function NotShown({ problem, children }: { problem: SetupProblem; children?: ReactNode }) {
   return (
@@ -153,9 +95,36 @@ function NotShown({ problem, children }: { problem: SetupProblem; children?: Rea
   )
 }
 
-const TABLE = 'w-full border-separate border-spacing-0 text-13 [&_tbody_tr:last-child>*]:border-b-0'
-const TH = 'border-b border-line-subtle px-4 py-3 text-left align-top text-12 font-medium text-fg-muted'
-const TD = 'border-b border-line-subtle px-4 py-[13px] text-left align-top font-normal'
+/** A section's form, opened in place where the section's content stood, with Save and Cancel. */
+function EditForm({
+  edit,
+  onSave,
+  children,
+}: {
+  edit: { refusal: string | undefined; pending: boolean; cancel: () => void }
+  onSave: () => void
+  children: ReactNode
+}) {
+  return (
+    <div className="flex flex-col gap-5 px-5 pb-5">
+      {children}
+      <div className="border-t border-line pt-3.5">
+        <SaveBar
+          note="Saving checks the file as a run reads it. The next run uses it; earlier runs keep their decisions."
+          refusal={edit.refusal}
+          pending={edit.pending}
+          onCancel={edit.cancel}
+          onSave={onSave}
+        />
+      </div>
+    </div>
+  )
+}
+
+/** The Fact names a first email can leave out: the Fact sheet's, when it can be read. */
+function factNames(setup: Setup): string[] {
+  return setup.fact_sheet?.facts.map((fact) => fact.name) ?? []
+}
 
 function SubHeading({ title, note, children }: { title: string; note: string; children?: ReactNode }) {
   return (
@@ -174,18 +143,18 @@ function rulesPart({ columns, field_rules, judgement_rules, first_email_leaves_o
 
 function RulesSection({ setup }: { setup: Setup }) {
   const problem = problemWith(setup, 'rules')
-  const edit = useEditing(useSaveRules(useClient()))
+  const edit = useEditInPlace(useSaveRules(useClient()))
   const { rules } = setup
   return (
     <Section
       label="Rules"
       note="From the rules file"
-      onEdit={rules && !edit.editing ? () => edit.open(rules) : undefined}
+      action={rules && !edit.editing && <EditButton onClick={() => edit.open(rules)} />}
     >
       {rules === null ? (
         problem && <NotShown problem={problem} />
       ) : edit.editing ? (
-        <EditForm editing={edit} onSave={() => edit.editing && edit.save({ ...rules, ...rulesPart(edit.editing) })}>
+        <EditForm edit={edit} onSave={() => edit.editing && edit.save({ ...rules, ...rulesPart(edit.editing) })}>
           <RulesForm value={edit.editing} onChange={edit.change} factNames={factNames(setup)} />
         </EditForm>
       ) : (
@@ -301,6 +270,7 @@ function RulesSection({ setup }: { setup: Setup }) {
 }
 
 function FactSheetSection({ setup }: { setup: Setup }) {
+  const [editing, setEditing] = useState(false)
   const sheet = setup.fact_sheet
   const problem = problemWith(setup, 'fact sheet')
   const note =
@@ -310,11 +280,16 @@ function FactSheetSection({ setup }: { setup: Setup }) {
         ? 'No run yet, so no change is applied'
         : `In force for the run of ${longDate(sheet.as_at)}`
   return (
-    <Section label="Fact sheet" note={note}>
+    <Section
+      label="Fact sheet"
+      note={note}
+      action={!editing && <EditButton onClick={() => setEditing(true)} />}
+    >
       <p className="-mt-2.5 mb-0 px-5 pb-3.5 text-13 text-fg-muted">
-        The only source of answers. The file itself is never rewritten; changes are applied on top
-        of it by date.
+        The only source of answers. The file itself is never rewritten by a run; changes are applied
+        on top of it by date.
       </p>
+      {editing && <FactSheetEditor onDone={() => setEditing(false)} />}
       {sheet === null ? (
         problem && (
           <NotShown problem={problem}>
@@ -363,12 +338,18 @@ function FactSheetSection({ setup }: { setup: Setup }) {
 }
 
 function NeverContactSection({ setup }: { setup: Setup }) {
+  const [editing, setEditing] = useState(false)
   const problem = problemWith(setup, 'do-not-contact list')
   return (
-    <Section label="Never contact">
+    <Section
+      label="Never contact"
+      action={!editing && <EditButton onClick={() => setEditing(true)} />}
+    >
       <p className="-mt-2.5 mb-0 px-5 pb-3.5 text-13 text-fg-muted">
         Suppressed Businesses, by email domain. A Stop is permanent and nothing here undoes one.
+        Edit changes the do-not-contact list.
       </p>
+      {editing && <DoNotContactEditor onDone={() => setEditing(false)} />}
       {problem && <NotShown problem={problem} />}
       <div className="overflow-x-auto border-t border-line-subtle">
         <table className={cn(TABLE, 'min-w-[520px]')}>
@@ -440,7 +421,7 @@ function SkillSection({ setup }: { setup: Setup }) {
   const [whole, setWhole] = useState(false)
   const bodyId = useId()
   const problem = problemWith(setup, 'skill')
-  const edit = useEditing(useSaveSkill(useClient()))
+  const edit = useEditInPlace(useSaveSkill(useClient()))
   const { skill } = setup
   return (
     <Section
@@ -448,12 +429,12 @@ function SkillSection({ setup }: { setup: Setup }) {
       note="SKILL.md"
       mono
       className={edit.editing ? undefined : 'pb-5'}
-      onEdit={skill && !edit.editing ? () => edit.open(skill) : undefined}
+      action={skill && !edit.editing && <EditButton onClick={() => edit.open(skill)} />}
     >
       {skill === null ? (
         problem && <NotShown problem={problem} />
       ) : edit.editing ? (
-        <EditForm editing={edit} onSave={() => edit.editing && edit.save(edit.editing)}>
+        <EditForm edit={edit} onSave={() => edit.editing && edit.save(edit.editing)}>
           <SkillForm value={edit.editing} onChange={edit.change} />
         </EditForm>
       ) : (
@@ -492,19 +473,19 @@ function SkillSection({ setup }: { setup: Setup }) {
 
 function IdentitySection({ setup }: { setup: Setup }) {
   const problem = problemWith(setup, 'identity')
-  const edit = useEditing(useSaveIdentity(useClient()))
+  const edit = useEditInPlace(useSaveIdentity(useClient()))
   const { identity } = setup
   return (
     <Section
       label="Identity"
       note="From the identity file"
       className={edit.editing ? undefined : 'pb-5'}
-      onEdit={identity && !edit.editing ? () => edit.open(identity) : undefined}
+      action={identity && !edit.editing && <EditButton onClick={() => edit.open(identity)} />}
     >
       {identity === null ? (
         problem && <NotShown problem={problem} />
       ) : edit.editing ? (
-        <EditForm editing={edit} onSave={() => edit.editing && edit.save(edit.editing)}>
+        <EditForm edit={edit} onSave={() => edit.editing && edit.save(edit.editing)}>
           <IdentityForm value={edit.editing} onChange={edit.change} />
         </EditForm>
       ) : (
@@ -565,19 +546,19 @@ function wordsPart({ handoff_topics, stop_keywords, promise_wording }: Rules) {
 
 function WordsSection({ setup }: { setup: Setup }) {
   const problem = problemWith(setup, 'rules')
-  const edit = useEditing(useSaveRules(useClient()))
+  const edit = useEditInPlace(useSaveRules(useClient()))
   const { rules } = setup
   return (
     <Section
       label="Words and topics"
       note="From the rules file"
       className={edit.editing ? undefined : 'pb-5'}
-      onEdit={rules && !edit.editing ? () => edit.open(rules) : undefined}
+      action={rules && !edit.editing && <EditButton onClick={() => edit.open(rules)} />}
     >
       {rules === null ? (
         problem && <NotShown problem={problem} />
       ) : edit.editing ? (
-        <EditForm editing={edit} onSave={() => edit.editing && edit.save({ ...rules, ...wordsPart(edit.editing) })}>
+        <EditForm edit={edit} onSave={() => edit.editing && edit.save({ ...rules, ...wordsPart(edit.editing) })}>
           <WordsForm value={edit.editing} onChange={edit.change} />
         </EditForm>
       ) : (

@@ -51,6 +51,12 @@ function twoClients() {
     table[`GET ${at}/runs`] = json(200, { runs: [], outside_runs: [] })
     table[`GET ${at}/simulation`] = json(200, { dates: [], next_date: null, running: null })
     table[`GET ${at}/setup`] = json(200, setupOf(name, sender))
+    table[`GET ${at}/setup/files`] = json(200, {
+      fact_sheet: null,
+      do_not_contact_list: null,
+      inbox_days: [],
+      new_date: null,
+    })
   }
   return stubApi(table)
 }

@@ -402,7 +402,7 @@ def test_the_dashboards_types_come_from_the_current_openapi_document() -> None:
     )
 
 
-def test_the_only_writes_are_a_persons_actions_the_simulation_and_saving_the_setup(
+def test_the_only_writes_are_a_persons_actions_the_simulation_and_the_clients_setup(
     api: TestClient,
 ) -> None:
     paths = api.get("/openapi.json").json()["paths"]
@@ -421,9 +421,12 @@ def test_the_only_writes_are_a_persons_actions_the_simulation_and_saving_the_set
         ("/api/clients/{client}/drafts/{draft_id}/reject", "post"),
         ("/api/clients/{client}/handoffs/{handoff_id}/draft", "post"),
         ("/api/clients/{client}/handoffs/{handoff_id}/resolve", "post"),
-        ("/api/clients/{client}/setup/identity", "put"),
-        ("/api/clients/{client}/setup/rules", "put"),
-        ("/api/clients/{client}/setup/skill", "put"),
+        ("/api/clients/{client}/setup/do-not-contact-list", "post"),
+        ("/api/clients/{client}/setup/fact-sheet", "post"),
+        ("/api/clients/{client}/setup/identity", "post"),
+        ("/api/clients/{client}/setup/inbox/{run_date}", "post"),
+        ("/api/clients/{client}/setup/rules", "post"),
+        ("/api/clients/{client}/setup/skill", "post"),
         ("/api/clients/{client}/simulation/run-again-without-fact-sheet", "post"),
         ("/api/clients/{client}/simulation/run-next", "post"),
         ("/api/clients/{client}/simulation/start-over", "post"),

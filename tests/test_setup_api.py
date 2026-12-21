@@ -1,5 +1,6 @@
-"""The setup screen's API, through FastAPI's test client: read fresh, no secrets, and the rules,
-identity and Skill saved through the core, which checks each as a run would."""
+"""The setup screen's API, through FastAPI's test client: read fresh, written only through the
+saves of each part (the rules, identity and Skill here; the data files have their own tests),
+and no secrets."""
 
 from collections.abc import Iterator
 from datetime import date
@@ -122,10 +123,9 @@ def test_a_field_rule_saved_is_written_to_the_rules_file_and_read_back(
     rules["field_rules"][3]["value"] = ["4000-4399", "2485-2486"]
     rules["field_rules"].insert(0, rules["field_rules"].pop(6))
 
-    response = api.put(f"{SETUP}/rules", json=rules)
+    response = api.post(f"{SETUP}/rules", json=rules)
 
-    assert response.status_code == 200
-    assert response.json() == rules
+    assert response.status_code == 204
     assert api.get(SETUP).json()["rules"] == rules
     text = (perfect_score / "rules.toml").read_text(encoding="utf-8")
     assert 'value = ["4000-4399", "2485-2486"]' in text
@@ -139,7 +139,7 @@ def test_a_rule_the_run_would_stop_on_is_refused_with_the_runs_message(
     rules["field_rules"][6]["value"] = ["active", "trading"]
     before = _files(perfect_score)
 
-    response = api.put(f"{SETUP}/rules", json=rules)
+    response = api.post(f"{SETUP}/rules", json=rules)
 
     assert response.status_code == 422
     assert response.json() == {
@@ -157,11 +157,10 @@ def test_the_identity_and_skill_saved_are_written_and_read_back(
     identity = {**api.get(SETUP).json()["identity"], "sign_off": "Regards,\nThe team"}
     skill = {**api.get(SETUP).json()["skill"], "body": "# Tone\n\nPlain and short."}
 
-    saved_identity = api.put(f"{SETUP}/identity", json=identity)
-    saved_skill = api.put(f"{SETUP}/skill", json=skill)
+    saved_identity = api.post(f"{SETUP}/identity", json=identity)
+    saved_skill = api.post(f"{SETUP}/skill", json=skill)
 
-    assert (saved_identity.status_code, saved_identity.json()) == (200, identity)
-    assert (saved_skill.status_code, saved_skill.json()) == (200, skill)
+    assert (saved_identity.status_code, saved_skill.status_code) == (204, 204)
     setup = api.get(SETUP).json()
     assert (setup["identity"], setup["skill"]) == (identity, skill)
     assert (
@@ -176,7 +175,7 @@ def test_an_identity_with_a_blank_line_is_refused_with_the_runs_message(
 ) -> None:
     identity = {**api.get(SETUP).json()["identity"], "first_email_subject": ""}
 
-    response = api.put(f"{SETUP}/identity", json=identity)
+    response = api.post(f"{SETUP}/identity", json=identity)
 
     assert response.status_code == 422
     assert response.json()["detail"] == (
@@ -195,7 +194,7 @@ def test_a_save_while_a_run_is_going_is_refused(perfect_score: Path, model: Fake
         running = Running(lambda: api.post("/api/clients/perfect-score/simulation/run-next"))
         held.wait_until_asked()
         try:
-            refused = api.put(f"{SETUP}/rules", json=rules)
+            refused = api.post(f"{SETUP}/rules", json=rules)
         finally:
             held.let_go()
         assert running.result().status_code == 200
@@ -204,32 +203,28 @@ def test_a_save_while_a_run_is_going_is_refused(perfect_score: Path, model: Fake
     assert refused.json() == {"detail": "The run of 2026-12-21 is still going; wait until it ends"}
 
 
-# --- No secrets, and no other writes ----------------------------------------------------------
+# --- Read fresh, changed only through each part's save, and no secrets -------------------------
 
 
-def test_the_only_setup_writes_are_the_rules_the_identity_and_the_skill(api: TestClient) -> None:
+def test_the_setup_is_only_read_and_each_part_is_written_by_its_own_save(api: TestClient) -> None:
     paths = api.get("/openapi.json").json()["paths"]
 
-    writes = {
+    setup_writes = {
         (path, method)
         for path, operations in paths.items()
         for method in operations
-        if method != "get"
+        if method != "get" and path.startswith("/api/clients/{client}/setup")
     }
 
-    assert {(path, method) for path, method in writes if "/setup" in path} == {
-        ("/api/clients/{client}/setup/rules", "put"),
-        ("/api/clients/{client}/setup/identity", "put"),
-        ("/api/clients/{client}/setup/skill", "put"),
-    }
-    assert all(
-        path.startswith("/api/clients/{client}/drafts/")
-        or path.startswith("/api/clients/{client}/handoffs/{handoff_id}/")
-        or path.startswith("/api/clients/{client}/simulation/")
-        or path.startswith("/api/clients/{client}/setup/")
-        for path, _ in writes
-    )
     assert set(paths["/api/clients/{client}/setup"]) == {"get"}
+    assert setup_writes == {
+        ("/api/clients/{client}/setup/do-not-contact-list", "post"),
+        ("/api/clients/{client}/setup/fact-sheet", "post"),
+        ("/api/clients/{client}/setup/identity", "post"),
+        ("/api/clients/{client}/setup/inbox/{run_date}", "post"),
+        ("/api/clients/{client}/setup/rules", "post"),
+        ("/api/clients/{client}/setup/skill", "post"),
+    }
 
 
 def test_reading_the_setup_changes_none_of_the_clients_files(

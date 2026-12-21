@@ -40,7 +40,7 @@ from outreach.client import (
 from outreach.domain import Fact
 from outreach.reads import list_runs, list_suppressions
 from outreach.rules import GUARANTEES, RuleValue
-from outreach.simulation import changing_setup
+from outreach.simulation import changing_files
 
 
 @dataclass(frozen=True)
@@ -250,7 +250,7 @@ def save_rules(client_folder: Path, rules: SetupRules) -> SetupRules:
     take, a required field not mapped); then nothing is written.
     """
     folder = require_client_folder(client_folder)
-    with changing_setup(folder):
+    with changing_files(folder):
         path = folder / RULES_FILE
         text = rules_file_text(_client_name(folder), rules)
         parse_rules(text, path)
@@ -268,7 +268,7 @@ def save_identity(client_folder: Path, identity: SetupIdentity) -> Identity:
     written.
     """
     folder = require_client_folder(client_folder)
-    with changing_setup(folder):
+    with changing_files(folder):
         path = folder / IDENTITY_FILE
         text = identity_file_text(identity)
         parse_identity(text, path)
@@ -286,7 +286,7 @@ def save_skill(client_folder: Path, skill: Skill) -> Skill:
     nothing is written.
     """
     folder = require_client_folder(client_folder)
-    with changing_setup(folder):
+    with changing_files(folder):
         path = folder / SKILL_FILE
         text = skill_file_text(skill)
         if parse_skill(text, path) != _trimmed_skill(skill):

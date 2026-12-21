@@ -95,6 +95,15 @@ export const clientQueries = {
         unwrap(await api.GET('/api/clients/{client}/setup', { params: { path: { client } } })),
       staleTime: 0,
     }),
+
+  /** The Client's data files word for word, as Setup edits them, read fresh each time. */
+  dataFiles: (client: string) =>
+    queryOptions({
+      queryKey: [...clientQueries.all(client), 'setup', 'files'] as const,
+      queryFn: async () =>
+        unwrap(await api.GET('/api/clients/{client}/setup/files', { params: { path: { client } } })),
+      staleTime: 0,
+    }),
 }
 
 /** Refresh every read for the Client once a write has finished, whether it worked or not. */
@@ -225,13 +234,14 @@ export function useStartOver(client: string) {
 export function useSaveRules(client: string) {
   const refresh = useRefresh(client)
   return useMutation({
-    mutationFn: async (rules: Schemas['SetupRules']) =>
+    mutationFn: async (rules: Schemas['SetupRules']) => {
       unwrap(
-        await api.PUT('/api/clients/{client}/setup/rules', {
+        await api.POST('/api/clients/{client}/setup/rules', {
           params: { path: { client } },
           body: rules,
         }),
-      ),
+      )
+    },
     onSettled: refresh,
   })
 }
@@ -240,13 +250,14 @@ export function useSaveRules(client: string) {
 export function useSaveIdentity(client: string) {
   const refresh = useRefresh(client)
   return useMutation({
-    mutationFn: async (identity: Schemas['SetupIdentity']) =>
+    mutationFn: async (identity: Schemas['SetupIdentity']) => {
       unwrap(
-        await api.PUT('/api/clients/{client}/setup/identity', {
+        await api.POST('/api/clients/{client}/setup/identity', {
           params: { path: { client } },
           body: identity,
         }),
-      ),
+      )
+    },
     onSettled: refresh,
   })
 }
@@ -255,13 +266,14 @@ export function useSaveIdentity(client: string) {
 export function useSaveSkill(client: string) {
   const refresh = useRefresh(client)
   return useMutation({
-    mutationFn: async (skill: Schemas['Skill']) =>
+    mutationFn: async (skill: Schemas['Skill']) => {
       unwrap(
-        await api.PUT('/api/clients/{client}/setup/skill', {
+        await api.POST('/api/clients/{client}/setup/skill', {
           params: { path: { client } },
           body: skill,
         }),
-      ),
+      )
+    },
     onSettled: refresh,
   })
 }
@@ -277,6 +289,57 @@ export function useResolveHandoff(client: string) {
           body: { note },
         }),
       ),
+    onSettled: refresh,
+  })
+}
+
+/** Replace the Client's Fact sheet file. The API refuses a file a run would stop on, with why. */
+export function useSaveFactSheet(client: string) {
+  const refresh = useRefresh(client)
+  return useMutation({
+    mutationFn: async (text: string) => {
+      unwrap(
+        await api.POST('/api/clients/{client}/setup/fact-sheet', {
+          params: { path: { client } },
+          body: { text },
+        }),
+      )
+    },
+    onSettled: refresh,
+  })
+}
+
+/** Replace the Client's do-not-contact list. The API refuses a file a run would stop on. */
+export function useSaveDoNotContactList(client: string) {
+  const refresh = useRefresh(client)
+  return useMutation({
+    mutationFn: async (text: string) => {
+      unwrap(
+        await api.POST('/api/clients/{client}/setup/do-not-contact-list', {
+          params: { path: { client } },
+          body: { text },
+        }),
+      )
+    },
+    onSettled: refresh,
+  })
+}
+
+/** An inbox date's files to save: text replaces a file whole, null removes it. */
+export type InboxFiles = Partial<Record<Schemas['InboxFile'], string | null>>
+
+/** Change an inbox date's files, adding the date if it is new. Refused once the date has run. */
+export function useSaveInboxDate(client: string) {
+  const refresh = useRefresh(client)
+  return useMutation({
+    mutationFn: async ({ runDate, files }: { runDate: string; files: InboxFiles }) => {
+      unwrap(
+        await api.POST('/api/clients/{client}/setup/inbox/{run_date}', {
+          params: { path: { client, run_date: runDate } },
+          body: { files },
+        }),
+      )
+    },
     onSettled: refresh,
   })
 }

@@ -114,6 +114,15 @@ def start_over(client_folder: Path) -> None:
         erase_written_files(client_folder)
 
 
+@contextmanager
+def changing_files(client_folder: Path) -> Iterator[None]:
+    """Hold the Client while its own files are changed, so a run never reads them half-changed:
+    refused, with the reason, while a run or starting over is going, and a run asked for in the
+    meantime is refused in turn."""
+    with _one_at_a_time(client_folder, changing_files=True):
+        yield
+
+
 class _NoModel:
     """The model of a run without its Fact sheet: it stops before asking one."""
 
@@ -133,25 +142,14 @@ def _run_and_report(
     return result
 
 
-@contextmanager
-def changing_setup(client_folder: Path) -> Iterator[None]:
-    """Hold the Client while its setup files are written, so no run reads them half-changed.
-
-    Refused, with the reason, while a run or starting over is going; and while it lasts, a run or
-    starting over is refused in turn.
-    """
-    with _one_at_a_time(client_folder, changing_setup=True):
-        yield
-
-
 @dataclass
 class _Going:
     """What is going for a Client: a run, with its date once known, starting over, or a change
-    to its setup."""
+    to its files."""
 
     starting_over: bool
-    changing_setup: bool = False
     run_date: date | None = None
+    changing_files: bool = False
 
     def run(self, run_date: date) -> None:
         self.run_date = run_date
@@ -159,8 +157,8 @@ class _Going:
     def __str__(self) -> str:
         if self.starting_over:
             return "Starting over"
-        if self.changing_setup:
-            return "A change to the setup"
+        if self.changing_files:
+            return "Saving a change to the Client's files"
         if self.run_date is None:
             return "A run"
         return f"The run of {self.run_date.isoformat()}"
@@ -173,15 +171,15 @@ _guard = threading.Lock()
 
 @contextmanager
 def _one_at_a_time(
-    client_folder: Path, *, starting_over: bool = False, changing_setup: bool = False
+    client_folder: Path, *, starting_over: bool = False, changing_files: bool = False
 ) -> Iterator[_Going]:
-    """Hold the Client for one run, one start-over or one setup change, refusing any other
-    while it lasts."""
+    """Hold the Client for one run, one start-over or one change to its files, refusing any
+    other while it lasts."""
     key = client_folder.resolve()
     with _guard:
         if (going := _going.get(key)) is not None:
             raise RefusedError(f"{going} is still going; wait until it ends")
-        going = _going[key] = _Going(starting_over, changing_setup)
+        going = _going[key] = _Going(starting_over, changing_files=changing_files)
     try:
         yield going
     finally:
