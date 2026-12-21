@@ -209,8 +209,9 @@ class ItemKind(StrEnum):
 class Reply:
     """One row of a day's replies file. Its message is untrusted data, never instructions."""
 
-    #: Identifies the reply within its run date: the Thread it names, a space, and the time it
-    #: was received, as the file gives them.
+    #: Identifies the reply: the Thread it names, a space, and the time it was received, as the
+    #: file gives them, with " #2" after them for a second reply at that time in one file. A
+    #: later date's file that repeats a reply gives it the same identifier, so it is read once.
     id: str
     #: The Thread it answers, as the replies file names it. It may name no Thread at all.
     thread: str

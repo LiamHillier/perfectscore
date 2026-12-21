@@ -119,8 +119,10 @@ def run_day(
     is written, the run is logged as stopped, and nothing else in memory changes. Raises
     ClientFolderError only when there is no Client folder to stop in.
 
-    Every item is processed once per run date. When every item for the date already has
-    been, the run reports nothing new: nothing is decided, changed or logged.
+    Every Prospect is processed once per run date, every Fact change once, and every reply
+    once, whichever date's file gives it: a reply a later file repeats (the same Thread and time
+    received) is not read, appended or answered again. When every item for the date already
+    has been, the run reports nothing new: nothing is decided, changed or logged.
 
     The run works from the effective Fact sheet: the Fact sheet file with every Fact change
     dated on or before the run date applied. Each Fact change not yet recorded is recorded
@@ -170,7 +172,9 @@ def run_day(
     with open_memory(client_folder) as memory:
         # What the run plans against: every Thread as it read it, before any model is asked.
         planned = snapshot(memory)
-        processed_replies = memory.processed(run_date, ItemKind.REPLY)
+        # A reply is read once, whichever date's file gives it: an export that overlaps the
+        # one before repeats replies already read.
+        processed_replies = memory.processed(None, ItemKind.REPLY)
         processed = memory.processed(run_date, ItemKind.PROSPECT)
         businesses = dict(planned.businesses)
         fact_changes = [

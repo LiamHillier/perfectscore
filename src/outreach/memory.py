@@ -144,8 +144,9 @@ CREATE TABLE IF NOT EXISTS handoffs (
     question TEXT               -- JSON: the uncovered Question it carries; NULL if none
 );
 
--- The key of every item a run has finished with. An item is processed once per run date.
--- A deferred item is not here, so the next run of its date takes it up again.
+-- The key of every item a run has finished with, under the date of that run. A Prospect is
+-- processed once per run date; a reply once, whichever date's file gives it. A deferred item is
+-- not here, so the next run of its date takes it up again.
 CREATE TABLE IF NOT EXISTS processed (
     run_date TEXT NOT NULL,
     item_kind TEXT NOT NULL,    -- an ItemKind
@@ -555,11 +556,12 @@ class Memory:
             [(run_date.isoformat(), kind, item_id) for item_id in item_ids],
         )
 
-    def processed(self, run_date: date, kind: ItemKind) -> set[str]:
-        """The identifiers of the items of a kind a run of the date has finished with."""
+    def processed(self, run_date: date | None, kind: ItemKind) -> set[str]:
+        """The identifiers of the items of a kind a run of the date has finished with; with no
+        date, a run of any date."""
         rows = self._db.execute(
-            "SELECT item_id FROM processed WHERE run_date = ? AND item_kind = ?",
-            (run_date.isoformat(), kind),
+            "SELECT item_id FROM processed WHERE (?1 IS NULL OR run_date = ?1) AND item_kind = ?2",
+            (None if run_date is None else run_date.isoformat(), kind),
         )
         return {item_id for (item_id,) in rows}
 
