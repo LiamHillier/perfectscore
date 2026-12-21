@@ -1,7 +1,7 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useParams } from '@tanstack/react-router'
 
-import { api, unwrap } from '@/lib/api/client'
+import { api, type Schemas, unwrap } from '@/lib/api/client'
 
 /**
  * Every read the dashboard makes, as TanStack Query options, and every write, as a mutation.
@@ -93,6 +93,15 @@ export const clientQueries = {
       queryKey: [...clientQueries.all(client), 'setup'] as const,
       queryFn: async () =>
         unwrap(await api.GET('/api/clients/{client}/setup', { params: { path: { client } } })),
+      staleTime: 0,
+    }),
+
+  /** The Client's data files word for word, as Setup edits them, read fresh each time. */
+  dataFiles: (client: string) =>
+    queryOptions({
+      queryKey: [...clientQueries.all(client), 'setup', 'files'] as const,
+      queryFn: async () =>
+        unwrap(await api.GET('/api/clients/{client}/setup/files', { params: { path: { client } } })),
       staleTime: 0,
     }),
 }
@@ -229,6 +238,57 @@ export function useResolveHandoff(client: string) {
           body: { note },
         }),
       ),
+    onSettled: refresh,
+  })
+}
+
+/** Replace the Client's Fact sheet file. The API refuses a file a run would stop on, with why. */
+export function useSaveFactSheet(client: string) {
+  const refresh = useRefresh(client)
+  return useMutation({
+    mutationFn: async (text: string) => {
+      unwrap(
+        await api.POST('/api/clients/{client}/setup/fact-sheet', {
+          params: { path: { client } },
+          body: { text },
+        }),
+      )
+    },
+    onSettled: refresh,
+  })
+}
+
+/** Replace the Client's do-not-contact list. The API refuses a file a run would stop on. */
+export function useSaveDoNotContactList(client: string) {
+  const refresh = useRefresh(client)
+  return useMutation({
+    mutationFn: async (text: string) => {
+      unwrap(
+        await api.POST('/api/clients/{client}/setup/do-not-contact-list', {
+          params: { path: { client } },
+          body: { text },
+        }),
+      )
+    },
+    onSettled: refresh,
+  })
+}
+
+/** An inbox date's files to save: text replaces a file whole, null removes it. */
+export type InboxFiles = Partial<Record<Schemas['InboxFile'], string | null>>
+
+/** Change an inbox date's files, adding the date if it is new. Refused once the date has run. */
+export function useSaveInboxDate(client: string) {
+  const refresh = useRefresh(client)
+  return useMutation({
+    mutationFn: async ({ runDate, files }: { runDate: string; files: InboxFiles }) => {
+      unwrap(
+        await api.POST('/api/clients/{client}/setup/inbox/{run_date}', {
+          params: { path: { client, run_date: runDate } },
+          body: { files },
+        }),
+      )
+    },
     onSettled: refresh,
   })
 }

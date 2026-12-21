@@ -5,7 +5,10 @@ import { clientQueries } from '@/lib/queries'
 
 export const Route = createFileRoute('/clients/$client/setup')({
   loader: async ({ context: { queryClient }, params: { client } }) => {
-    await queryClient.ensureQueryData(clientQueries.setup(client))
+    await Promise.all([
+      queryClient.ensureQueryData(clientQueries.setup(client)),
+      queryClient.ensureQueryData(clientQueries.dataFiles(client)),
+    ])
   },
   component: SetupScreen,
 })

@@ -71,6 +71,13 @@ const setup: Schemas['Setup'] = {
   problems: [],
 }
 
+const files: Schemas['DataFiles'] = {
+  fact_sheet: { text: 'fact,detail\nWho we are,Tidewater Home Loans, a mortgage broker.\n', rows: 1 },
+  do_not_contact_list: { text: 'email_domain,added\nrivalhomes.example,2026-10-14\n', rows: 1 },
+  inbox_days: [],
+  new_date: null,
+}
+
 function answer(body: Schemas['Setup']) {
   return stubApi({
     'GET /api/clients': clientList('tidewater'),
@@ -80,10 +87,11 @@ function answer(body: Schemas['Setup']) {
     [`GET ${CLIENT}/runs`]: json(200, { runs: [], outside_runs: [] }),
     [`GET ${CLIENT}/simulation`]: json(200, { dates: [], next_date: null, running: null }),
     [`GET ${CLIENT}/setup`]: json(200, body),
+    [`GET ${CLIENT}/setup/files`]: json(200, files),
   })
 }
 
-test('Setup shows what the pipeline works from, read-only', async () => {
+test('Setup shows what the pipeline works from', async () => {
   answer(setup)
 
   renderApp('/clients/tidewater/setup')
@@ -91,7 +99,6 @@ test('Setup shows what the pipeline works from, read-only', async () => {
   expect(await screen.findByRole('heading', { level: 1, name: 'Setup' })).toBeInTheDocument()
   const nav = screen.getByRole('navigation', { name: 'Main' })
   expect(within(nav).getByRole('link', { name: 'Setup' })).toHaveAttribute('aria-current', 'page')
-  expect(screen.getByText('Read-only')).toBeInTheDocument()
   expect(screen.getByText('Rules and identity files are valid')).toBeInTheDocument()
 
   const rules = screen.getByRole('region', { name: 'Rules' })
@@ -140,11 +147,16 @@ test('Setup shows what the pipeline works from, read-only', async () => {
   expect(within(words).getByText('no thanks')).toBeInTheDocument()
   expect(within(words).getByText('lowest rate')).toBeInTheDocument()
 
-  // Read-only: the one control folds the Skill; nothing can be typed or changed. (The top bar's
-  // simulation control is on every screen, and changes none of the Client's files.)
+  // Nothing can be typed until an Edit opens its section's form. The rules, the Skill and the
+  // identity are changed in their files. (The top bar's simulation control is on every screen.)
   const page = screen.getByRole('main')
   const simulation = within(page).getByRole('region', { name: 'Simulation' })
-  expect(within(page).getAllByRole('button').filter((button) => !simulation.contains(button))).toHaveLength(1)
+  expect(
+    within(page)
+      .getAllByRole('button')
+      .filter((button) => !simulation.contains(button))
+      .map((button) => button.textContent),
+  ).toEqual(['Edit', 'Edit', 'Add a date', 'Show less'])
   expect(within(page).queryByRole('textbox')).not.toBeInTheDocument()
 })
 
