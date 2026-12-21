@@ -31,7 +31,9 @@ import {
   handOffAction,
   handOffExplanation,
   handOffState,
+  type HandOffState,
   handOffWhy,
+  leftOutLine,
   type Message,
   openedBy,
   paragraphs,
@@ -111,11 +113,13 @@ export function ThreadView({
       case 'handoff':
         switch (item.state) {
           case 'open':
+          case 'follow-up owed':
             return (
               <HandOffCard
                 key={item.key}
                 thread={thread}
                 handOff={item.handOff}
+                state={item.state}
                 failedAbove={item.failedAbove}
                 marked={item.marked}
               />
@@ -135,6 +139,7 @@ export function ThreadView({
             clientName={clientName}
             unsubscribeLine={thread.unsubscribe_line}
             written={item.written}
+            leftOut={leftOutLine(thread, item.written.draft)}
             decided={decided.get(item.written.draft.id)}
             onDecided={onDecided}
           />
@@ -284,16 +289,20 @@ function Marked({ text, marks }: { text: string; marks: string[] }) {
   )
 }
 
+/** The Draft shown: waiting, with its actions and what it leaves out for an open Hand-off above
+ * them, or decided here, with its result. */
 function DraftCard({
   clientName,
   unsubscribeLine,
   written,
+  leftOut,
   decided,
   onDecided,
 }: {
   clientName: string
   unsubscribeLine: string
   written: ThreadDraft
+  leftOut: string | null
   decided: Decided | undefined
   onDecided: (draftId: number, result: Decided) => void
 }) {
@@ -365,6 +374,9 @@ function DraftCard({
               </span>
               <span className="text-14 text-danger-deep">{decided.reason}</span>
             </div>
+          )}
+          {waiting && leftOut && (
+            <p className="m-0 rounded bg-warn-bg px-3.5 py-3 text-13 text-warn-deep">{leftOut}</p>
           )}
           {waiting ? (
             <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 border-t border-line pt-3.5">
@@ -683,18 +695,21 @@ function FailedDraftCard({ clientName, draft }: { clientName: string; draft: Dra
 }
 
 /**
- * An open Hand-off: why it came to a person, and one box with two actions. The first drafts from
- * the text as Guidance; the second closes the Hand-off with the text as its note, after asking.
- * Both need text. A refusal or a model error shows beside the actions, and the text stays.
+ * An open Hand-off, or one a follow-up is owed on: why it came to a person and what an email said
+ * about it, and one box with two actions. The first drafts from the text as Guidance; the second
+ * closes the Hand-off with the text as its note, after asking. Both need text. A refusal or a
+ * model error shows beside the actions, and the text stays.
  */
 function HandOffCard({
   thread,
   handOff,
+  state,
   failedAbove,
   marked,
 }: {
   thread: Thread
   handOff: HandOff
+  state: HandOffState
   failedAbove: boolean
   marked: boolean
 }) {
@@ -707,7 +722,7 @@ function HandOffCard({
   const [problem, setProblem] = useState<{ title: string; reason: string }>()
   const id = useId()
   const action = handOffAction(thread, handOff)
-  const pill = handOffPill(handOff)
+  const pill = handOffPill(handOff, state === 'follow-up owed')
   const pending = drafting.isPending || closing.isPending
   const empty = text.trim() === ''
 

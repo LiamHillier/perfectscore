@@ -4,7 +4,15 @@ import type { Schemas } from '@/lib/api/client'
 import { longDate } from '@/lib/format'
 import { approvedEmail, PASSED_CHECKS as checks, receivedReply } from '@/test/threads'
 
-import { type Thread, type TimelineItem, timeline } from './thread'
+import {
+  handOffAction,
+  handOffExplanation,
+  handOffState,
+  leftOutLine,
+  type Thread,
+  type TimelineItem,
+  timeline,
+} from './thread'
 
 /**
  * B-01 as the person saw it: its reply asked three questions, a reply Draft answers two from the
@@ -161,18 +169,96 @@ test('What waits for a person is gathered below the Thread: the open Hand-off, t
   })
 })
 
-test('A Draft approved here leaves Waiting for you for the Thread, and the open Hand-off stays waiting', () => {
+test('A Draft approved here leaves Waiting for you for the Thread, and the follow-up owed stays waiting', () => {
   const thread = approved()
   const shown = thread.drafts.find((written) => written.draft.id === answer.id)
 
   const { items, waiting } = timeline(thread, shown, runDates, new Map([[answer.id, { action: 'approved' }]]))
 
   expect(shape(items)).toEqual([longDate(FIRST_APPROVED), 'our first email', 'their reply', 'Draft 11, approved'])
-  expect(shape(waiting)).toEqual(['Hand-off 3, open'])
+  expect(shape(waiting)).toEqual(['Hand-off 3, follow-up owed'])
 })
 
 test('A Thread with nothing waiting has nothing in Waiting for you', () => {
   const thread = approved([{ ...fees, status: 'resolved', note: 'Rang them.' }])
 
   expect(timeline(thread, undefined, runDates).waiting).toEqual([])
+})
+
+test('Before approving, the Draft and the Hand-off each say that answering the Hand-off first gives one email', () => {
+  const thread = b01()
+
+  expect(leftOutLine(thread, answer)).toBe(
+    "This reply doesn't answer their question on referral fees. Answer it above and it will be added to this email, or approve now and follow up separately.",
+  )
+  expect(handOffExplanation(thread, fees, { marked: true, failedAbove: false })).toBe(
+    'Referral fees is a listed Hand-off topic, so it always comes to a person. The Draft below answers the other 2 questions. Answer this and the Draft is rewritten to answer all 3.',
+  )
+  expect(handOffAction(thread, fees).label).toBe('Rewrite the Draft with this')
+})
+
+test('A Draft that leaves out two questions names both, and neither Hand-off promises to answer all', () => {
+  const isItFree: Schemas['HandOff'] = {
+    ...fees,
+    id: 4,
+    cause: 'uncovered question',
+    summary: 'Asks whether the review is free',
+    question: asked('Asks whether the review is free', 'is it free?'),
+  }
+  const thread = b01({ handoffs: [fees, isItFree] })
+
+  expect(leftOutLine(thread, answer)).toBe(
+    "This reply doesn't answer 2 of their questions: referral fees and asks whether the review is free. Answer each above and it will be added to this email, or approve now and follow up separately.",
+  )
+  expect(handOffExplanation(thread, isItFree, { marked: false, failedAbove: false })).toBe(
+    'Their question is not answered by the Fact sheet, so it came to a person. The Draft below answers the other 2 questions. Answer this and the Draft is rewritten to answer this as well.',
+  )
+})
+
+test('A Draft that answers every question of its replies says nothing more', () => {
+  const thread = b01({ handoffs: [] })
+
+  expect(leftOutLine(thread, answer)).toBeNull()
+})
+
+test('Once the reply is approved, its Hand-off is a follow-up owed: the reply told them a team member will follow up', () => {
+  const thread = approved()
+
+  expect(handOffState(thread, fees)).toBe('follow-up owed')
+  expect(handOffExplanation(thread, fees, { marked: true, failedAbove: false })).toBe(
+    'Referral fees is a listed Hand-off topic, so it always comes to a person. Your reply on 21 Dec told them a team member will follow up on this.',
+  )
+  expect(handOffAction(thread, fees)).toEqual({
+    label: 'Draft a reply from this',
+    outlined: false,
+    helper:
+      'Answer it and the follow-up they were promised is drafted from the Fact sheet, this Thread and your answer. It is checked like any Draft and waits here for your approval. If they were answered another way, such as by phone, close this without an email.',
+  })
+})
+
+test('A reply approved from Guidance on one Hand-off makes a follow-up owed on another Hand-off on the same reply', () => {
+  const callBack: Schemas['HandOff'] = {
+    ...fees,
+    id: 5,
+    summary: 'Asks for a call on Tuesday',
+    question: asked('Asks for a call on Tuesday', 'Can someone call me Tuesday?', 'call-backs'),
+    status: 'resolved',
+  }
+  const fromGuidance = { ...answer, answers: [], status: 'approved' as const, guidance: [{ handoff_id: 5, text: 'Sam will ring.' }] }
+  const thread = b01({
+    drafts: [firstEmail, fromGuidance],
+    messages: [approvedEmail(firstEmail, FIRST_APPROVED), reply, approvedEmail(fromGuidance, ANSWER_APPROVED)],
+    handoffs: [fees, callBack],
+  })
+
+  expect(handOffState(thread, fees)).toBe('follow-up owed')
+})
+
+test('A Hand-off on a reply no email answered is open, and nothing has been promised', () => {
+  const thread = b01({ drafts: [firstEmail] })
+
+  expect(handOffState(thread, fees)).toBe('open')
+  expect(handOffExplanation(thread, fees, { marked: true, failedAbove: false })).toBe(
+    'Referral fees is a listed Hand-off topic, so it always comes to a person. Nothing was drafted, so nothing has been promised.',
+  )
 })
