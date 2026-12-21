@@ -614,7 +614,9 @@ number, or null.
 The Skill, which the Writer reads before writing every email: a name of lower-case letters,
 digits and hyphens; a one-line description of what it is for and when to use it; and a Markdown
 body of no more than 500 words holding the business rules as the brief gives them, and the tone
-of the emails, with what a first email and a reply should and should not say. The Writer is told
+of the emails, with what a first email and a reply should and should not say. The body also
+tells the Writer to say of each thing only what that thing's own fact says, never carrying what
+one fact says over to another, and not to say who else is written to or why. The Writer is told
 separately whom it writes as and how to sign off, uses only the fact sheet, and never writes the
 subject or the unsubscribe line.
 

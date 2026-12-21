@@ -225,7 +225,9 @@ def test_the_brief_readers_proposal_validates_and_its_field_rules_skip_as_the_an
     proposal = propose_setup(AnthropicModel(settings), BRIEF)
 
     proposed = proposal.client.rules
-    logging.getLogger(__name__).info("Brief reader: %s, %s", proposal.usage, proposed)
+    logging.getLogger(__name__).info(
+        "Brief reader: %s, %s, %s", proposal.usage, proposed, proposal.client.skill
+    )
     assert proposal.problems == ()
     assert [topic for topic in proposed.handoff_topics if CATCH_ALL.search(topic)] == []
     clients = tmp_path / "clients"
@@ -365,7 +367,7 @@ def test_the_decider_skips_by_judgement_rule_only_what_the_second_brief_expects(
     result = run_day(clients / "paws-on-wheels", PAWS_DAY_1, DeciderOnly(AnthropicModel(settings)))
 
     logging.getLogger(__name__).info(
-        "Decider: %s", [(d.item_id, d.reason) for d in result.decisions]
+        "Decider: %s, %s", result.usage, [(d.item_id, d.reason) for d in result.decisions]
     )
     assert result.status is RunStatus.COMPLETED
     by_judgement = {d.item_id for d in result.decisions if d.rule in PAWS_JUDGEMENT_RULES}
