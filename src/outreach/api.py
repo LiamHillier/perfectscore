@@ -40,6 +40,7 @@ from outreach import (
     ApproveAllResult,
     ClientFolderError,
     ClientNameError,
+    ClientPart,
     DataFiles,
     Draft,
     Formats,
@@ -68,7 +69,6 @@ from outreach import (
     SettingsError,
     Setup,
     SetupIdentity,
-    SetupPart,
     SetupRules,
     Simulation,
     Skill,
@@ -227,7 +227,7 @@ class HandOffNote(BaseModel):
 class FileText(BaseModel):
     """A file's new text for one part of the setup, word for word."""
 
-    part: SetupPart
+    part: ClientPart
     text: str
 
 

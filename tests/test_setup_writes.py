@@ -10,19 +10,20 @@ from typing import Any
 import pytest
 
 from outreach import (
+    FORMATS,
     ClientFolderError,
-    Identity,
+    ClientPart,
     InboxFile,
     NewInboxFile,
     Outcome,
     RefusedError,
     SetupColumn,
     SetupIdentity,
-    SetupPart,
     Skill,
     add_inbox_days,
     approve_all,
     list_run_decisions,
+    read_data_files,
     read_setup,
     run_day,
     save_file_text,
@@ -44,26 +45,48 @@ DAY_3 = date(2026, 12, 23)
 APPROVED_AT = datetime(2026, 12, 21, 14, 0, tzinfo=timezone(timedelta(hours=10)))
 
 
-def test_saving_perfect_scores_rules_unchanged_writes_its_committed_rules_file_byte_for_byte(
-    perfect_score: Path,
+def save_as_read(folder: Path, file: str) -> None:
+    """Save one of the Client's own files from what Setup reads of it, changing nothing: a rules,
+    identity or Skill file from its form, a data file from its text."""
+    setup, data = read_setup(folder), read_data_files(folder)
+    match file.split("/"):
+        case ["rules.toml"]:
+            assert setup.rules is not None
+            save_rules(folder, setup.rules)
+        case ["identity.toml"]:
+            assert setup.identity is not None
+            save_identity(folder, setup.identity)
+        case ["SKILL.md"]:
+            assert setup.skill is not None
+            save_skill(folder, setup.skill)
+        case ["fact-sheet.csv"]:
+            assert data.fact_sheet is not None
+            save_file_text(folder, ClientPart.FACT_SHEET, data.fact_sheet.text)
+        case ["do-not-contact.csv"]:
+            assert data.do_not_contact_list is not None
+            save_file_text(folder, ClientPart.DO_NOT_CONTACT_LIST, data.do_not_contact_list.text)
+        case ["inbox", day, name]:
+            [inbox_day] = [d for d in data.inbox_days if d.run_date.isoformat() == day]
+            [kind] = [f.kind for f in FORMATS.data_files if f.name == name]
+            assert isinstance(kind, InboxFile)
+            save_inbox_date(folder, inbox_day.run_date, {kind: inbox_day.files[kind].text})
+        case _:
+            raise AssertionError(f"{file} is not one of a Client's own files")
+
+
+#: Every one of Perfect Score's own files, which are written as a save writes each.
+OWN_FILES = sorted(
+    path.relative_to(COMMITTED).as_posix() for path in COMMITTED.rglob("*") if path.is_file()
+)
+
+
+@pytest.mark.parametrize("file", OWN_FILES)
+def test_each_file_saved_as_setup_reads_it_is_written_back_byte_for_byte(
+    perfect_score: Path, file: str
 ) -> None:
-    rules = read_setup(perfect_score).rules
-    assert rules is not None
+    save_as_read(perfect_score, file)
 
-    save_rules(perfect_score, rules)
-
-    assert (perfect_score / "rules.toml").read_bytes() == _committed("rules.toml")
-
-
-def test_saving_perfect_scores_identity_unchanged_writes_its_committed_identity_file_byte_for_byte(
-    perfect_score: Path,
-) -> None:
-    identity = read_setup(perfect_score).identity
-    assert identity is not None
-
-    save_identity(perfect_score, SetupIdentity(**identity.model_dump()))
-
-    assert (perfect_score / "identity.toml").read_bytes() == _committed("identity.toml")
+    assert (perfect_score / file).read_bytes() == _committed(file)
 
 
 @pytest.mark.parametrize("client", ["perfect-score", "tidewater"])
@@ -77,7 +100,7 @@ def test_each_clients_rules_identity_and_skill_read_back_as_they_were_once_saved
     assert before.skill is not None
 
     save_rules(folder, before.rules)
-    save_identity(folder, SetupIdentity(**before.identity.model_dump()))
+    save_identity(folder, before.identity)
     save_skill(folder, before.skill)
 
     assert read_setup(folder) == before
@@ -180,7 +203,7 @@ def test_an_identity_with_a_blank_line_is_refused_with_the_runs_message_and_chan
 ) -> None:
     identity = read_setup(perfect_score).identity
     assert identity is not None
-    blank = SetupIdentity(**{**identity.model_dump(), "sign_off": "  "})
+    blank = replace(identity, sign_off="  ")
     before = _files(perfect_score)
 
     with pytest.raises(ClientFolderError) as refused:
@@ -238,7 +261,7 @@ def test_a_saved_identity_and_skill_are_what_the_next_run_reads(perfect_score: P
     )
 
     saved = read_setup(perfect_score)
-    assert saved.identity == Identity(
+    assert saved.identity == SetupIdentity(
         name="Northwind Lending",
         sender_name="Northwind Lending",
         sign_off="Regards,\nThe Northwind desk",
@@ -308,7 +331,7 @@ def test_saving_touches_none_of_what_runs_and_approvals_wrote(
     save_rules(
         perfect_score, replace(setup.rules, judgement_rules=("Skip a business that is shut.",))
     )
-    save_identity(perfect_score, SetupIdentity(**setup.identity.model_dump()))
+    save_identity(perfect_score, setup.identity)
     save_skill(perfect_score, replace(setup.skill, body="# Tone\n\nPlain."))
 
     assert {name: _files(perfect_score)[name] for name in written} == written
@@ -330,9 +353,9 @@ def test_while_the_client_is_held_every_save_is_refused_and_changes_no_file(
     replies = "thread,received_at,message\n"
     saves: list[Callable[[], None]] = [
         lambda: save_rules(perfect_score, rules),
-        lambda: save_identity(perfect_score, SetupIdentity(**identity.model_dump())),
+        lambda: save_identity(perfect_score, identity),
         lambda: save_skill(perfect_score, skill),
-        lambda: save_file_text(perfect_score, SetupPart.FACT_SHEET, fact_sheet),
+        lambda: save_file_text(perfect_score, ClientPart.FACT_SHEET, fact_sheet),
         lambda: save_inbox_date(perfect_score, DAY_3, {InboxFile.REPLIES: replies}),
         lambda: add_inbox_days(perfect_score, [NewInboxFile(DAY_3, InboxFile.REPLIES, replies)]),
     ]
@@ -376,12 +399,12 @@ def test_a_file_that_fails_is_shown_as_text_and_saved_as_text_only_once_it_passe
     broken = as_supplied.replace("sign_off", "signoff")
     identity_file.write_text(broken, encoding="utf-8")
     [problem] = read_setup(perfect_score).problems
-    assert (problem.part, problem.text) == (SetupPart.IDENTITY, broken)
+    assert (problem.part, problem.text) == (ClientPart.IDENTITY, broken)
 
     with pytest.raises(ClientFolderError) as refused:
-        save_file_text(perfect_score, SetupPart.IDENTITY, broken.replace("Perfect", ""))
+        save_file_text(perfect_score, ClientPart.IDENTITY, broken.replace("Perfect", ""))
 
     assert (refused.value.path, refused.value.cause) == (problem.path, problem.cause)
     assert identity_file.read_text(encoding="utf-8") == broken
-    save_file_text(perfect_score, SetupPart.IDENTITY, as_supplied)
+    save_file_text(perfect_score, ClientPart.IDENTITY, as_supplied)
     assert read_setup(perfect_score).problems == ()

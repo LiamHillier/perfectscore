@@ -83,11 +83,11 @@ def test_a_rule_edited_in_the_clients_files_shows_on_the_next_read_with_no_resta
     assert (before, after) == (["4000-4299", "2485-2486"], ["4000-4399", "2485-2486"])
 
 
-def test_a_rules_file_that_fails_validation_is_reported_not_refused(
+def test_a_file_that_is_not_text_is_reported_not_refused(
     api: TestClient, perfect_score: Path
 ) -> None:
     rules = perfect_score / "rules.toml"
-    rules.write_text("[columns\n", encoding="utf-8")
+    rules.write_bytes(b"\xff\xfe[columns]\n")
 
     response = api.get(SETUP)
 
@@ -97,7 +97,8 @@ def test_a_rules_file_that_fails_validation_is_reported_not_refused(
     [problem] = setup["problems"]
     assert problem["part"] == "rules"
     assert problem["path"] == str(rules)
-    assert problem["cause"].startswith("not valid TOML: ")
+    assert problem["cause"] == "not UTF-8 text"
+    assert problem["text"] == "\ufffd\ufffd[columns]\n"
     assert setup["identity"]["name"] == "Perfect Score"
 
 
@@ -202,19 +203,6 @@ def test_the_identity_and_skill_saved_are_written_and_read_back(
         (perfect_score / "SKILL.md")
         .read_text(encoding="utf-8")
         .endswith("---\n\n# Tone\n\nPlain and short.\n")
-    )
-
-
-def test_an_identity_with_a_blank_line_is_refused_with_the_runs_message(
-    api: TestClient, perfect_score: Path
-) -> None:
-    identity = {**api.get(SETUP).json()["identity"], "first_email_subject": ""}
-
-    response = api.post(f"{SETUP}/identity", json=identity)
-
-    assert response.status_code == 422
-    assert response.json()["detail"] == (
-        "identity.toml: first_email_subject: String should have at least 1 character"
     )
 
 

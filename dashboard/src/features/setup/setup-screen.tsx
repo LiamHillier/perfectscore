@@ -54,7 +54,7 @@ export function SetupScreen() {
           </div>
         </div>
         {setup.problems.map((problem) => (
-          <StopBanner key={problem.part} problem={problem} />
+          <StopBanner key={problem.path} problem={problem} />
         ))}
         <div className="flex flex-wrap items-start gap-6">
           <div className="flex min-w-0 flex-[3_1_520px] flex-col gap-6">
@@ -342,7 +342,9 @@ function RulesSection({ setup }: { setup: Setup }) {
 function FactSheetSection({ setup }: { setup: Setup }) {
   const [editing, setEditing] = useState(false)
   const sheet = setup.fact_sheet
-  const problem = problemWith(setup, 'fact sheet')
+  // Without a problem in the Fact sheet file, a Fact changes file left it out: the first inbox
+  // problem, as the API reads the Fact changes before the inbox dates.
+  const problem = problemWith(setup, 'fact sheet') ?? (sheet === null ? problemWith(setup, 'inbox') : undefined)
   const note =
     sheet === null
       ? undefined

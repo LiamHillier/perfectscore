@@ -13,7 +13,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 
-from outreach.client import (
+from outreach.csv_files import (
     DATA_FILES,
     DO_NOT_CONTACT_COLUMNS,
     FACT_CHANGES_COLUMNS,

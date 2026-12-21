@@ -1,11 +1,12 @@
 """Making a new Client: a whole Client folder written at once from its parts, as New Client on the
 dashboard makes one; and the review of a Brief that New Client starts from.
 
-The folder is the same plain files a hand-made Client has, with the same comments. Every part is
-checked with the readers a run uses, in the folder as it will be, and the Client is made only
-when every part passes: otherwise nothing is written, and each failing part is reported with the
-cause a run would stop with. The folder is made as a hidden candidate folder beside where it goes
-and renamed into place, so a Client is never half-made and never overwrites another.
+The folder is the same plain files a hand-made Client has, with the same comments. It is made as a
+candidate folder (``client_files``) and checked there by the check of a Client folder
+(``folder_check``), as Setup and every save are, and the Client is made only when every part
+passes: otherwise nothing is written, and each failing part is reported with the cause a run would
+stop with. The candidate is hidden beside where the folder goes and renamed into place, so a
+Client is never half-made and never overwrites another.
 
 A Brief's review holds the new Client as a person checks it before Create. Its data always comes
 from the Brief's CSV blocks, which code splits from it word for word; its rules, identity and
@@ -13,63 +14,27 @@ Skill are the Brief reader's proposal, or empty without one. A review writes not
 """
 
 import re
-from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date
-from enum import StrEnum
-from functools import partial
 from pathlib import Path
 
 from outreach.brief import UnplacedText, split_brief
-from outreach.client import (
-    DO_NOT_CONTACT_FILE,
-    FACT_SHEET_FILE,
-    IDENTITY_FILE,
-    REQUIRED_FIELDS,
-    RULES_FILE,
-    SKILL_FILE,
-    ClientFolderError,
+from outreach.client_files import candidate_folder, put_in_place, write_files
+from outreach.clients_folder import ListedClient, list_clients, require_clients_folder
+from outreach.csv_files import (
     InboxFile,
-    Skill,
+    NewInboxFile,
     UndatedFile,
     data_file_format,
     inbox_file_path,
-    read_do_not_contact_list,
-    read_fact_sheet,
-    read_fact_sheet_in_force,
-    read_identity,
-    read_inbox_files,
-)
-from outreach.client_files import (
-    NewInboxFile,
-    candidate_folder,
-    check_rules,
-    check_skill,
-    identity_file_text,
-    make_changes,
-    rules_file_text,
-    skill_file_text,
     unwritable_inbox_files,
 )
-from outreach.client_setup import SetupColumn, SetupIdentity, SetupRules
-from outreach.clients_folder import ListedClient, list_clients, require_clients_folder
+from outreach.folder_check import PART_FILES, ClientPart, check_folder
+from outreach.identity_file import SetupIdentity, identity_file_text
 from outreach.lock import changing_files
 from outreach.model import Model, Usage
 from outreach.roles import read_brief
-
-
-class NewClientPart(StrEnum):
-    """A part of a new Client, as New Client's review shows it."""
-
-    #: The Client's folder name.
-    FOLDER = "folder"
-    IDENTITY = "identity"
-    SKILL = "skill"
-    RULES = "rules"
-    FACT_SHEET = "fact sheet"
-    DO_NOT_CONTACT_LIST = "do-not-contact list"
-    #: The inbox dates' files.
-    INBOX = "inbox"
+from outreach.rules_file import REQUIRED_FIELDS, SetupColumn, SetupRules, rules_file_text
+from outreach.skill_file import Skill, skill_file_text, unwritable_skill
 
 
 @dataclass(frozen=True)
@@ -92,7 +57,7 @@ class NewClient:
 class NewClientProblem:
     """Why a part of a new Client fails, with the cause a run would stop with."""
 
-    part: NewClientPart
+    part: ClientPart
     cause: str
     #: The file it is in, by its path within the Client's folder. None for the folder's name and
     #: for an inbox file with no date.
@@ -132,7 +97,7 @@ def create_client(clients_dir: Path, new: NewClient) -> ListedClient:
         with changing_files(target):
             if target.exists():
                 raise NewClientRefusedError(_folder_problems(clients_dir, new.folder))
-            candidate.rename(target)
+            put_in_place(candidate, target)
     return next(listed for listed in list_clients(clients_dir) if listed.client == new.folder)
 
 
@@ -243,23 +208,14 @@ def _folder_problems(clients_dir: Path, folder: str) -> tuple[NewClientProblem, 
         cause = f"The clients folder already has {folder}: give the new Client another name"
     else:
         return ()
-    return (NewClientProblem(NewClientPart.FOLDER, cause),)
-
-
-#: The part each of a new Client's undated files is.
-_PART_OF_FILE = {
-    IDENTITY_FILE: NewClientPart.IDENTITY,
-    SKILL_FILE: NewClientPart.SKILL,
-    RULES_FILE: NewClientPart.RULES,
-    FACT_SHEET_FILE: NewClientPart.FACT_SHEET,
-    DO_NOT_CONTACT_FILE: NewClientPart.DO_NOT_CONTACT_LIST,
-}
+    return (NewClientProblem(ClientPart.FOLDER, cause),)
 
 
 def _made_and_checked(folder: Path, new: NewClient) -> tuple[NewClientProblem, ...]:
-    """Make the new Client's files in the empty candidate ``folder`` and read each back with the
-    reader a run uses. Returns every part that fails, in the order of NewClientPart. A business
-    list without a column the rules map fails both: the rules, naming the list, and the list."""
+    """Make the new Client's files in the empty candidate ``folder`` and check it as any Client
+    folder is checked (``folder_check``), no date yet run. Returns every part that fails, in the
+    order of ClientPart. A business list without a column the rules map fails both: the rules,
+    naming the list, and the list."""
     unwritable = unwritable_inbox_files(new.inbox)
     #: Which inbox file given each written inbox file is, by its path in the Client's folder.
     inbox_files = {
@@ -267,62 +223,33 @@ def _made_and_checked(folder: Path, new: NewClient) -> tuple[NewClientProblem, .
         for index, given in enumerate(new.inbox)
         if given.run_date is not None and index not in unwritable
     }
-    make_changes(
+    write_files(
         folder,
         {
             # The rules file's heading names the Client, by its folder's name while it has none.
-            RULES_FILE: rules_file_text(new.identity.name.strip() or new.folder, new.rules),
-            IDENTITY_FILE: identity_file_text(new.identity),
-            SKILL_FILE: skill_file_text(new.skill),
-            FACT_SHEET_FILE: new.fact_sheet,
-            DO_NOT_CONTACT_FILE: new.do_not_contact_list,
+            PART_FILES[ClientPart.RULES]: rules_file_text(
+                new.identity.name.strip() or new.folder, new.rules
+            ),
+            PART_FILES[ClientPart.IDENTITY]: identity_file_text(new.identity),
+            PART_FILES[ClientPart.SKILL]: skill_file_text(new.skill),
+            PART_FILES[ClientPart.FACT_SHEET]: new.fact_sheet,
+            PART_FILES[ClientPart.DO_NOT_CONTACT_LIST]: new.do_not_contact_list,
             **{name: new.inbox[index].text for name, index in inbox_files.items()},
         },
     )
     problems = [
-        NewClientProblem(NewClientPart.INBOX, cause, inbox_file=index)
+        NewClientProblem(ClientPart.INBOX, cause, inbox_file=index)
         for index, cause in unwritable.items()
     ]
-
-    def failed(error: ClientFolderError, part: NewClientPart | None = None) -> None:
-        """Report a file failing: as ``part``, or else as the part the file is."""
-        file = error.path.relative_to(folder).as_posix()
-        index = inbox_files.get(file)
-        if part is None:
-            part = NewClientPart.INBOX if index is not None else _PART_OF_FILE[file]
+    if cause := unwritable_skill(new.skill):
+        problems.append(NewClientProblem(ClientPart.SKILL, cause, PART_FILES[ClientPart.SKILL]))
+    for problem in check_folder(folder):
+        if problem.read_with is not None:
+            problems.append(NewClientProblem(problem.read_with, problem.cause, problem.file))
         problems.append(
             NewClientProblem(
-                part, error.cause, file, index if part is NewClientPart.INBOX else None
+                problem.part, problem.cause, problem.file, inbox_files.get(problem.file)
             )
         )
-
-    def check(read: Callable[[], object]) -> bool:
-        try:
-            read()
-        except ClientFolderError as error:
-            failed(error)
-            return False
-        return True
-
-    check(lambda: read_identity(folder))
-    check(lambda: check_skill(folder, new.skill))
-    fact_sheet_read = check(lambda: read_fact_sheet(folder))
-    check(lambda: read_do_not_contact_list(folder))
-    if fact_sheet_read:
-        check(lambda: read_fact_sheet_in_force(folder, date.max))
-    try:
-        rules = check_rules(folder, ())
-    except ClientFolderError as error:
-        failed(error, NewClientPart.RULES)
-    else:
-        for run_date in sorted({given.run_date for given in new.inbox if given.run_date}):
-            try:
-                check_rules(folder, (run_date,))
-            except ClientFolderError as error:
-                # The mapping names a column the list lacks: the rules and the list both fail.
-                failed(error, NewClientPart.RULES)
-                failed(error)
-                continue
-            check(partial(read_inbox_files, folder, rules.columns, run_date))
-    order = list(NewClientPart)
+    order = list(ClientPart)
     return tuple(sorted(problems, key=lambda problem: order.index(problem.part)))
