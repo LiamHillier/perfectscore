@@ -152,6 +152,29 @@ def test_a_field_mapped_twice_is_refused_as_the_run_would_refuse_the_file(
     assert _files(perfect_score) == before
 
 
+def test_a_column_mapping_a_business_list_not_yet_run_lacks_is_refused_with_the_runs_message(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    run_day(perfect_score, DAY_1, model)
+    rules = read_setup(perfect_score).rules
+    assert rules is not None
+    renamed = tuple(
+        SetupColumn(mapped.field, "suburb_name") if mapped.field == "suburb" else mapped
+        for mapped in rules.columns
+    )
+    before = _files(perfect_score)
+
+    with pytest.raises(ClientFolderError) as refused:
+        save_rules(perfect_score, replace(rules, columns=renamed))
+
+    # Day 1 has been run, so its list is not checked again; Day 2's is, as its run would read it.
+    assert (refused.value.path, refused.value.cause) == (
+        perfect_score / "inbox" / "2026-12-22" / "prospects.csv",
+        "no column 'suburb_name'",
+    )
+    assert _files(perfect_score) == before
+
+
 def test_an_identity_with_a_blank_line_is_refused_with_the_runs_message_and_changes_no_file(
     perfect_score: Path,
 ) -> None:

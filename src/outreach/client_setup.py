@@ -28,16 +28,19 @@ from outreach.client import (
     parse_identity,
     parse_rules,
     parse_skill,
+    read_business_list,
     read_do_not_contact_list,
     read_fact_sheet,
     read_fact_sheet_in_force,
     read_identity,
+    read_inbox_dates,
     read_rules,
     read_skill,
     replace_file,
     require_client_folder,
 )
 from outreach.domain import Fact
+from outreach.memory import dates_decided
 from outreach.reads import list_runs, list_suppressions
 from outreach.rules import GUARANTEES, RuleValue
 from outreach.simulation import changing_files
@@ -247,12 +250,19 @@ def save_rules(client_folder: Path, rules: SetupRules) -> SetupRules:
     Refused, with the reason, while a run of the Client is going. Raises ClientFolderError, with
     the path and cause a run would stop with, when the file would fail the run's reader (a Field
     rule's field not mapped, an operator not in the fixed set, a value the operator does not
-    take, a required field not mapped); then nothing is written.
+    take, a required field not mapped), or when a business list on a date not yet run lacks a
+    column the mapping names, as the run of that date would read it; then nothing is written.
     """
     folder = require_client_folder(client_folder)
     with changing_files(folder):
         path = folder / RULES_FILE
-        replace_file(path, checked_rules_text(_client_name(folder), rules, path))
+        text = checked_rules_text(_client_name(folder), rules, path)
+        columns = parse_rules(text, path).columns
+        decided = dates_decided(folder)
+        for run_date in read_inbox_dates(folder):
+            if run_date not in decided:
+                read_business_list(folder, columns, run_date)
+        replace_file(path, text)
         return _rules(folder)
 
 

@@ -481,11 +481,19 @@ def read_inbox(client: Client, run_date: date) -> Inbox:
 def read_inbox_files(folder: Path, columns: Mapping[str, str], run_date: date) -> Inbox:
     """What :func:`read_inbox` reads, from the Client folder ``folder`` with the column mapping
     ``columns``: the Prospects and replies that arrived for a run date."""
-    inbox = folder / INBOX_DIR / run_date.isoformat()
     return Inbox(
-        prospects=_read_prospects(inbox / PROSPECTS_FILE, columns),
-        replies=_read_replies(inbox / REPLIES_FILE),
+        prospects=read_business_list(folder, columns, run_date),
+        replies=_read_replies(folder / INBOX_DIR / run_date.isoformat() / REPLIES_FILE),
     )
+
+
+def read_business_list(
+    folder: Path, columns: Mapping[str, str], run_date: date
+) -> tuple[Prospect, ...]:
+    """The Prospects of a run date's business list, as a run reads them with the column mapping
+    ``columns``; none when the date has no list. Raises ClientFolderError naming the list and a
+    column the mapping names that it does not have."""
+    return _read_prospects(folder / INBOX_DIR / run_date.isoformat() / PROSPECTS_FILE, columns)
 
 
 class _FieldRuleEntry(BaseModel):

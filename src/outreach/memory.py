@@ -303,6 +303,17 @@ def erase_memory(client_folder: Path) -> None:
         leftover.unlink(missing_ok=True)
 
 
+def dates_decided(client_folder: Path) -> frozenset[date]:
+    """Each run date a run has decided from: every run's but a stopped one's, which decided
+    nothing. Empty when the Client has no memory, and reading it makes none."""
+    if not (client_folder / DATABASE_FILE).is_file():
+        return frozenset()
+    with open_memory(client_folder) as memory:
+        return frozenset(
+            run.run_date for run in memory.runs() if run.status is not RunStatus.STOPPED
+        )
+
+
 @contextmanager
 def open_memory(client_folder: Path) -> Iterator[Memory]:
     """Open the Client's memory, creating it on first use. Closed on leaving the block."""
