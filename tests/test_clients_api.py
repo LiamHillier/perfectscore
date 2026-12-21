@@ -56,7 +56,7 @@ def test_a_client_whose_identity_file_fails_is_listed_by_its_folder_with_why(
 
     assert tidewater["client"] == tidewater["name"] == "tidewater"
     assert tidewater["tagline"] is None
-    assert tidewater["problem"].startswith(f"{identity}: ")
+    assert tidewater["problem"].startswith("identity.toml: ")
     assert "sender_name" in tidewater["problem"]
 
 

@@ -77,7 +77,7 @@ def _listed(folder: Path) -> ListedClient:
     try:
         identity = read_identity(folder)
     except ClientFolderError as error:
-        problem = f"{shown_path(error.path)}: {error.cause}"
+        problem = f"{shown_path(error.path, folder)}: {error.cause}"
         return ListedClient(client=folder.name, name=folder.name, tagline=None, problem=problem)
     return ListedClient(
         client=folder.name, name=identity.name, tagline=identity.tagline, problem=None
