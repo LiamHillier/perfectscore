@@ -272,11 +272,12 @@ def known_stops(
     these readings as its own.
 
     They are each reply the Client's Stop keywords catch, in order, on a Business that neither
-    stood Suppressed before the run nor was Suppressed by a reply before it; and each reply whose
-    Stop is saved already, when a run of its date saved it and then did not finish (``saved``,
-    the Suppressions naming the run's replies, by reply id). That one is read as the same Stop
-    again, without a model: by the keyword, if one still catches it, and otherwise by the rule
-    it was saved with.
+    stood Suppressed before the run nor was stopped by a keyword in a reply before it (a Stop the
+    Decider then finds in an earlier reply on it is a Stop too, but the one saved is this); and
+    each reply whose Stop is saved already, when a run of its date saved it and then did not
+    finish (``saved``, the Suppressions naming the run's replies, by reply id). That one is read
+    as the same Stop again, without a model: by the keyword, if one still catches it, and
+    otherwise by the rule it was saved with.
     """
     known: dict[str, ReadReply] = {}
     stopped = {d for d, b in businesses.items() if b.state is BusinessState.SUPPRESSED}

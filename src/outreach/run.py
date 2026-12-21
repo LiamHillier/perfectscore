@@ -145,9 +145,9 @@ def run_day(
     waiting Draft while the models are asked: those the Stop keywords catch before any model is
     asked, and one the Decider finds as soon as it says so. The run's save at its end takes them
     as its own: none is saved twice, none counts as a person changing its Thread meanwhile, and
-    the run's decisions and withdrawals are as they would be had the Stop been saved there. When
-    a run does not finish, the Stops it saved stay in force, and the next run of the date reads
-    each such reply as the Stop already saved, asking no model. A reply naming no Thread, from a
+    each is decided, and its Business's waiting Draft withdrawn, as any Stop is. When a run does
+    not finish, the Stops it saved stay in force, and the next run of the date reads each such
+    reply as the Stop already saved, asking no model. A reply naming no Thread, from a
     Suppressed Business, that the Decider is unsure about, or that asks nothing, is passed to a
     person.
     Otherwise the Decider reads it against its Thread: each question the Fact sheet covers is
