@@ -46,9 +46,9 @@ from outreach.client import (
 )
 from outreach.client_setup import SetupFieldRule, SetupIdentity, SetupPart, SetupRules
 from outreach.domain import RefusedError
+from outreach.lock import changing_files
 from outreach.memory import dates_decided
 from outreach.rules import OPERATORS, ValueKind, operators_taking
-from outreach.simulation import changing_files
 
 #: A change to a Client's own files, by path within its folder: text replaces a file whole and
 #: word for word, None removes it.

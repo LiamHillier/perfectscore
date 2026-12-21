@@ -19,13 +19,14 @@ Client named there is only the one the dashboard opens on. Approval, editing and
 Hand-off read the clock and pass the time to the core, which never reads it. A run, and drafting
 from a Hand-off, ask the real model, set up from the project's environment file (.env; see
 .env.example). The same file says whether a run opens its Hand-offs through the MCP server
-(outreach-mcp) or directly.
+(outreach-mcp) or directly. A run holds its Client while it lasts, as the dashboard's runs and
+saves do, so it is refused while one of those is going, and they are refused while it is.
 """
 
 import argparse
 import sys
-from collections.abc import Sequence
-from datetime import date
+from collections.abc import Callable, Sequence
+from datetime import date, datetime
 from enum import IntEnum
 from pathlib import Path
 from typing import assert_never
@@ -35,7 +36,6 @@ import uvicorn
 from outreach import (
     CLIENTS_DIR,
     ENV_FILE,
-    AnthropicModel,
     ClientFolderError,
     DraftStatus,
     Model,
@@ -63,10 +63,9 @@ from outreach import (
     render_runs,
     require_clients_folder,
     resolve_handoff,
-    run_day,
+    run_and_report,
     shown_path,
     usage_outside_runs,
-    write_run_report,
 )
 from outreach.api import create_app
 from outreach.cli_text import (
@@ -99,10 +98,12 @@ def main(
     *,
     model: Model | None = None,
     env_file: Path = ENV_FILE,
+    clock: Callable[[], datetime] = now,
 ) -> int:
-    """Run one command. ``model`` is the model a run asks; tests pass a fake.
+    """Run one command. ``model`` is the model a run asks, and ``clock`` reads the time of a
+    person's action; tests pass a fake and stop the clock.
 
-    Without one, a run asks the real model, set up from ``env_file``. A missing or
+    Without a model, a run asks the real model, set up from ``env_file``. A missing or
     incomplete environment file stops the command before the run starts.
     """
     args = _parser().parse_args(argv)
@@ -119,9 +120,11 @@ def main(
                 sys.stdout.write(render_queue(list_queue(folder)))
                 return ExitCode.COMPLETED
             case "approve":
-                return _approve_all(folder) if args.all else _approve(folder, args.draft)
+                if args.all:
+                    return _approve_all(folder, clock())
+                return _approve(folder, args.draft, clock())
             case "edit":
-                return _edit(folder, args.draft, args.file)
+                return _edit(folder, args.draft, args.file, clock)
             case "reject":
                 reject(folder, args.draft)
                 sys.stdout.write(
@@ -142,7 +145,8 @@ def main(
                 sys.stdout.write(f"Hand-off {resolved.id} resolved: {resolved.note}\n")
                 return ExitCode.COMPLETED
             case "draft":
-                return _draft(folder, args.handoff, args.guidance, model or _real_model(env_file))
+                writer = model or read_settings(env_file).real_model()
+                return _draft(folder, args.handoff, args.guidance, clock(), writer)
             case "runs":
                 sys.stdout.write(render_runs(list_runs(folder), usage_outside_runs(folder)))
                 return ExitCode.COMPLETED
@@ -150,7 +154,7 @@ def main(
                 return _decisions(folder, args.run)
         settings = read_settings(env_file)
         opener = settings.handoff_opener()
-        result = run_day(folder, args.run_date, model or AnthropicModel(settings.model()), opener)
+        report = run_and_report(folder, args.run_date, model or settings.real_model(), opener)
     except (ClientFolderError, SettingsError, NotFoundError) as error:
         sys.stderr.write(f"error: {error}\n")
         return ExitCode.ERROR
@@ -162,7 +166,7 @@ def main(
             f"error: the model gave no usable answer, so nothing was changed: {error}\n"
         )
         return ExitCode.ERROR
-    report = write_run_report(folder, result)
+    result = report.result
     if result.alert is not None:
         sys.stderr.write(
             f"error: run of {result.run_date.isoformat()} stopped: "
@@ -195,20 +199,16 @@ def _decisions(folder: Path, run_id: int | None) -> ExitCode:
     return ExitCode.COMPLETED
 
 
-def _real_model(env_file: Path) -> Model:
-    return AnthropicModel(read_settings(env_file).model())
-
-
-def _approve(folder: Path, draft_id: int) -> ExitCode:
-    """Approve one Draft at the time on the clock now: approval is a person's action."""
-    entry = approve(folder, draft_id, now())
+def _approve(folder: Path, draft_id: int, at: datetime) -> ExitCode:
+    """Approve one Draft at the time on the clock: approval is a person's action."""
+    entry = approve(folder, draft_id, at)
     sys.stdout.write(render_approved([entry]))
     return ExitCode.COMPLETED
 
 
-def _approve_all(folder: Path) -> ExitCode:
-    """Approve every queued Draft at the time on the clock now. Any refusal is an error."""
-    result = approve_all(folder, now())
+def _approve_all(folder: Path, at: datetime) -> ExitCode:
+    """Approve every queued Draft at the time on the clock. Any refusal is an error."""
+    result = approve_all(folder, at)
     if not result.approved and not result.refused:
         sys.stdout.write("The Approval queue is empty; nothing was approved.\n")
     sys.stdout.write(render_approved(result.approved))
@@ -217,22 +217,24 @@ def _approve_all(folder: Path) -> ExitCode:
     return ExitCode.ERROR if result.refused else ExitCode.COMPLETED
 
 
-def _edit(folder: Path, draft_id: int, body_file: Path | None) -> ExitCode:
+def _edit(
+    folder: Path, draft_id: int, body_file: Path | None, clock: Callable[[], datetime]
+) -> ExitCode:
     """Edit a queued Draft's body, read from a file or else standard input, at the time on the
-    clock now: editing is a person's action."""
+    clock once it is read: editing is a person's action."""
     try:
         body = sys.stdin.read() if body_file is None else body_file.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
         sys.stderr.write(f"error: cannot read the new body: {error}\n")
         return ExitCode.ERROR
-    sys.stdout.write(render_edited(edit_draft(folder, draft_id, body, now())))
+    sys.stdout.write(render_edited(edit_draft(folder, draft_id, body, clock())))
     return ExitCode.COMPLETED
 
 
-def _draft(folder: Path, handoff_id: int, guidance: str, model: Model) -> ExitCode:
-    """Draft from a Hand-off's Guidance at the time on the clock now: a person's action. A Draft
+def _draft(folder: Path, handoff_id: int, guidance: str, at: datetime, model: Model) -> ExitCode:
+    """Draft from a Hand-off's Guidance at the time on the clock: a person's action. A Draft
     that fails its checks is not queued, and ends with the warning code."""
-    result = draft_from_handoff(folder, handoff_id, guidance, now(), model)
+    result = draft_from_handoff(folder, handoff_id, guidance, at, model)
     sys.stdout.write(render_guidance_draft(handoff_id, result))
     return ExitCode.WARNING if result.draft.status is DraftStatus.FAILED else ExitCode.COMPLETED
 

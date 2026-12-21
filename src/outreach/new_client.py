@@ -53,9 +53,9 @@ from outreach.client_files import (
 )
 from outreach.client_setup import SetupColumn, SetupIdentity, SetupRules
 from outreach.clients_folder import ListedClient, list_clients, require_clients_folder
+from outreach.lock import changing_files
 from outreach.model import Model, Usage
 from outreach.roles import read_brief
-from outreach.simulation import changing_files
 
 
 class NewClientPart(StrEnum):

@@ -1,6 +1,6 @@
 """The command line: `outreach run <client> <run date>` and `outreach queue <client>`."""
 
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
@@ -9,9 +9,11 @@ from outreach import approve_all, list_handoffs, list_queue, list_runs
 from outreach.cli import ExitCode, main
 from outreach.model import Role
 from tests.answer_key import answer_day_2
-from tests.conftest import ELIGIBLE, FIRST_EMAIL
+from tests.conftest import ELIGIBLE, FIRST_EMAIL, day_1_model
 from tests.fakes.model import FakeModel
+from tests.test_simulation_api import CLIENT, SIMULATION, serve
 
+B01 = "sales@gcprestige.example"
 B02 = "hello@northsidefinance.example"
 
 
@@ -481,3 +483,32 @@ def test_handoffs_and_queue_show_what_a_reply_asked_and_what_its_draft_answers(
         "Answers: What Perfect Score does for declined customers; How quickly they can be seen"
         in waiting
     )
+
+
+# --- While a run from the command line is going ----------------------------------------------
+
+
+def test_while_a_command_line_run_is_going_the_dashboard_shows_it_and_refuses_a_save_or_a_run(
+    clients_dir: Path, model: FakeModel
+) -> None:
+    folder = clients_dir / "perfect-score"
+    fact_sheet = (folder / "fact-sheet.csv").read_text(encoding="utf-8")
+    seen: list[object] = []
+    with serve(folder, day_1_model()) as dashboard:
+
+        def from_the_dashboard() -> None:
+            seen.append(dashboard.get(SIMULATION).json()["running"])
+            for path, body in (
+                (f"{CLIENT}/setup/text", {"part": "fact sheet", "text": fact_sheet}),
+                (f"{SIMULATION}/run-next", None),
+            ):
+                response = dashboard.post(path, json=body)
+                seen.append((response.status_code, response.json() if response.content else None))
+
+        model.script(Role.DECIDER, ELIGIBLE, matching=B01, doing=from_the_dashboard)
+        status = run(clients_dir, "perfect-score", "2026-12-21", model=model)
+
+    going = {"detail": "The run of 2026-12-21 is still going; wait until it ends"}
+    assert seen == ["2026-12-21", (409, going), (409, going)]
+    assert status == ExitCode.COMPLETED
+    assert [logged.run_date for logged in list_runs(folder)] == [date(2026, 12, 21)]

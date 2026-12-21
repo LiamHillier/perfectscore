@@ -35,7 +35,6 @@ from outreach import (
     ENV_FILE,
     FORMATS,
     PROJECT_ROOT,
-    AnthropicModel,
     ApproveAllResult,
     ClientFolderError,
     ClientNameError,
@@ -142,14 +141,14 @@ def get_settings(request: Request) -> Settings:
 def get_model(settings: Annotated[Settings, Depends(get_settings)]) -> Model:
     """The real model, set up from the environment file. Tests override this dependency with a
     fake. Raises SettingsError when the file is missing or incomplete."""
-    return AnthropicModel(settings.model())
+    return settings.real_model()
 
 
 def get_brief_reader(settings: Annotated[Settings, Depends(get_settings)]) -> Model:
     """The real model for the Brief reader alone, set up from the environment file: a run's
     settings are not needed, nor are the Brief reader's for a run. Tests override this
     dependency with a fake. Raises SettingsError when its settings are missing or invalid."""
-    return AnthropicModel(settings.model((Role.BRIEF_READER,)))
+    return settings.real_model((Role.BRIEF_READER,))
 
 
 def get_handoff_opener(
