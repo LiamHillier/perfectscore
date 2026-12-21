@@ -484,8 +484,9 @@ so long as it names no time or day."""
 
 _REVIEWER_WITH_BUSINESS = """\
 The "business" data block is the business the email is written to, as the email's writer was
-given it. What the email says about that business, and how a Fact applies to it (such as that it
-is in a place a Fact names), is supported if that block and a Fact support it."""
+given it. A claim about {name} that turns on that business, such as that {name} covers where it
+is, is supported if that block and a Fact together support it. What the email says about the
+business itself, or about the people it deals with, is not a claim about {name}."""
 
 _REVIEWER_WITH_GUIDANCE = """\
 A person at {name} has also answered what the "guidance" data block lists, in their own words.
@@ -510,7 +511,7 @@ def review_draft(
     instructions = _REVIEWER.format(name=identity.name, sign_off=identity.sign_off)
     data = [DataBlock("fact sheet", _fact_sheet(facts))]
     if business is not None:
-        instructions += "\n\n" + _REVIEWER_WITH_BUSINESS
+        instructions += "\n\n" + _REVIEWER_WITH_BUSINESS.format(name=identity.name)
         data.append(DataBlock("business", _as_json(business)))
     if guidance:
         instructions += "\n\n" + _REVIEWER_WITH_GUIDANCE.format(name=identity.name)
