@@ -1,6 +1,7 @@
 """The command line for answering a Hand-off with Guidance: `draft`, and how `queue`, `handoffs`
 and `runs` show it."""
 
+from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from outreach import (
     draft_from_handoff,
     list_handoffs,
     list_queue,
+    now,
     run_day,
 )
 from outreach.cli import ExitCode, main
@@ -40,7 +42,12 @@ PROMISE: dict[str, object] = {
 }
 
 
-def outreach(clients_dir: Path, *args: str, model: FakeModel | None = None) -> int:
+def outreach(
+    clients_dir: Path,
+    *args: str,
+    model: FakeModel | None = None,
+    clock: Callable[[], datetime] = now,
+) -> int:
     """Run a command for the Perfect Score copy. Without a model there are no model settings, so
     a test can never reach the real model."""
     command, *rest = args
@@ -49,6 +56,7 @@ def outreach(clients_dir: Path, *args: str, model: FakeModel | None = None) -> i
         [command, "perfect-score", *rest, "--clients", str(clients_dir)],
         model=model,
         env_file=no_env_file,
+        clock=clock,
     )
 
 
@@ -70,16 +78,21 @@ def test_draft_writes_a_draft_from_the_guidance_at_the_time_on_the_clock(
     [waiting] = [draft for draft in list_queue(folder) if draft.thread == "B-01"]
     model.script(Role.WRITER, ANSWER, matching=GUIDANCE)
     capsys.readouterr()
-    before = datetime.now().astimezone()
 
-    status = outreach(clients_dir, "draft", str(fees.id), "--guidance", GUIDANCE, model=model)
+    status = outreach(
+        clients_dir,
+        "draft",
+        str(fees.id),
+        "--guidance",
+        GUIDANCE,
+        model=model,
+        clock=lambda: DRAFTED_AT,
+    )
 
-    after = datetime.now().astimezone()
     out = capsys.readouterr().out
     [new] = [draft for draft in list_queue(folder) if draft.thread == "B-01"]
     assert status == ExitCode.COMPLETED
-    assert new.written_at is not None
-    assert before <= new.written_at <= after
+    assert new.written_at == DRAFTED_AT
     assert f"Draft {new.id}" in out
     assert f"Hand-off {fees.id}" in out
     assert f"Draft {waiting.id}" in out

@@ -12,30 +12,34 @@ import pytest
 from outreach import (
     ClientFolderError,
     Identity,
+    InboxFile,
+    NewInboxFile,
     Outcome,
     RefusedError,
     SetupColumn,
     SetupIdentity,
     SetupPart,
     Skill,
+    add_inbox_days,
     approve_all,
     list_run_decisions,
     read_setup,
     run_day,
-    run_next_date,
     save_file_text,
     save_identity,
+    save_inbox_date,
     save_rules,
     save_skill,
 )
+from outreach.lock import Holding, hold
 from tests.conftest import CLIENTS
-from tests.fakes.held import HeldModel, Running
 from tests.fakes.model import FakeModel
 from tests.made_up_client import make_tidewater
 
 COMMITTED = CLIENTS / "perfect-score"
 DAY_1 = date(2026, 12, 21)
 DAY_2 = date(2026, 12, 22)
+DAY_3 = date(2026, 12, 23)
 #: Day 1's Drafts are approved the afternoon they are drafted, Brisbane time.
 APPROVED_AT = datetime(2026, 12, 21, 14, 0, tzinfo=timezone(timedelta(hours=10)))
 
@@ -311,40 +315,39 @@ def test_saving_touches_none_of_what_runs_and_approvals_wrote(
     assert not [name for name in _files(perfect_score) if name.endswith(".saving")]
 
 
-# --- While a run is going ---------------------------------------------------------------------
+# --- While the Client is held -----------------------------------------------------------------
 
 
-def test_while_a_run_is_going_every_save_is_refused_and_changes_no_file(
-    perfect_score: Path, model: FakeModel
+def test_while_the_client_is_held_every_save_is_refused_and_changes_no_file(
+    perfect_score: Path,
 ) -> None:
     setup = read_setup(perfect_score)
     rules, identity, skill = setup.rules, setup.identity, setup.skill
     assert rules is not None
     assert identity is not None
     assert skill is not None
+    fact_sheet = (perfect_score / "fact-sheet.csv").read_text(encoding="utf-8")
+    replies = "thread,received_at,message\n"
+    saves: list[Callable[[], None]] = [
+        lambda: save_rules(perfect_score, rules),
+        lambda: save_identity(perfect_score, SetupIdentity(**identity.model_dump())),
+        lambda: save_skill(perfect_score, skill),
+        lambda: save_file_text(perfect_score, SetupPart.FACT_SHEET, fact_sheet),
+        lambda: save_inbox_date(perfect_score, DAY_3, {InboxFile.REPLIES: replies}),
+        lambda: add_inbox_days(perfect_score, [NewInboxFile(DAY_3, InboxFile.REPLIES, replies)]),
+    ]
     before = _files(perfect_score)
-    held = HeldModel(model)
-    running = Running(lambda: run_next_date(perfect_score, held))
-    held.wait_until_asked()
 
-    try:
-        saves: list[Callable[[], None]] = [
-            lambda: save_rules(perfect_score, rules),
-            lambda: save_identity(perfect_score, SetupIdentity(**identity.model_dump())),
-            lambda: save_skill(perfect_score, skill),
-        ]
+    with hold(perfect_score, Holding.RUN) as held:
+        held.run(DAY_1)
         for save in saves:
             with pytest.raises(RefusedError) as refused:
                 save()
             assert refused.value.reason == (
                 "The run of 2026-12-21 is still going; wait until it ends"
             )
-        own_files = {name: _files(perfect_score)[name] for name in before}
-    finally:
-        held.let_go()
-    running.result()
 
-    assert own_files == before
+    assert _files(perfect_score) == before
     save_rules(perfect_score, rules)
 
 

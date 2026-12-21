@@ -13,7 +13,6 @@ from outreach import read_setup, run_day
 from outreach.model import Role
 from tests.answer_key import answer_day_2, asked, question
 from tests.conftest import FIRST_EMAIL
-from tests.fakes.held import HeldModel, Running
 from tests.fakes.model import FakeModel
 from tests.test_simulation_api import serve
 
@@ -81,27 +80,6 @@ def test_a_change_to_a_date_already_run_is_refused(
     assert response.status_code == 409
     assert response.json() == {"detail": "Already run: Start over first"}
     assert (perfect_score / "inbox" / "2026-12-21" / "prospects.csv").is_file()
-
-
-def test_every_save_is_refused_while_a_run_is_going(perfect_score: Path, model: FakeModel) -> None:
-    held = HeldModel(model)
-    with serve(perfect_score, held) as api:
-        going = Running(lambda: api.post(f"{CLIENT}/simulation/run-next"))
-        held.wait_until_asked()
-        try:
-            for path, body in (
-                ("text", {"part": "fact sheet", "text": "fact,detail\nWho we are,Us.\n"}),
-                ("text", {"part": "do-not-contact list", "text": "email_domain\nus.example\n"}),
-                ("inbox/2026-12-23", {"files": {"replies": "thread,received_at,message\n"}}),
-            ):
-                refused = api.post(f"{SETUP}/{path}", json=body)
-                assert refused.status_code == 409
-                assert refused.json() == {
-                    "detail": "The run of 2026-12-21 is still going; wait until it ends"
-                }
-        finally:
-            held.let_go()
-        assert going.result().json()["status"] == "completed"
 
 
 # --- A third day, added on the API and run from the simulation --------------------------------

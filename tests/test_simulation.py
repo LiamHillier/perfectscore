@@ -12,7 +12,6 @@ from outreach import (
     Outcome,
     RefusedError,
     RunStatus,
-    Simulation,
     approve_all,
     list_outbox,
     list_queue,
@@ -20,15 +19,16 @@ from outreach import (
     list_threads,
     read_simulation,
     run_again_without_fact_sheet,
+    run_and_report,
     run_day,
     run_next_date,
     start_over,
 )
 from outreach.client import MOVED_ASIDE
+from outreach.lock import Holding, hold
 from outreach.model import Role
 from tests.answer_key import answer_day_2
-from tests.conftest import FIRST_EMAIL
-from tests.fakes.held import HeldModel, Running
+from tests.conftest import ELIGIBLE, FIRST_EMAIL
 from tests.fakes.model import FakeModel
 from tests.made_up_client import DAY_1 as TIDEWATER_DAY_1
 from tests.made_up_client import DAY_2 as TIDEWATER_DAY_2
@@ -37,6 +37,8 @@ from tests.test_scenario import everything_remembered
 
 DAY_1 = date(2026, 12, 21)
 DAY_2 = date(2026, 12, 22)
+#: Day 1's first Prospect, B-01.
+B01 = "sales@gcprestige.example"
 APPROVED_AT = datetime(2026, 12, 21, 8, 30, tzinfo=timezone(timedelta(hours=10)))
 
 
@@ -333,19 +335,37 @@ def test_the_second_clients_two_days_run_the_same_way(tmp_path: Path) -> None:
     assert read_simulation(tidewater).next_date == TIDEWATER_DAY_1
 
 
-# --- One run at a time -----------------------------------------------------------------------
+# --- Holding the Client ----------------------------------------------------------------------
 
 
-def test_while_a_run_is_going_it_is_named_and_a_second_run_or_start_over_is_refused(
+def test_a_run_holds_the_client_until_it_ends_naming_its_date(
     perfect_score: Path, model: FakeModel
 ) -> None:
-    held = HeldModel(model)
-    first = Running(lambda: run_next_date(perfect_score, held))
-    held.wait_until_asked()
+    seen: list[object] = []
 
-    try:
-        assert read_simulation(perfect_score).running == DAY_1
+    def meanwhile() -> None:
+        seen.append(read_simulation(perfect_score).running)
+        with pytest.raises(RefusedError) as refused:
+            start_over(perfect_score)
+        seen.append(refused.value.reason)
+
+    model.script(Role.DECIDER, ELIGIBLE, matching=B01, doing=meanwhile)
+
+    result = run_next_date(perfect_score, model)
+
+    assert seen == [DAY_1, "The run of 2026-12-21 is still going; wait until it ends"]
+    assert result.status is RunStatus.COMPLETED
+    assert read_simulation(perfect_score).running is None
+
+
+def test_while_the_client_is_held_no_run_or_start_over_begins(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    before = every_file(perfect_score)
+
+    with hold(perfect_score, Holding.CHANGE):
         for action in (
+            lambda: run_and_report(perfect_score, DAY_1, model),
             lambda: run_next_date(perfect_score, model),
             lambda: run_again_without_fact_sheet(perfect_score),
             lambda: start_over(perfect_score),
@@ -353,17 +373,11 @@ def test_while_a_run_is_going_it_is_named_and_a_second_run_or_start_over_is_refu
             with pytest.raises(RefusedError) as refused:
                 action()
             assert refused.value.reason == (
-                "The run of 2026-12-21 is still going; wait until it ends"
+                "Saving a change to the Client's files is still going; wait until it ends"
             )
-    finally:
-        held.let_go()
-    result = first.result()
 
-    assert (result.run_date, result.status) == (DAY_1, RunStatus.COMPLETED)
-    assert [run.run_date for run in list_runs(perfect_score)] == [DAY_1]
-    assert read_simulation(perfect_score) == Simulation(
-        dates=(DAY_1, DAY_2), next_date=DAY_2, running=None
-    )
+    assert every_file(perfect_score) == before
+    assert model.requests == []
 
 
 def test_a_run_that_raises_lets_the_next_one_start(both_days: Path, model: FakeModel) -> None:

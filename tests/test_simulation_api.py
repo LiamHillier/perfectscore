@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 from outreach import HandOffOpener, Model, approve_all, list_runs, run_day
 from outreach.api import Clock, create_app, get_clock, get_handoff_opener, get_model
 from tests.answer_key import answer_day_2
-from tests.fakes.held import HeldModel, Running
 from tests.fakes.model import FakeModel
 
 DAY_1 = date(2026, 12, 21)
@@ -126,27 +125,6 @@ def test_start_over_clears_the_runs_and_the_outbox_and_leaves_the_clients_files_
     assert api.get(f"{CLIENT}/runs").json()["runs"] == []
     assert api.get(f"{CLIENT}/outbox").json() == []
     assert api.get(SIMULATION).json()["next_date"] == "2026-12-21"
-
-
-def test_while_a_run_is_going_it_is_named_and_another_run_or_start_over_is_refused(
-    perfect_score: Path, model: FakeModel
-) -> None:
-    held = HeldModel(model)
-    with serve(perfect_score, held) as api:
-        first = Running(lambda: api.post(f"{SIMULATION}/run-next"))
-        held.wait_until_asked()
-        try:
-            assert api.get(SIMULATION).json()["running"] == "2026-12-21"
-            for action in ("run-next", "run-again-without-fact-sheet", "start-over"):
-                refused = api.post(f"{SIMULATION}/{action}")
-                assert refused.status_code == 409
-                assert refused.json() == {
-                    "detail": "The run of 2026-12-21 is still going; wait until it ends"
-                }
-        finally:
-            held.let_go()
-        assert first.result().json()["status"] == "completed"
-        assert api.get(SIMULATION).json()["running"] is None
 
 
 def test_with_no_model_settings_a_run_is_refused_with_the_reason_and_nothing_changes(
