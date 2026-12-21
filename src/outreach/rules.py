@@ -324,13 +324,15 @@ def logged_contact_refusal(
 
 
 def stop_keyword(message: str, keywords: Sequence[str]) -> str | None:
-    """The first of the Client's Stop keywords a reply holds, as the rules file spells it;
-    None if it holds none.
+    """The first of the Client's Stop keywords a reply holds in its sender's own words (see
+    :func:`own_words`), as the rules file spells it; None if it holds none. A keyword in text
+    the reply quotes, such as the unsubscribe line of the Client's own email, is not the
+    sender's asking.
 
     A keyword matches as whole words, ignoring case, however the spaces between its words
     fall, with a curly apostrophe matching a straight one.
     """
-    text = _plain(message)
+    text = _plain(own_words(message))
     for keyword in keywords:
         if re.search(rf"(?<!\w){re.escape(_plain(keyword))}(?!\w)", text):
             return keyword
@@ -339,6 +341,57 @@ def stop_keyword(message: str, keywords: Sequence[str]) -> str | None:
 
 def _plain(text: str) -> str:
     return " ".join(text.replace("\u2019", "'").replace("\u2018", "'").casefold().split())
+
+
+#: The header a mail program writes over the text it quotes, such as "On Mon, 21 Dec 2026 at
+#: 16:30, Perfect Score <hello@perfectscore.example> wrote:".
+_QUOTE_HEADER = re.compile(r"On\s.*,.*\swrote:", re.IGNORECASE)
+#: The line Outlook writes over the whole message a reply quotes.
+_ORIGINAL_MESSAGE = re.compile(r"-{2,}\s*Original Message\s*-{2,}", re.IGNORECASE)
+#: The first two lines of the header block Outlook writes over the message a reply quotes, as
+#: plain text gives them, sometimes starred.
+_OUTLOOK_FROM = re.compile(r"\*?From:\*?\s.*", re.IGNORECASE)
+_OUTLOOK_SENT = re.compile(r"\*?(Sent|Date):\*?\s.*", re.IGNORECASE)
+#: A line of underscores or dashes, as Outlook draws over its header block.
+_RULE_LINE = re.compile(r"_{3,}|-{3,}")
+
+
+def own_words(message: str) -> str:
+    """The sender's own words in a reply: its message without the text it quotes.
+
+    Left out are every line starting with ">", as mail programs mark a quoted line; each quote
+    header line, "On <date>, <someone> wrote:" (such as "On Mon, 21 Dec 2026 at 16:30, Perfect
+    Score <hello@...> wrote:"), even when the mail program wrapped it onto a second line; and
+    everything from an Outlook-style header to the end of the message: a "-----Original
+    Message-----" line, or a "From:" line followed by a "Sent:" (or "Date:") line, with a line of
+    underscores or dashes just above it. Everything else is the sender's own and kept as
+    written, above a quote or below it.
+    """
+    lines = message.splitlines()
+    kept: list[str] = []
+    index = 0
+    while index < len(lines):
+        line = lines[index].strip()
+        following = lines[index + 1].strip() if index + 1 < len(lines) else ""
+        if _ORIGINAL_MESSAGE.fullmatch(line) or (
+            _OUTLOOK_FROM.fullmatch(line) and _OUTLOOK_SENT.fullmatch(following)
+        ):
+            while kept and not kept[-1].strip():
+                kept.pop()
+            if kept and _RULE_LINE.fullmatch(kept[-1].strip()):
+                kept.pop()
+            break
+        if line.startswith(">") or _QUOTE_HEADER.fullmatch(line):
+            index += 1
+        elif _QUOTE_HEADER.fullmatch(f"{line} {following}") and not (
+            following.startswith(">") or _QUOTE_HEADER.fullmatch(following)
+        ):
+            # A header the mail program wrapped, ending "... wrote:" on the line after.
+            index += 2
+        else:
+            kept.append(lines[index])
+            index += 1
+    return "\n".join(kept).strip()
 
 
 def closure(

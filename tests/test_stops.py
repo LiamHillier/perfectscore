@@ -43,6 +43,15 @@ RATHER_NOT = "We'd rather not hear from you again, thanks."
 DAY_1_DRAFTED = ["B-01", "B-02", "B-03", "B-04", "B-09", "B-14"]
 #: A later reply from a Business that has already stopped.
 CHANGED_MIND = "We've changed our minds. Please do get in touch again."
+#: The Client's own first email, quoted below a reply as Gmail quotes it: its unsubscribe line
+#: holds the Stop keyword "remove me".
+GMAIL_QUOTE = (
+    "On Mon, 21 Dec 2026 at 16:30, Perfect Score <hello@perfectscore.example> wrote:\n"
+    "> Hello,\n"
+    "> I'm writing from Perfect Score, a credit repair business.\n"
+    '> If you would rather not hear from us, reply "remove me" and we will not contact you '
+    "again."
+)
 
 
 def add_reply(
@@ -54,7 +63,8 @@ def add_reply(
     if not replies.exists():
         replies.write_text("thread,received_at,message\n", encoding="utf-8")
     quoted = message.replace('"', '""')
-    with replies.open("a", encoding="utf-8") as file:
+    # Each line ending as given, so a message of several lines is read as written here.
+    with replies.open("a", encoding="utf-8", newline="\n") as file:
         file.write(f'{thread},{received_at},"{quoted}"\n')
 
 
@@ -302,6 +312,9 @@ def test_no_command_lifts_a_stop(perfect_score: Path, model: FakeModel) -> None:
         ("Please remove members' details", None),
         ("I unsubscribed last week", None),
         ("Happy to chat. Can someone call me Tuesday?", None),
+        (f"Yes please, we DO want to hear more.\n\n{GMAIL_QUOTE}", None),
+        (f"Please remove me.\n\n{GMAIL_QUOTE}", "remove me"),
+        (f"{GMAIL_QUOTE}\n\nUnsubscribe us, thanks.", "unsubscribe"),
     ],
 )
 def test_a_stop_keyword_matches_whole_words_ignoring_case_spacing_and_curly_apostrophes(
