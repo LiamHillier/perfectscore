@@ -7,6 +7,7 @@ for the Brief reader), so the default test run skips them. Run them with
 """
 
 import logging
+import re
 import shutil
 from datetime import date, datetime
 from pathlib import Path
@@ -194,6 +195,10 @@ def test_day_2_queues_four_drafts_and_opens_two_hand_offs(day_2: tuple[Path, Run
 #: B-16 are skipped too, but by the Guarantees, which are code and never Field rules.
 SKIPPED_BY_FIELD_RULES = {"B-05", "B-06", "B-07", "B-08", "B-11", "B-12"}
 PASSED_BY_FIELD_RULES = {f"B-{n:02}" for n in range(1, 17)} - SKIPPED_BY_FIELD_RULES
+#: A Hand-off topic that catches whatever the Fact sheet does not answer. A question the Fact
+#: sheet does not answer goes to a person anyway, and such a topic sends one it does answer to a
+#: person too: B-03's question about a guarantee, on a rehearsal's real run.
+CATCH_ALL = re.compile(r"\b(anything|everything|else)\b|fact sheet", re.IGNORECASE)
 
 
 def test_the_brief_readers_proposal_validates_and_its_field_rules_skip_as_the_answer_key_says(
@@ -208,6 +213,7 @@ def test_the_brief_readers_proposal_validates_and_its_field_rules_skip_as_the_an
 
     logging.getLogger(__name__).info("Brief reader: %s, %s", proposal.usage, proposal.rules)
     assert proposal.problems == ()
+    assert [topic for topic in proposal.rules.handoff_topics if CATCH_ALL.search(topic)] == []
     clients = tmp_path / "clients"
     clients.mkdir()
     create_client(clients, made_from("from-the-brief", proposal))

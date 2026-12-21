@@ -157,7 +157,7 @@ def first_email(
     written = write_first_email(
         model, client.skill.body, client.identity, facts, prospect, guidance
     )
-    text, checks = _checked(model, client, facts, written.body, guidance)
+    text, checks = _checked(model, client, facts, written.body, guidance, prospect.fields_shown)
     return FirstEmail(
         prospect=prospect,
         subject=client.identity.first_email_subject,
@@ -179,14 +179,17 @@ def _checked(
     facts: Mapping[str, str],
     body: str,
     guidance: Sequence[GuidanceOn] = (),
+    business: Mapping[str, str] | None = None,
 ) -> tuple[str, tuple[CheckResult, ...]]:
     """A Draft's full text, the Writer's body with the unsubscribe line appended by code, and
     every check's result: the code checks, which Guidance cannot switch off, then the
-    Reviewer's verdict against the Facts and any Guidance it was written from. The Reviewer is
-    not asked about a Draft a code check failed."""
+    Reviewer's verdict against the Facts, any Guidance it was written from and, for a first
+    email, the business it is written to as the Writer saw it. The Reviewer is not asked about a
+    Draft a code check failed."""
     text, checks = client.draft_standard.finish(body)
     if all(check.passed for check in checks):
-        checks = (*checks, review_draft(model, client.identity, facts, text, guidance))
+        review = review_draft(model, client.identity, facts, text, guidance, business)
+        checks = (*checks, review)
     return text, checks
 
 

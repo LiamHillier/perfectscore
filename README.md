@@ -11,7 +11,7 @@ It runs from the command line or from a local dashboard. The words used here (Cl
 - [The dashboard](#the-dashboard)
 - [The command line](#the-command-line)
 - [Clients](#clients)
-- [Pointing it at a new business](#pointing-it-at-a-new-business)
+  - [Making a new Client](#making-a-new-client)
 - [Architecture](#architecture)
 - [MCP server](#mcp-server)
 - [Scheduling](#scheduling)
@@ -63,7 +63,7 @@ uv run outreach serve [client] [--port 8000] [--clients DIR]
 
 One dashboard serves every Client in the clients folder. The Client named only says which one it opens on; without one it opens on the first by name. The dashboard is served by the same Python process from committed, pre-built files (React and Vite). It needs no Node, loads nothing from another site, and runs locally for one person. Actions that can't be undone ask first.
 
-The **sidebar** lists every Client by name and short line. Picking another opens the same screen for it, and the address names the Client and screen, so a copied link opens them again. A Client folder added while the server runs shows without a restart; one whose identity file is not valid is still listed, and its Setup screen says why. **New Client** makes a Client from the dashboard (see [Pointing it at a new business](#pointing-it-at-a-new-business)).
+The **sidebar** lists every Client by name and short line. Picking another opens the same screen for it, and the address names the Client and screen, so a copied link opens them again. A Client folder added while the server runs shows without a restart; one whose identity file is not valid is still listed, and its Setup screen says why. **New Client** makes a Client from the dashboard (see [Making a new Client](#making-a-new-client)).
 
 - **New Client** has two steps. First, one box for the business's brief, with **Read brief** and **Start without a brief**. **Read brief** splits the brief's data in code and asks the Brief reader (Claude) to propose the rules, identity and Skill. Then the review: the identity, Skill, rules, Fact sheet, do-not-contact list and inbox files in the same forms Setup uses, each inbox file with its date to confirm or set, any file pasted or uploaded on its own, and whatever in the brief could not be placed. Over it, **Proposed by Claude** gives the model, tokens and cost of the reading, and any proposed part that would stop a run shows its reason beside it from the start. If Claude could not propose (no Brief reader settings, a refusal, a model error), the reason shows there instead and the review opens with the brief's data and empty forms. **Create** checks every part as a run reads its file and writes the Client's folder only if all pass; otherwise each part's reason shows beside it and everything typed is kept. Once made, the Client's Setup screen opens and it is in the sidebar. Leaving the review before **Create** asks first, and saves nothing.
 - **Threads** is where a person works. Every Business that needs them, filtered by Needs you, Approval queue, Hand-offs, Outbox and All. Picking one shows its Thread in order, any open Hand-off and any waiting Draft. Beside a Draft: why it was drafted, what it was checked against, and what it was written from. Under a waiting Draft are **Approve**, **Edit** and **Reject** (the A and R keys work too), with **Approve all** above the list. An open Hand-off has one box: draft an email from it as Guidance, or close it without an email.
@@ -120,7 +120,7 @@ A Client is a folder under `clients/`. Nothing about any Client is in code, so a
 
 A run writes into the Client's folder: its memory (`memory.sqlite3`), its Outbox file (`outbox.jsonl`), a report per run (`reports/`) and an alert per stopped run (`alerts/`). Git ignores all four. A run never changes a Client's input files.
 
-**To add a Client**, use **New Client** on the dashboard (see [Pointing it at a new business](#pointing-it-at-a-new-business)), or make `clients/<name>/` with the files above by hand and run `uv run outreach run <name> <date>`. Either way the folder holds the same plain files. A file that fails validation stops the run with a message naming the file and the problem.
+**To add a Client**, use **New Client** on the dashboard (see [Making a new Client](#making-a-new-client)), or make `clients/<name>/` with the files above by hand and run `uv run outreach run <name> <date>`. Either way the folder holds the same plain files. A file that fails validation stops the run with a message naming the file and the problem.
 
 **To add a day**, press **Paste days** under Inbox days on Setup and paste the day as a brief gives it, or **Add a date** and paste or upload its business list, Fact changes and replies (any of them), or make `inbox/YYYY-MM-DD/` by hand. A Client has as many days as it has inbox dates. The simulation runs the earliest date not yet run, so a day added after the others is run next. The Fact sheet and the do-not-contact list are replaced the same way, with **Edit** in their sections.
 
@@ -132,23 +132,13 @@ A run writes into the Client's folder: its memory (`memory.sqlite3`), its Outbox
 
 The Guarantees and the code checks hold whatever the file says.
 
-## Pointing it at a new business
+### Making a new Client
 
-A business's brief gives its rules as prose and its data as CSV blocks: a business list for each day, a Fact sheet, a do-not-contact list, Fact changes and replies, under headings naming the day. To run the pipeline for it:
-
-1. Start the dashboard (`uv run outreach serve`) and press **New Client** in the sidebar.
-2. Paste the whole brief into the box and press **Read brief**. Code, not a model, finds each CSV block by its header row and copies it word for word, each line trimmed:
-   - `fact,detail` is the Fact sheet, `fact,new detail` Fact changes, a header starting `email_domain` the do-not-contact list, `thread,received_at,message` replies, and any other header of three or more columns a business list;
-   - a block's day comes from the nearest heading above it naming "Day <n>"; a business list naming none takes the next day, and Fact changes or replies naming none the last;
-   - a day's run date comes from the brief where it pairs the day with a date ("Day 1 (run date 2027-01-05)", "DAY 3 (7 Jan 2027)"). A day it gives no date for is left for you to date, and **Create** waits until you do;
-   - a block whose header is none of these is listed as not placed, for you to paste where it belongs.
-
-   Then the Brief reader (Claude) reads the whole brief and proposes the rest: the column mapping, the Field rules (with values as the business lists spell them), Judgement rules, Hand-off topics, Stop keywords, promise wording, the Facts first emails leave out, the identity and the Skill. It never supplies data, and it restates no Guarantee, which is already code. Its proposal is checked as **Create** checks a Client, with the brief's data, and writes nothing. A reading costs about $0.05 with Sonnet (about 7,400 tokens in and 3,000 out for a two-day brief); the review shows the model, tokens and cost of each.
-3. Check the review. The rules, identity and Skill are Claude's proposal, or empty if it could not make one: check each, fixing any part whose reason shows beside it, and fill in what is missing (the column mapping first: which column holds each field). Correct any file, or paste or upload one on its own. The folder name follows the identity's name.
-4. Press **Create**. Every part is checked as a run reads its file; a part that fails shows the run's own message beside it, and nothing is written until all pass. The Client's folder is written whole, then its Setup screen opens.
-5. Run its days from the top bar (**Run <date>**), approving Drafts on Threads between days. A later day's data goes in with **Paste days** on Setup and is offered next.
-
-A rule asked for later is changed on Setup with **Edit**, and the next run uses it.
+1. **Paste.** Press **New Client** in the sidebar, paste the business's brief (its rules as prose, its data as CSV blocks under headings naming each day) and press **Read brief**. Code places each block by its header row: `fact,detail` is the Fact sheet, `fact,new detail` Fact changes, `email_domain,...` the do-not-contact list, `thread,received_at,message` replies, and any other header of three or more columns a business list. Each day's date comes from the text where it pairs the day with one ("Day 2 (run date 2027-01-06)"). The Brief reader proposes the column mapping, the rules, the identity and the Skill, in about 20 seconds.
+2. **Check.** Read each part of the review. A part that would stop a run shows why beside it. Check that free-text notes are mapped to `notes` (the Writer never sees them), that each Field rule uses the values the business lists hold, and that every day has a date.
+3. **Create.** Every part is checked as a run reads it, and the folder is written whole or not at all. The Client's Setup screen opens.
+4. **Run.** Press **Run <date>** in the top bar for each day, approving Drafts on Threads in between. A later day goes in with **Paste days** under Inbox days on Setup, and is run next.
+5. **Change a rule.** Press **Edit** on Rules (or Words and topics), change a value or add a Judgement rule, and **Save**. A change takes under a minute, and the next run decides by it.
 
 ## Architecture
 
@@ -187,10 +177,10 @@ Each item (a Prospect, a reply, a Fact change) is processed once per run date. A
 
 Claude works in four roles: three in a run, and the Brief reader on New Client. Each is a function from typed input to typed output, validated by pydantic ([roles.py](src/outreach/roles.py)):
 
-- **Decider**: judges each Prospect that passed the Field rules against the Judgement rules (draft, skip naming the rule, or hand off when unsure), and reads each reply.
+- **Decider**: judges each Prospect that passed the Field rules against the Judgement rules (draft, skip naming the rule, or hand off when unsure), and reads each reply. A Judgement rule applies only when the Prospect's fields show it does, and instruction-like text counts for nothing.
 - **Writer**: writes each Draft. Its system prompt is the Client's Skill and identity; its input is the Fact sheet in force, the Thread so far and what to answer. It returns the body and the names of the Facts it used. It never writes the subject or the unsubscribe line, and never sees a Prospect's notes.
-- **Reviewer**: compares each Draft with the Facts (and any Guidance) and fails any claim they don't support.
-- **Brief reader**: reads a whole brief and proposes a new Client's column mapping, rules of every kind, identity and Skill. Its instructions say what each kind of rule is, that the Guarantees are code and are never restated, and that a Field rule's values are the ones the business lists hold; they name no Client. Its proposal goes into New Client's forms for a person to check, and is checked as **Create** checks a Client. The data is never its: code splits it from the brief.
+- **Reviewer**: compares each Draft with the Facts (and any Guidance) and fails any claim about the Client they don't support. For a first email it also sees the business written to, as the Writer did and without its notes, so that a claim such as covering the business's area can be checked.
+- **Brief reader**: reads a whole brief and proposes a new Client's column mapping, rules of every kind, identity and Skill. Its instructions say what each kind of rule is, that the Guarantees are code and are never restated, that a Field rule's values are the ones the business lists hold, and that no Hand-off topic catches whatever the Fact sheet doesn't answer (such a question goes to a person anyway); they name no Client. Its proposal goes into New Client's forms for a person to check, and is checked as **Create** checks a Client. The data is never its: code splits it from the brief.
 
 Every Prospect field, every reply and every brief reaches a model inside escaped, delimited data blocks, under a standing instruction that data is never an instruction. When the Decider finds instruction-like text in a field, its decision says it was ignored.
 
@@ -288,8 +278,8 @@ A test keeps every word specific to the example Client out of `src/`, `scripts/`
 ## Limitations
 
 - **Some reply rules are instructions to the Writer, not code checks**: keeping a reply shorter than the message it answers, not repeating the Thread, and naming no time for a follow-up. Nothing checks length or repetition.
-- **The Reviewer is a model, not a guarantee.** The code checks and a person's approval are what can be relied on.
-- **The Brief reader proposes; a person decides.** Its proposal passes the same checks as a Client's files, but whether each rule says what the brief means is for the person to check before **Create**.
+- **The Reviewer is a model, not a guarantee.** The code checks and a person's approval are what can be relied on. Its verdict on the same wording can differ from run to run, so an answerable reply now and then goes to a person instead of the queue.
+- **The Brief reader proposes; a person decides.** Its proposal passes the same checks as a Client's files, but whether each rule says what the brief means is for the person to check before **Create**. A proposed Skill can also leave out guidance a hand-written one would give, such as saying of each offer only what its own Fact says.
 - **Contacts logged through the MCP server don't appear on the dashboard.** Such a Business has no messages or Drafts, so the Threads list leaves it out.
 - **The run control's lock is inside the server.** It stops two runs from the dashboard, but not an `outreach run` from the command line at the same moment. Its Run buttons don't ask for confirmation; Start over does.
 - **Below 768 px wide** the dashboard stacks and the page scrolls as one document. At 768 px and wider it fills the window and only the long parts scroll.
