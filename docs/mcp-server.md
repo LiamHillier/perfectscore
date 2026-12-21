@@ -1,6 +1,6 @@
 # Setting up the MCP server
 
-The partner outreach MCP server is a small [MCP](https://modelcontextprotocol.io) server over the same core as the command line and the dashboard. It lets a Claude agent (Claude Code, Claude Desktop, or any MCP client) record two things in a Client's memory: a contact made outside the pipeline, and a Hand-off for a person. It needs no API key (neither tool asks a model), and never sends anything.
+The partner outreach MCP server is a small [MCP](https://modelcontextprotocol.io) server over the same core as the command line and the dashboard. It lets a Claude agent (Claude Code, Claude Desktop, or any MCP client) read what the dashboard shows of a Client, and record two things in its memory: a contact made outside the pipeline, and a Hand-off for a person. It needs no API key (no tool asks a model), and never sends anything.
 
 It is served by the hosted app, beside the dashboard and over the same Clients, at:
 
@@ -21,14 +21,31 @@ https://perfectscore.pixeldev.com.au/mcp
 
 ## What it offers
 
-Every tool names the Client by its folder name (for example `perfect-score`), as the dashboard's address does.
+Every tool but `list_clients` names the Client by its folder name (for example `perfect-score`), as the dashboard's address does.
+
+Eight tools read, as the dashboard and the command line read, and change nothing. Each is marked read-only to the client (`readOnlyHint`).
+
+| Tool | Arguments | What it answers |
+|---|---|---|
+| `list_clients` | none | Every Client: the folder name the other tools take as `client`, and the name and short line its identity file gives. |
+| `list_threads` | `client` | One row per Business with a message, or a Draft waiting, in its Thread: where it stands (Claimed, Contacted or Suppressed), the Draft waiting for approval, its message count and latest message, and its open Hand-offs. |
+| `read_thread` | `client`, `thread` | One Thread whole: its messages, every Draft written for it with why, each of the Business's Prospects with what a run decided and why, its Hand-offs open and resolved, and the Stop that Suppressed it, if one did. A logged contact's Thread is its email domain. |
+| `list_approval_queue` | `client` | Every Draft waiting for approval, oldest first, with its text, the Facts it used and every check it was put through. |
+| `list_hand_offs` | `client` | The open Hand-offs, oldest first, each with why it came to a person and any Guidance given on it. |
+| `list_outbox` | `client` | Every approved email, in the order approved. |
+| `list_runs` | `client` | Every run: its number, date and status, any alert it stopped with, its counts by outcome, and each role's calls, tokens and cost. And what drafting from Guidance outside the runs cost. |
+| `list_run_decisions` | `client`, `run_id` (from `list_runs`) | One run's decisions: each item's outcome, the rule that decided it, and why in one line. |
+
+A list comes back as one object naming it, such as `{"threads": [...]}`, so an empty one reads as an empty list.
+
+Two tools record:
 
 | Tool | Arguments | What it does |
 |---|---|---|
 | `log_contact` | `client`, `email` (an address or just its domain), `business`, `summary` (one line) | Records a contact with a Business made outside the pipeline. The Business becomes Contacted, so no run ever drafts for it. Refused, with the reason, for a Business that is Suppressed, on the do-not-contact list, or already Claimed or Contacted. |
 | `create_hand_off` | `client`, `thread`, `summary` (one line); `business` only when no Business has that Thread yet | Opens a Hand-off on a Thread for a person to act on. It shows on the dashboard's Threads screen and in `outreach handoffs`. The other optional arguments (`cause`, `run_id`, `item_kind`, `item_id`, `draft_id`, `question`) are for the pipeline's own Hand-offs; an agent leaves them out. |
 
-Both go through the core's public interface, so the Guarantees hold. No tool approves a Draft or writes to the Outbox.
+Every tool goes through the core's public interface, so the Guarantees hold. No tool approves a Draft or writes to the Outbox: approving stays with a person, on the dashboard or the command line.
 
 ## Before you start: the login as a token
 
@@ -70,7 +87,7 @@ PowerShell:
 (Invoke-RestMethod https://perfectscore.pixeldev.com.au/mcp -Method Post -Headers @{Authorization = "Basic <token>"} -ContentType application/json -Body '{"jsonrpc":"2.0","id":1,"method":"tools/list"}').result.tools.name
 ```
 
-The answer names `log_contact` and `create_hand_off`. Anything else is in [Troubleshooting](#troubleshooting): `curl -i` shows the status code.
+The answer names the ten tools above. Anything else is in [Troubleshooting](#troubleshooting): `curl -i` shows the status code.
 
 ## 2. Add it to Claude Code
 
@@ -106,7 +123,7 @@ Check it:
 claude mcp list
 ```
 
-`partner-outreach` should show as connected. Inside Claude Code, `/mcp` lists it with its two tools.
+`partner-outreach` should show as connected. Inside Claude Code, `/mcp` lists it with its ten tools.
 
 ## 3. Add it to Claude Desktop
 
@@ -135,13 +152,23 @@ Claude Desktop reaches a server over HTTP with a password header through [mcp-re
 
    This is `npx mcp-remote <url> --header "Authorization: Basic <token>"`, written as mcp-remote recommends: the header's value comes from `env`, because Claude Desktop on Windows breaks an argument that holds a space.
 
-3. Quit Claude Desktop fully and open it again. The server's two tools appear in the chat's tools menu.
+3. Quit Claude Desktop fully and open it again. The server's tools appear in the chat's tools menu.
 
 If the server fails to start, give `npx`'s full path as `command`: find it with `where npx` (Windows) or `which npx` (macOS and Linux).
 
 ## 4. Use it
 
-Ask in plain words, naming the Client. For example:
+Ask in plain words, naming the Client. To read:
+
+> Using partner-outreach, what's waiting for approval for perfect-score?
+
+> Using partner-outreach, show me perfect-score's thread B-03, and why each of its Prospects was decided as it was.
+
+> Using partner-outreach, which of perfect-score's Hand-offs are open, and what does each need from me?
+
+> Using partner-outreach, how much did perfect-score's runs cost, by role?
+
+To record:
 
 > Using partner-outreach, log a contact for the perfect-score Client: Example Motors, sales@examplemotors.test. We met their sales manager at a trade show and gave them a brochure.
 
@@ -150,11 +177,9 @@ Ask in plain words, naming the Client. For example:
 Claude calls the tool and tells you what happened, or the reason it was refused (for example, the Business is already Contacted). What changed shows straight away:
 
 - A new Hand-off: on the dashboard's Threads screen, with the Hand-offs filter.
-- A logged contact: not on the dashboard (see [Limits](#limits)), but in its Thread, named by its email domain, which the command line shows inside the hosted app:
+- A logged contact: not on the dashboard (see [Limits](#limits)), but in its Thread, named by its email domain. Ask for it:
 
-  ```
-  ssh vultrserver 'docker exec $(docker ps -q -f name=perfectscore) outreach thread perfect-score examplemotors.test'
-  ```
+  > Using partner-outreach, show me perfect-score's thread examplemotors.test.
 
 ## 5. Optional: a run's own Hand-offs through the server
 
@@ -210,8 +235,8 @@ Check with the request in [step 1](#1-check-that-it-answers), using `curl -i` to
 
 ## Limits
 
-- The server has no login of its own. Hosted, the site's one username and password, which the proxy checks, is the only lock, and everyone who has it can use both tools on every Client.
-- Over HTTP each request is answered on its own: there are no sessions, and the server sends nothing unasked. Neither tool needs more.
-- A logged contact is not shown on the dashboard: its Business has no messages or Drafts, so the Threads list leaves it out. `outreach thread <client> <domain>` shows the Business as Contacted. The summary is kept in memory, but nothing shows it yet.
+- The server has no login of its own. Hosted, the site's one username and password, which the proxy checks, is the only lock, and everyone who has it can use every tool on every Client.
+- Over HTTP each request is answered on its own: there are no sessions, and the server sends nothing unasked. No tool needs more.
+- A logged contact is not shown on the dashboard: its Business has no messages or Drafts, so the Threads list leaves it out. `read_thread` with its email domain, or `outreach thread <client> <domain>`, shows the Business as Contacted. The summary is kept in memory, but nothing shows it yet.
 - A reply naming a logged contact's Thread goes to a person as a Hand-off, since the pipeline has no email in that Thread to answer in. A Stop in such a reply still Suppresses the Business.
 - For the same reason, drafting from Guidance is refused on a Hand-off about a logged contact's Thread; the person closes it with a note instead. On a Thread the pipeline has emailed in, Guidance on an agent's Hand-off drafts a reply as on any other Hand-off.

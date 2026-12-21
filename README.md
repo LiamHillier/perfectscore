@@ -269,7 +269,7 @@ The hold is an operating-system lock on a lock file beside the Client folder, `c
 
 ## MCP server
 
-The MCP server is a small adapter over the same core. It lets a Claude agent log a contact made outside the pipeline, or open a Hand-off, for a named Client. Both are subject to the Guarantees, and neither can approve a Draft or write to the Outbox. A run can also open its own Hand-offs through it.
+The MCP server is a small adapter over the same core. It lets a Claude agent read what the dashboard shows of a named Client (its Threads, the Approval queue, open Hand-offs, the Outbox and its runs), and log a contact made outside the pipeline or open a Hand-off. Every tool is subject to the Guarantees, and none can approve a Draft or write to the Outbox. A run can also open its own Hand-offs through it.
 
 `outreach serve` serves it over MCP's Streamable HTTP transport at `/mcp`, beside the dashboard and over the same Clients: hosted, at https://perfectscore.pixeldev.com.au/mcp, behind the site's password. `outreach-mcp` serves it over stdio, for an agent on the machine that holds the clients folder.
 
@@ -327,7 +327,7 @@ A test keeps every word specific to the example Client out of `src/`, `scripts/`
 - **The Reviewer is a model, not a guarantee.** The code checks and a person's approval are what can be relied on. Its verdict on the same wording can differ from run to run, so an answerable reply now and then goes to a person instead of the queue.
 - **The Brief reader proposes; a person decides.** Its proposal passes the same checks as a Client's files, but whether each rule says what the brief means is for the person to check before **Create**. A proposed Skill can also leave out guidance a hand-written one would give.
 - **One login for everyone, and it is the proxy's.** The app has no login of its own. Hosted, one username and password guards the whole site, the dashboard and the MCP server alike; everyone who has it can do everything, on every Client, and nothing records which person did what. Served locally, the dashboard and the MCP server have no login at all, so they listen only on this machine unless `--host` says otherwise.
-- **Contacts logged through the MCP server don't appear on the dashboard.** Such a Business has no messages or Drafts, so the Threads list leaves it out.
+- **Contacts logged through the MCP server don't appear on the dashboard.** Such a Business has no messages or Drafts, so the Threads list leaves it out. The MCP server's `read_thread` reads it by its email domain.
 - **The run control's Run buttons don't ask for confirmation**; Start over does.
 - **A Client is held by the operating system's file lock.** A Client folder on a network share, run from two machines at once, is held between them only if the share honours file locks.
 - **Below 768 px wide** the dashboard stacks and the page scrolls as one document. At 768 px and wider it fills the window and only the long parts scroll.

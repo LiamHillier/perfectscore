@@ -18,7 +18,7 @@ core while they last, so each is refused (409) while another is going, whether i
 here or by ``outreach run`` on the command line.
 
 ``/mcp`` is the MCP server (``outreach.mcp_server``) for the same clients folder, over MCP's
-Streamable HTTP transport, so an agent elsewhere reaches the same Clients through its two tools.
+Streamable HTTP transport, so an agent elsewhere reaches the same Clients through its tools.
 It answers requests made to this machine, or to the public host names the app is given.
 
 Everything else is the dashboard's built files (``dashboard/dist``), with any other path

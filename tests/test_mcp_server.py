@@ -19,6 +19,7 @@ from outreach import (
     read_thread,
 )
 from outreach.mcp_server import create_server
+from tests.test_mcp_reads import TOOLS
 
 NERANG = "dp@nerangmotors.example"
 NOW = datetime(2026, 12, 22, 14, 5, tzinfo=timezone(timedelta(hours=10)))
@@ -33,7 +34,7 @@ def started_over_stdio(clients_dir: Path) -> StdioServerParameters:
 
 
 @pytest.mark.anyio
-async def test_the_server_started_over_stdio_records_through_each_of_its_two_tools(
+async def test_the_server_started_over_stdio_records_through_each_of_its_two_recording_tools(
     clients_dir: Path, perfect_score: Path
 ) -> None:
     async with Client(started_over_stdio(clients_dir)) as client:
@@ -65,7 +66,7 @@ async def test_the_server_started_over_stdio_records_through_each_of_its_two_too
             },
         )
 
-    assert sorted(tool.name for tool in tools.tools) == ["create_hand_off", "log_contact"]
+    assert sorted(tool.name for tool in tools.tools) == TOOLS
     assert not logged.is_error
     assert not opened.is_error
     assert again.is_error

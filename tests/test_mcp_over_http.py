@@ -1,5 +1,5 @@
 """`outreach serve` serves the MCP server too, over MCP's Streamable HTTP transport at /mcp, so an
-agent elsewhere reaches the served Clients through the same two tools. It answers requests made
+agent elsewhere reaches the served Clients through the same tools. It answers requests made
 to this machine, and to the public host names serve is given; any other Host is refused, so no
 web page can reach it by pointing its own name at the machine."""
 
@@ -16,6 +16,7 @@ from mcp.client.streamable_http import streamable_http_client
 
 from outreach import BusinessState, list_outbox, read_thread
 from outreach.cli import main, server_config
+from tests.test_mcp_reads import TOOLS
 
 PUBLIC_HOST = "outreach.example.com"
 NERANG = "dp@nerangmotors.example"
@@ -73,7 +74,7 @@ async def test_an_agent_at_the_public_host_records_into_a_served_client_through_
             },
         )
 
-    assert sorted(tool.name for tool in tools.tools) == ["create_hand_off", "log_contact"]
+    assert sorted(tool.name for tool in tools.tools) == TOOLS
     assert not logged.is_error
     assert read_thread(perfect_score, "nerangmotors.example").business.state is (
         BusinessState.CONTACTED
@@ -87,7 +88,7 @@ async def test_an_agent_at_the_public_host_records_into_a_served_client_through_
 )
 async def test_the_mcp_server_always_answers_this_machine(clients_dir: Path, url: str) -> None:
     async with running(served_app(clients_dir)) as http:
-        assert await tools_at(url, http) == ["create_hand_off", "log_contact"]
+        assert await tools_at(url, http) == TOOLS
 
 
 #: The same refused request as an agent of each protocol era opens with.
@@ -135,7 +136,7 @@ async def test_the_public_hosts_are_read_from_the_environment_when_serve_is_not_
 
     async with running(served_app(clients_dir)) as http:
         for host in (PUBLIC_HOST, "other.example.com"):
-            assert await tools_at(f"https://{host}/mcp", http) == ["create_hand_off", "log_contact"]
+            assert await tools_at(f"https://{host}/mcp", http) == TOOLS
 
     async with running(served_app(clients_dir, "--public-hosts", "only.example.com")) as http:
         refused = await http.post(
