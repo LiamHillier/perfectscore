@@ -1016,20 +1016,6 @@ export interface components {
          */
         HandOffStatus: "open" | "resolved";
         /**
-         * Identity
-         * @description How the Client appears in every email, from its identity file, every line checked as a
-         *     run reads it. The lines as a person edits them, before they are checked, are
-         *     ``SetupIdentity``.
-         */
-        Identity: {
-            name: components["schemas"]["_Text"];
-            sender_name: components["schemas"]["_Text"];
-            sign_off: components["schemas"]["_Text"];
-            unsubscribe_line: components["schemas"]["_Text"];
-            first_email_subject: components["schemas"]["_Text"];
-            tagline?: components["schemas"]["_Text"] | null;
-        };
-        /**
          * InboxDateFiles
          * @description The files of an inbox date to change: text replaces a file whole, null removes it. A file
          *     not named is kept.
@@ -1456,11 +1442,12 @@ export interface components {
         RunStatus: "completed" | "completed with deferred items" | "stopped";
         /**
          * Setup
-         * @description What the pipeline works from for one Client, as its folder holds it now. A part is None
-         *     when its file fails validation; ``problems`` says why.
+         * @description What the pipeline works from for one Client, as its folder holds it now, each part in the
+         *     shape a person edits it in, so it can be saved as it is. A part is None when its file fails
+         *     validation; ``problems`` says why.
          */
         Setup: {
-            identity: components["schemas"]["Identity"] | null;
+            identity: components["schemas"]["SetupIdentity"] | null;
             skill: components["schemas"]["Skill"] | null;
             rules: components["schemas"]["SetupRules"] | null;
             /** Guarantees */
@@ -1807,7 +1794,6 @@ export interface components {
          * @enum {string}
          */
         ValueKind: "list" | "one" | "none";
-        _Text: string;
     };
     responses: never;
     parameters: never;

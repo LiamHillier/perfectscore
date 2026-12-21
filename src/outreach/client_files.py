@@ -1,5 +1,4 @@
-"""Writing a Client's own files: each file's text, with the comments that explain it, and the one
-checked way any of them changes.
+"""The one checked way a Client's own files change: from Setup, and as New Client makes a Client.
 
 A Client's own files are what a person writes and a run reads: its identity, Skill, rules, Fact
 sheet, do-not-contact list and inbox dates. Every change to them, from Setup or from Create, is
@@ -11,16 +10,29 @@ refused while a run of the Client is going. No change touches memory, the Outbox
 reports, so a change takes effect from the next run and every run's record stays as it was.
 """
 
-import re
 import shutil
 import tempfile
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-from outreach.client import (
+from outreach.client_setup import SetupPart
+from outreach.csv_files import (
+    InboxFile,
+    NewInboxFile,
+    already_an_inbox_date,
+    inbox_file_path,
+    read_business_list,
+    read_do_not_contact_list,
+    read_fact_sheet_in_force,
+    read_replies,
+    unwritable_inbox_files,
+)
+from outreach.domain import RefusedError
+from outreach.identity_file import SetupIdentity, identity_file_text, read_identity
+from outreach.memory import dates_decided
+from outreach.own_files import (
     DO_NOT_CONTACT_FILE,
     FACT_SHEET_FILE,
     IDENTITY_FILE,
@@ -29,47 +41,17 @@ from outreach.client import (
     RULES_FILE,
     SKILL_FILE,
     ClientFolderError,
-    InboxFile,
-    Rules,
-    Skill,
-    inbox_file_path,
-    read_business_list,
-    read_do_not_contact_list,
-    read_fact_sheet_in_force,
-    read_identity,
     read_inbox_dates,
-    read_inbox_files,
-    read_rules,
-    read_skill,
     replace_file,
     require_client_folder,
 )
-from outreach.client_setup import SetupFieldRule, SetupIdentity, SetupPart, SetupRules
-from outreach.domain import RefusedError
-from outreach.memory import dates_decided
-from outreach.rules import OPERATORS, ValueKind, operators_taking
+from outreach.rules_file import Rules, SetupRules, read_rules, rules_file_text
 from outreach.simulation import changing_files
+from outreach.skill_file import Skill, check_skill, read_skill, skill_file_text
 
 #: A change to a Client's own files, by path within its folder: text replaces a file whole and
 #: word for word, None removes it.
 type Changes = Mapping[str, str | None]
-
-
-@dataclass(frozen=True)
-class NewInboxFile:
-    """An inbox file to add: a business list, Fact changes or replies, for one run date."""
-
-    #: The run date it arrives on, which names its inbox folder. None until a person gives one;
-    #: no file is written without one.
-    run_date: date | None
-    file: InboxFile
-    #: Written word for word.
-    text: str
-    #: The day of the Brief it was read from, if it was; nothing is written from it.
-    day: int | None = None
-    #: The line over it in the Brief, such as its heading, if it was read from one; nothing is
-    #: written from it.
-    heading: str | None = None
 
 
 # --- The one checked way a Client's own files change ---------------------------------------
@@ -143,53 +125,14 @@ def check_rules(folder: Path, dates: Iterable[date]) -> Rules:
     return rules
 
 
-def check_skill(folder: Path, given: Skill) -> Skill:
-    """The Skill file in ``folder`` as the Writer loads it, which must be ``given`` as written:
-    a name or description over two lines would not be."""
-    skill = read_skill(folder)
-    if skill != Skill(given.name.strip(), given.description.strip(), given.body.strip()):
-        raise ClientFolderError(
-            folder / SKILL_FILE, "the name and the description must each be one line"
-        )
-    return skill
-
-
 def check_inbox_date(folder: Path, run_date: date, *, fact_changes: bool) -> None:
     """An inbox date in ``folder`` as a run of it reads it: its business list with the rules'
     column mapping and its replies; and, with ``fact_changes``, its Fact changes applied to the
     Fact sheet."""
-    read_inbox_files(folder, read_rules(folder).columns, run_date)
+    read_business_list(folder, read_rules(folder).columns, run_date)
+    read_replies(folder, run_date)
     if fact_changes:
         read_fact_sheet_in_force(folder, date.max)
-
-
-#: How a date holding two files of one kind is said.
-_TWO_FILES_OF_KIND = {
-    InboxFile.BUSINESS_LIST: "two business lists",
-    InboxFile.FACT_CHANGES: "two Fact changes files",
-    InboxFile.REPLIES: "two replies files",
-}
-
-
-def already_an_inbox_date(run_date: date) -> str:
-    """Why new files cannot be added on a date the Client already has."""
-    return f"{run_date.isoformat()} is already an inbox date: change its files in its row"
-
-
-def unwritable_inbox_files(files: Sequence[NewInboxFile]) -> dict[int, str]:
-    """Why each inbox file that cannot be written cannot, by its place in ``files``: one with no
-    date, and each after the first of its kind on one date."""
-    problems: dict[int, str] = {}
-    seen: set[tuple[date, InboxFile]] = set()
-    for index, given in enumerate(files):
-        if given.run_date is None:
-            problems[index] = "It has no date: give the date it arrives on"
-        elif (given.run_date, given.file) in seen:
-            day = given.run_date.isoformat()
-            problems[index] = f"{day} has {_TWO_FILES_OF_KIND[given.file]}: change the date of one"
-        else:
-            seen.add((given.run_date, given.file))
-    return problems
 
 
 # --- Saving from Setup ---------------------------------------------------------------------
@@ -363,184 +306,3 @@ def add_inbox_days(client_folder: Path, files: Sequence[NewInboxFile]) -> None:
             )
 
     change_checked(folder, changes, check)
-
-
-# --- The files' text ----------------------------------------------------------------------------
-# Each file is written with the comments that explain it to a person editing it by hand, so a
-# file saved from the dashboard reads the same as one made by hand, and a save changes only the
-# lines the person changed.
-
-#: A line holding a list longer than this is written one item to a line.
-_LINE_LENGTH = 100
-
-_COLUMNS_NOTE = """\
-# Which column of the Prospect list holds each field. The left side is the field name
-# the rules below use; the right side is the column heading in prospects.csv.
-# id, business and email are required. notes is optional and is never shown to the Writer.
-[columns]"""
-
-_FIELD_RULES_NOTE = """\
-# Field rules. Each is checked against every new Prospect, in the order written here.
-# The first one a Prospect fails decides its skip; every one it fails is recorded.
-#
-#   name      what the rule is called in decisions and reports
-#   field     a field named in [columns] above
-#   operator  one of: {operators}
-#   value     a list for {lists} (ranges like "1000-1999",
-#             both ends included); one value for {ones}; none for {nones}.
-#             Text is compared ignoring case and surrounding space.
-#   reason    the one-line reason for a skip; {{value}} becomes the Prospect's value for the field
-#   withdraws_queued_draft
-#             optional, true unless written. When a later list has a row for a Business with
-#             a Draft waiting, and the row fails this rule, that Draft is withdrawn. Write
-#             false for a rule about the contact rather than the Business itself, so another
-#             contact at the same Business failing it withdraws nothing.""".format(
-    operators=", ".join(f'"{operator}"' for operator in OPERATORS),
-    lists=operators_taking(ValueKind.LIST),
-    ones=operators_taking(ValueKind.ONE),
-    nones=operators_taking(ValueKind.NONE),
-)
-
-_JUDGEMENT_RULES_NOTE = """\
-# Judgement rules. Each is one plain sentence. The Decider is given every one, in this order,
-# for each Prospect that passes the Field rules above, and names the one it applied.
-# A rule that fits none of the Field rule operators goes here."""
-
-_FIRST_EMAIL_NOTE = """\
-# First emails. A first email is never written from the Facts named here: the Writer is not
-# shown them, so a later change to one of them can't make a first email already sent wrong.
-# Names as the Fact sheet gives them.
-[first_email]"""
-
-_DRAFT_CHECKS_NOTE = """\
-# Draft checks. Code checks every Draft before the Reviewer sees it: it must name the Client,
-# carry the unsubscribe line and ask for no customer's personal or credit details, and it must
-# use none of the promise wording below. A Draft that fails goes to a person, not the queue.
-# Each entry is a phrase, matched as whole words ignoring case and spacing, so "we guarantee"
-# catches "We guarantee" but not "we never guarantee" or "we can't guarantee".
-[draft_checks]"""
-
-_HANDOFFS_NOTE = """\
-# Hand-off topics. A reply asking about any of these always goes to a person as a Hand-off:
-# it is never answered from the Fact sheet, even when the Fact sheet seems to cover it.
-[handoffs]"""
-
-_STOPS_NOTE = """\
-# Stops. A reply holding any of these words or phrases is a Stop, caught in code before any
-# model is asked: its Business is Suppressed for good and nothing is drafted in answer.
-# Each is matched as whole words, ignoring case. The Decider still reads every other reply
-# and catches a Stop in any other wording. Removing a keyword never lifts a Stop.
-[stops]"""
-
-
-def rules_file_text(client_name: str, rules: SetupRules) -> str:
-    """The text of a rules file holding ``rules``, with the comments that explain each part.
-    Nothing is checked here: read it with the run's reader to check it."""
-    blocks = [
-        f"# {_possessive(client_name)} rules.",
-        "\n".join(
-            [
-                _COLUMNS_NOTE,
-                *(f"{_key(mapped.field)} = {_string(mapped.column)}" for mapped in rules.columns),
-            ]
-        ),
-        _FIELD_RULES_NOTE,
-        *(_field_rule_text(rule) for rule in rules.field_rules),
-        _JUDGEMENT_RULES_NOTE,
-        *(f"[[judgement_rules]]\nrule = {_string(rule)}" for rule in rules.judgement_rules),
-        f"{_FIRST_EMAIL_NOTE}\n{_list('leave_out_facts', rules.first_email_leaves_out)}",
-        f"{_DRAFT_CHECKS_NOTE}\n{_list('promise_wording', rules.promise_wording)}",
-        f"{_HANDOFFS_NOTE}\n{_list('topics', rules.handoff_topics)}",
-        f"{_STOPS_NOTE}\n{_list('keywords', rules.stop_keywords)}",
-    ]
-    return "\n\n".join(blocks) + "\n"
-
-
-def _field_rule_text(rule: SetupFieldRule) -> str:
-    lines = [
-        "[[field_rules]]",
-        f"name = {_string(rule.name)}",
-        f"field = {_string(rule.field)}",
-        f"operator = {_string(rule.operator)}",
-    ]
-    if isinstance(rule.value, str):
-        lines.append(f"value = {_string(rule.value)}")
-    elif rule.value is not None:
-        lines.append(_list("value", rule.value))
-    lines.append(f"reason = {_string(rule.reason)}")
-    if not rule.withdraws_queued_draft:
-        lines.append("withdraws_queued_draft = false")
-    return "\n".join(lines)
-
-
-def identity_file_text(identity: SetupIdentity) -> str:
-    """The text of an identity file holding ``identity``, each line without the space around it,
-    with the comments that explain each. Nothing is checked here: read it with the run's reader
-    to check it."""
-    name = identity.name.strip()
-    blocks = [
-        f"# How {name} appears. Code uses each line exactly as written here.",
-        f"# The Client's name as it must appear in every email.\nname = {_string(name)}",
-        "# Who the email is from, and how it is signed.\n"
-        f"sender_name = {_string(identity.sender_name.strip())}\n"
-        f"sign_off = {_string(identity.sign_off.strip())}",
-        "# Added by code to the end of every Draft, word for word.\n"
-        f"unsubscribe_line = {_string(identity.unsubscribe_line.strip())}",
-        """# The subject of every first email. Replies use "Re: " and the Thread's subject.\n"""
-        f"first_email_subject = {_string(identity.first_email_subject.strip())}",
-    ]
-    tagline = (identity.tagline or "").strip()
-    if tagline:
-        blocks.append(
-            "# A short line shown under the Client's name on the dashboard.\n"
-            f"tagline = {_string(tagline)}"
-        )
-    return "\n\n".join(blocks) + "\n"
-
-
-def skill_file_text(skill: Skill) -> str:
-    """The text of a Skill file: its name and description as frontmatter, then its body, each
-    without the space around it. Nothing is checked here: read it with the run's reader to check
-    it."""
-    return (
-        f"---\nname: {skill.name.strip()}\ndescription: {skill.description.strip()}\n---\n\n"
-        f"{skill.body.strip()}\n"
-    )
-
-
-def _possessive(name: str) -> str:
-    return f"{name}'" if name.endswith("s") else f"{name}'s"
-
-
-#: A key TOML takes without quotes.
-_BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
-#: What a TOML literal string cannot hold, and a basic string holds only escaped.
-_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
-
-
-def _key(name: str) -> str:
-    return name if _BARE_KEY.fullmatch(name) else _string(name)
-
-
-def _string(text: str) -> str:
-    """A TOML string holding ``text`` exactly: in single quotes when it holds a double quote and
-    can be written without escapes, otherwise in double quotes with every escape it needs."""
-    if '"' in text and "'" not in text and not _CONTROL.search(text):
-        return f"'{text}'"
-    escaped = text.replace("\\", "\\\\").replace('"', '\\"')
-    return '"' + _CONTROL.sub(_escape, escaped) + '"'
-
-
-def _escape(match: re.Match[str]) -> str:
-    character = match[0]
-    named = {"\b": "\\b", "\t": "\\t", "\n": "\\n", "\f": "\\f", "\r": "\\r"}
-    return named.get(character, f"\\u{ord(character):04x}")
-
-
-def _list(key: str, items: Sequence[str]) -> str:
-    """``key = [...]`` on one line when it fits, otherwise one item to a line."""
-    strings = [_string(item) for item in items]
-    one_line = f"{key} = [{', '.join(strings)}]"
-    if len(one_line) <= _LINE_LENGTH:
-        return one_line
-    return "\n".join([f"{key} = [", *(f"    {string}," for string in strings), "]"])

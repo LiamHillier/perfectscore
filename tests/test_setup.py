@@ -7,9 +7,9 @@ from pathlib import Path
 
 from outreach import (
     Fact,
-    Identity,
     NeverContact,
     NeverContactSource,
+    SetupIdentity,
     SetupPart,
     SetupProblem,
     read_setup,
@@ -25,7 +25,7 @@ DAY_2 = date(2026, 12, 22)
 def test_setup_shows_how_the_client_appears_from_its_identity_file(perfect_score: Path) -> None:
     setup = read_setup(perfect_score)
 
-    assert setup.identity == Identity(
+    assert setup.identity == SetupIdentity(
         name="Perfect Score",
         sender_name="Perfect Score",
         sign_off="The Perfect Score team",

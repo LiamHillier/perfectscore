@@ -11,19 +11,23 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from outreach.brief import split_brief
-from outreach.client import (
-    DO_NOT_CONTACT_FILE,
-    FACT_SHEET_FILE,
+from outreach.csv_files import (
     DataFile,
     InboxFile,
+    NewInboxFile,
     UndatedFile,
+    already_an_inbox_date,
     inbox_file_path,
     read_data_file,
+    unwritable_inbox_files,
+)
+from outreach.memory import dates_decided
+from outreach.own_files import (
+    DO_NOT_CONTACT_FILE,
+    FACT_SHEET_FILE,
     read_inbox_dates,
     require_client_folder,
 )
-from outreach.client_files import NewInboxFile, already_an_inbox_date, unwritable_inbox_files
-from outreach.memory import dates_decided
 
 
 @dataclass(frozen=True)

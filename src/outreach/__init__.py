@@ -13,17 +13,7 @@ from outreach.approval import (
     reject,
 )
 from outreach.brief import BlockKind, BriefBlock, SplitBrief, UnplacedText, split_brief
-from outreach.client import (
-    ClientFolderError,
-    DataFile,
-    DataFileFormat,
-    Identity,
-    InboxFile,
-    Skill,
-    UndatedFile,
-)
 from outreach.client_files import (
-    NewInboxFile,
     add_inbox_days,
     save_file_text,
     save_identity,
@@ -38,13 +28,9 @@ from outreach.client_setup import (
     NeverContactSource,
     OperatorFormat,
     Setup,
-    SetupColumn,
     SetupFactSheet,
-    SetupFieldRule,
-    SetupIdentity,
     SetupPart,
     SetupProblem,
-    SetupRules,
     read_setup,
 )
 from outreach.clients_folder import (
@@ -55,6 +41,7 @@ from outreach.clients_folder import (
     opens_on,
     require_clients_folder,
 )
+from outreach.csv_files import DataFile, DataFileFormat, InboxFile, NewInboxFile, UndatedFile
 from outreach.data_files import (
     DataFiles,
     InboxDay,
@@ -112,6 +99,7 @@ from outreach.handoffs import (
     read_handoff,
     resolve_handoff,
 )
+from outreach.identity_file import Identity, SetupIdentity
 from outreach.mcp_handoffs import McpHandOffs
 from outreach.model import AnthropicModel, Model, ModelError, Role
 from outreach.new_client import (
@@ -125,6 +113,7 @@ from outreach.new_client import (
     propose_setup,
     review_brief,
 )
+from outreach.own_files import ClientFolderError
 from outreach.paths import shown_path
 from outreach.reads import (
     list_decisions,
@@ -151,6 +140,7 @@ from outreach.report import (
     write_run_report,
 )
 from outreach.rules import Operator, ValueKind
+from outreach.rules_file import SetupColumn, SetupFieldRule, SetupRules
 from outreach.run import RunResult, run_day
 from outreach.settings import (
     CLIENTS_DIR,
@@ -168,6 +158,7 @@ from outreach.simulation import (
     run_next_date,
     start_over,
 )
+from outreach.skill_file import Skill
 
 __all__ = [
     "CLIENTS_DIR",

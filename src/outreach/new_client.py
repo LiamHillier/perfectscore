@@ -21,41 +21,35 @@ from functools import partial
 from pathlib import Path
 
 from outreach.brief import UnplacedText, split_brief
-from outreach.client import (
-    DO_NOT_CONTACT_FILE,
-    FACT_SHEET_FILE,
-    IDENTITY_FILE,
-    REQUIRED_FIELDS,
-    RULES_FILE,
-    SKILL_FILE,
-    ClientFolderError,
+from outreach.client_files import candidate_folder, check_rules, make_changes
+from outreach.clients_folder import ListedClient, list_clients, require_clients_folder
+from outreach.csv_files import (
     InboxFile,
-    Skill,
+    NewInboxFile,
     UndatedFile,
     data_file_format,
     inbox_file_path,
+    read_business_list,
     read_do_not_contact_list,
     read_fact_sheet,
     read_fact_sheet_in_force,
-    read_identity,
-    read_inbox_files,
-)
-from outreach.client_files import (
-    NewInboxFile,
-    candidate_folder,
-    check_rules,
-    check_skill,
-    identity_file_text,
-    make_changes,
-    rules_file_text,
-    skill_file_text,
+    read_replies,
     unwritable_inbox_files,
 )
-from outreach.client_setup import SetupColumn, SetupIdentity, SetupRules
-from outreach.clients_folder import ListedClient, list_clients, require_clients_folder
+from outreach.identity_file import SetupIdentity, identity_file_text, read_identity
 from outreach.model import Model, Usage
+from outreach.own_files import (
+    DO_NOT_CONTACT_FILE,
+    FACT_SHEET_FILE,
+    IDENTITY_FILE,
+    RULES_FILE,
+    SKILL_FILE,
+    ClientFolderError,
+)
 from outreach.roles import read_brief
+from outreach.rules_file import REQUIRED_FIELDS, SetupColumn, SetupRules, rules_file_text
 from outreach.simulation import changing_files
+from outreach.skill_file import Skill, check_skill, skill_file_text
 
 
 class NewClientPart(StrEnum):
@@ -323,6 +317,7 @@ def _made_and_checked(folder: Path, new: NewClient) -> tuple[NewClientProblem, .
                 failed(error, NewClientPart.RULES)
                 failed(error)
                 continue
-            check(partial(read_inbox_files, folder, rules.columns, run_date))
+            check(partial(read_business_list, folder, rules.columns, run_date))
+            check(partial(read_replies, folder, run_date))
     order = list(NewClientPart)
     return tuple(sorted(problems, key=lambda problem: order.index(problem.part)))

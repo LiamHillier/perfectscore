@@ -18,7 +18,6 @@ from outreach import (
     NewInboxFile,
     Operator,
     SetupFieldRule,
-    SetupIdentity,
     approve_all,
     check_new_client,
     create_client,
@@ -51,7 +50,7 @@ def from_the_brief(folder: str, perfect_score: Path) -> NewClient:
     return replace(
         review.client,
         folder=folder,
-        identity=SetupIdentity(**setup.identity.model_dump()),
+        identity=setup.identity,
         skill=setup.skill,
         rules=setup.rules,
     )

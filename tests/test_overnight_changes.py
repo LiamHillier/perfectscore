@@ -25,6 +25,7 @@ from outreach import (
     list_outbox,
     list_queue,
     read_draft,
+    read_simulation,
     reject,
     run_day,
 )
@@ -469,6 +470,24 @@ def write_fact_changes(client_folder: Path, run_date: date, content: str) -> Pat
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
     return path
+
+
+def test_a_folder_not_named_as_an_inbox_date_is_none_and_its_fact_changes_are_never_applied(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    # 20261220 reads as a date, but an inbox folder is named as one is written: 2026-12-20.
+    not_an_inbox = perfect_score / "inbox" / "20261220" / "fact-changes.csv"
+    not_an_inbox.parent.mkdir()
+    not_an_inbox.write_text("fact,new detail\nBooking time,Within 9 days.\n", encoding="utf-8")
+
+    day_1 = run_day(perfect_score, DAY_1, model)
+
+    assert day_1.run_id is not None
+    assert ItemKind.FACT_CHANGE not in [d.item_kind for d in day_1.decisions]
+    assert booking_time(list_facts_in_force(perfect_score, day_1.run_id)) == Fact(
+        name="Booking time", detail=TWO_DAYS
+    )
+    assert read_simulation(perfect_score).dates == (DAY_1, DAY_2)
 
 
 def test_changes_apply_in_date_order_and_only_once_their_date_has_come(

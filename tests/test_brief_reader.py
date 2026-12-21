@@ -16,7 +16,6 @@ from outreach import (
     NewClientRefusedError,
     NewClientReview,
     Setup,
-    SetupIdentity,
     create_client,
     propose_setup,
     read_setup,
@@ -37,7 +36,7 @@ def reading_of(setup: Setup) -> dict[str, object]:
     assert setup.skill is not None
     return {
         "rules": asdict(setup.rules),
-        "identity": setup.identity.model_dump(),
+        "identity": asdict(setup.identity),
         "skill": asdict(setup.skill),
     }
 
@@ -59,7 +58,7 @@ def test_the_proposal_is_the_setup_the_brief_reader_read_with_what_reading_cost(
     assert proposal == NewClientReview(
         client=replace(
             by_code.client,
-            identity=SetupIdentity(**setup.identity.model_dump()),
+            identity=setup.identity,
             skill=setup.skill,
             rules=setup.rules,
         ),

@@ -2908,46 +2908,6 @@
         ],
         "title": "HandOffStatus"
       },
-      "Identity": {
-        "properties": {
-          "name": {
-            "$ref": "#/components/schemas/_Text"
-          },
-          "sender_name": {
-            "$ref": "#/components/schemas/_Text"
-          },
-          "sign_off": {
-            "$ref": "#/components/schemas/_Text"
-          },
-          "unsubscribe_line": {
-            "$ref": "#/components/schemas/_Text"
-          },
-          "first_email_subject": {
-            "$ref": "#/components/schemas/_Text"
-          },
-          "tagline": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/_Text"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "name",
-          "sender_name",
-          "sign_off",
-          "unsubscribe_line",
-          "first_email_subject"
-        ],
-        "title": "Identity",
-        "description": "How the Client appears in every email, from its identity file, every line checked as a\nrun reads it. The lines as a person edits them, before they are checked, are\n``SetupIdentity``."
-      },
       "InboxDateFiles": {
         "properties": {
           "files": {
@@ -3944,7 +3904,7 @@
           "identity": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Identity"
+                "$ref": "#/components/schemas/SetupIdentity"
               },
               {
                 "type": "null"
@@ -4014,7 +3974,7 @@
           "problems"
         ],
         "title": "Setup",
-        "description": "What the pipeline works from for one Client, as its folder holds it now. A part is None\nwhen its file fails validation; ``problems`` says why."
+        "description": "What the pipeline works from for one Client, as its folder holds it now, each part in the\nshape a person edits it in, so it can be saved as it is. A part is None when its file fails\nvalidation; ``problems`` says why."
       },
       "SetupColumn": {
         "properties": {
@@ -4679,10 +4639,6 @@
         ],
         "title": "ValueKind",
         "description": "What a Field rule's value is, as its operator takes it."
-      },
-      "_Text": {
-        "type": "string",
-        "minLength": 1
       }
     }
   }

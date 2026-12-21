@@ -118,7 +118,7 @@ A Client is a folder under `clients/`. Nothing about any Client is in code, so a
 | `identity.toml` | `name` exactly as it must appear, `sender_name`, `sign_off`, the exact `unsubscribe_line`, `first_email_subject`, and an optional `tagline` for the dashboard |
 | `fact-sheet.csv` | Columns `fact,detail`: the only source of answers |
 | `do-not-contact.csv` | Column `email_domain`, and optionally `added` |
-| `inbox/YYYY-MM-DD/` | One folder per run date, holding any of `prospects.csv`, `replies.csv` (`thread,received_at,message`) and `fact-changes.csv` (`fact,new detail`) |
+| `inbox/YYYY-MM-DD/` | One folder per run date, holding any of `prospects.csv`, `replies.csv` (`thread,received_at,message`) and `fact-changes.csv` (`fact,new detail`). A folder named any other way, such as `20261230`, is not an inbox date, and no file in it is read |
 
 A run writes into the Client's folder: its memory (`memory.sqlite3`), its Outbox file (`outbox.jsonl`), a report per run (`reports/`) and an alert per stopped run (`alerts/`). Git ignores all four. A run never changes a Client's input files.
 
@@ -165,7 +165,7 @@ One core package does all the work. Its public interface is what `src/outreach/_
 `outreach run` (and the dashboard's Run) calls one core function, `run_day(client folder, run date, model)`:
 
 1. **Fact sheet check.** The Fact sheet is read first. If it is missing, empty or unparseable, the run stops before anything else (see [Safe failure](#safe-failure)).
-2. **Load the Client**: rules, identity, Skill, do-not-contact list, and the day's inbox. A rules or identity file that fails validation stops the run the same way.
+2. **Load the Client**: rules, identity, Skill, do-not-contact list, and the day's inbox. Any of them that fails validation stops the run the same way.
 3. **Fact changes.** The Fact sheet in force is the file with every change dated on or before the run date applied in order; the file itself is never rewritten. Each change is a decision naming the queued Drafts and approved emails that used the old detail.
 4. **Replies**, before any Prospect, so a Stop is in force before anything is drafted. A Stop keyword is caught in code; then the Decider reads each reply against its whole Thread and the Fact sheet. Questions the Fact sheet answers go into one Draft. Each question it doesn't answer, and every question on a Hand-off topic, becomes a Hand-off with a one-line summary.
 5. **New Prospects**: the Field rules and the Guarantees in code, then the Decider on each that passes, then the Writer for each it says to draft.
@@ -227,6 +227,8 @@ Each day starts from everything the days before it recorded.
 
 A missing, empty or unparseable Fact sheet stops the run before any model call. An alert file is written to the Client's `alerts/` with the date, the path and the cause, a stopped run is logged, and the command exits with code 1. Nothing else changes, and nothing is ever taken from an earlier run's Facts. Drafting from a Hand-off is refused the same way.
 
+Every other file a run reads stops it the same way when the run cannot use it: the identity, the rules, the Skill, the do-not-contact list, and the run date's business list, replies and the Fact changes up to that date. A file that is missing, is not UTF-8 text or fails validation is named with the cause, such as `not UTF-8 text`, and Setup shows the same file and cause.
+
 ### Code layout
 
 | Where | What |
@@ -234,8 +236,10 @@ A missing, empty or unparseable Fact sheet stops the run before any model call. 
 | [src/outreach/\_\_init\_\_.py](src/outreach/__init__.py) | The core's public interface |
 | [run.py](src/outreach/run.py), [replies.py](src/outreach/replies.py), [drafting.py](src/outreach/drafting.py) | A run: deciding each item, reading and answering replies, writing and checking a Draft |
 | [approval.py](src/outreach/approval.py), [guidance.py](src/outreach/guidance.py), [handoffs.py](src/outreach/handoffs.py), [reads.py](src/outreach/reads.py) | A person's actions on a Draft, drafting from Guidance, opening and closing Hand-offs, and what is read back from memory |
-| [client.py](src/outreach/client.py), [client_setup.py](src/outreach/client_setup.py), [clients_folder.py](src/outreach/clients_folder.py) | Reading and validating a Client folder, what Setup shows of it and the formats of its files, and finding the Clients in the clients folder; all file reading is here |
-| [client_files.py](src/outreach/client_files.py) | The one checked way a Client's files change, from Setup or New Client: written into a candidate folder, read back by the readers a run uses, and moved into place only if they pass; the rules, identity and Skill written with their comments |
+| [own_files.py](src/outreach/own_files.py) | A Client's own files: where each is in its folder, the one way any of them is read as text (a file that is missing, not UTF-8 or unreadable is a `ClientFolderError` naming it), the inbox dates, and replacing a file whole |
+| [identity_file.py](src/outreach/identity_file.py), [rules_file.py](src/outreach/rules_file.py), [skill_file.py](src/outreach/skill_file.py), [csv_files.py](src/outreach/csv_files.py), [toml_files.py](src/outreach/toml_files.py) | One module per kind of file (the CSV files share one, as each is edited and written as its text): how a run reads it, the shape a person edits it in, its text with its standard comments, and why a run stops on it; and the TOML the identity and rules files are written in |
+| [client.py](src/outreach/client.py), [client_setup.py](src/outreach/client_setup.py), [clients_folder.py](src/outreach/clients_folder.py) | The Client as a run loads it, and the alerts, reports and Outbox file runs write in its folder; what Setup shows of a Client, each part in the shape a person edits it in; finding the Clients in the clients folder |
+| [client_files.py](src/outreach/client_files.py) | The one checked way a Client's files change, from Setup or New Client: written into a candidate folder, read back by the readers a run uses, and moved into place only if they pass |
 | [data_files.py](src/outreach/data_files.py) | The data files as Setup shows them, and later days pasted in the brief's shape, placed on dates before they are saved |
 | [brief.py](src/outreach/brief.py), [new_client.py](src/outreach/new_client.py) | Splitting a brief into its CSV blocks, in code; the Brief reader's proposal; making a new Client folder, every part checked by the readers a run uses, written into a hidden folder and renamed into place |
 | [rules.py](src/outreach/rules.py), [checks.py](src/outreach/checks.py) | The Field rule operators and the Guarantees; the code checks on every Draft |
