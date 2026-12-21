@@ -75,17 +75,9 @@ export function failedDraftOf(handOff: HandOff): Draft | undefined {
   return handOff.draft?.status === 'failed' ? handOff.draft : undefined
 }
 
-/** When a reply named by an item id ("{thread} 2026-12-21T13:20+10:00", maybe with " #2") came. */
-function receivedAt(itemId: string): number | undefined {
-  const at = Date.parse(itemId.slice(itemId.indexOf(' ') + 1).replace(/ #\d+$/, ''))
-  return Number.isNaN(at) ? undefined : at
-}
-
-/** The index of the reply an item id names among `messages`, or -1. */
-function replyIndex(messages: Message[], itemId: string | undefined): number {
-  const at = itemId === undefined ? undefined : receivedAt(itemId)
-  if (at === undefined) return -1
-  return messages.findIndex((message) => message.kind === 'reply' && Date.parse(message.at) === at)
+/** The index among `messages` of the reply a Hand-off or a Stop names by its id, or -1. */
+function replyIndex(messages: Message[], replyId: string): number {
+  return messages.findIndex((message) => message.kind === 'reply' && message.reply_id === replyId)
 }
 
 /** The words of a Hand-off's question to mark in its reply: only when found there word for word. */

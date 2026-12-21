@@ -833,6 +833,7 @@ export interface components {
             thread: string;
             /** Business */
             business: string;
+            kind: components["schemas"]["DraftKind"];
             /** Recipient */
             recipient: string;
             /** Subject */
@@ -877,6 +878,13 @@ export interface components {
             /** Body */
             body: string;
         };
+        /**
+         * DraftKind
+         * @description What a Draft is in its Thread. Decided once, when the Draft enters its Thread, and stored
+         *     with it: nothing works it out again from the Draft's subject or what it answers.
+         * @enum {string}
+         */
+        DraftKind: "first email" | "reply" | "follow-up";
         /**
          * DraftStatus
          * @description Only a queued Draft can be approved or rejected.
@@ -1100,6 +1108,9 @@ export interface components {
             text: string;
             /** Draft Id */
             draft_id?: number | null;
+            draft_kind?: components["schemas"]["DraftKind"] | null;
+            /** Reply Id */
+            reply_id?: string | null;
         };
         /**
          * MessageKind
@@ -1246,6 +1257,7 @@ export interface components {
             thread: string;
             /** Business */
             business: string;
+            kind: components["schemas"]["DraftKind"];
             /** Recipient */
             recipient: string;
             /** Subject */

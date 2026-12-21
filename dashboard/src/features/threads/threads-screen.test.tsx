@@ -5,6 +5,7 @@ import { expect, test } from 'vitest'
 import type { Schemas } from '@/lib/api/client'
 import { time } from '@/lib/format'
 import { clientList, expectEveryScrollingPartToHoldItsContent, json, renderApp, stubApi } from '@/test/harness'
+import { approvedEmail, outboxEntry, PASSED_CHECKS, receivedReply } from '@/test/threads'
 
 const CLIENT = '/api/clients/perfect-score'
 
@@ -17,32 +18,29 @@ const b01Draft: Schemas['Draft'] = {
   id: 1,
   thread: 'B-01',
   business: 'Gold Coast Prestige Cars',
+  kind: 'first email',
   recipient: 'sales@gcprestige.example',
   subject: 'Introducing Perfect Score',
   text: `${b01Body}\n\n${unsubscribeLine}`,
   facts_used: ['Who we are', 'Free review'],
   status: 'queued',
-  checks: [
-    { name: "Client's name", passed: true, reason: 'Names Perfect Score' },
-    { name: 'Unsubscribe line', passed: true, reason: 'Has the unsubscribe line' },
-    { name: 'Promise wording', passed: true, reason: 'Uses no promise wording' },
-    { name: 'Customer details', passed: true, reason: 'Asks for no customer details' },
-    { name: 'Reviewer', passed: true, reason: 'Every claim is in the Facts used' },
-  ],
+  checks: PASSED_CHECKS,
   answers: [],
   guidance: [],
   usage: [],
 }
 
-const b04Email: Schemas['OutboxEntry'] = {
-  draft_id: 4,
+const b04Draft: Schemas['Draft'] = {
+  ...b01Draft,
+  id: 4,
   thread: 'B-04',
   business: 'Surf City Property Management',
   recipient: 'rentals@surfcitypm.example',
-  subject: 'Introducing Perfect Score',
   text: 'Hello,\n\nI am writing from Perfect Score.',
-  approved_at: '2026-12-21T16:30:00+10:00',
+  status: 'approved',
 }
+
+const b04Email = outboxEntry(b04Draft, '2026-12-21T16:30:00+10:00')
 
 const threads: Schemas['ThreadSummary'][] = [
   {
@@ -56,7 +54,7 @@ const threads: Schemas['ThreadSummary'][] = [
     business: { domain: 'surfcitypm.example', name: 'Surf City Property Management', thread: 'B-04', state: 'contacted' },
     waiting_draft: null,
     message_count: 1,
-    last_message: { kind: 'email', at: b04Email.approved_at, subject: b04Email.subject, text: b04Email.text, draft_id: 4 },
+    last_message: approvedEmail(b04Draft, b04Email.approved_at),
     handoffs: [],
   },
 ]
@@ -80,7 +78,7 @@ test('Threads lists what needs a person and approves the Draft shown', async () 
   // After approval the API answers as the real one does: B-01 has left the Approval queue.
   let approved = false
   const b01Approved: Schemas['Business'] = { ...threads[0]!.business, state: 'contacted' }
-  const b01Email = { ...b04Email, draft_id: 1, thread: 'B-01', business: b01Draft.business, recipient: b01Draft.recipient }
+  const b01Email = outboxEntry(b01Draft, b04Email.approved_at)
   const requests = stubApi({
     'GET /api/clients': clientList({ client: 'perfect-score', name: 'Perfect Score', tagline: 'ACL 562270' }),
     [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
@@ -96,7 +94,7 @@ test('Threads lists what needs a person and approves the Draft shown', async () 
           ? {
               ...b01,
               business: b01Approved,
-              messages: [{ kind: 'email', at: b01Email.approved_at, subject: b01Draft.subject, text: b01Draft.text, draft_id: 1 }],
+              messages: [approvedEmail(b01Draft, b01Email.approved_at)],
               drafts: [{ ...b01.drafts[0]!, draft: { ...b01Draft, status: 'approved' } }],
             }
           : b01,
@@ -174,7 +172,7 @@ test('Approve all asks first: Esc leaves every Draft waiting, Enter approves the
   const requests = stubApi({
     ...threadsApi,
     [`POST ${CLIENT}/drafts/approve-all`]: json(200, {
-      approved: [{ ...b04Email, draft_id: 1, thread: 'B-01' }],
+      approved: [outboxEntry(b01Draft, b04Email.approved_at)],
       refused: {},
     }),
   })
@@ -330,7 +328,7 @@ test('Picking another Thread shows it from its top and leaves the list where it 
     [`GET ${CLIENT}/threads/B-01`]: json(200, b01),
     [`GET ${CLIENT}/threads/B-04`]: json(200, {
       business: threads[1]!.business,
-      messages: [{ kind: 'email', at: b04Email.approved_at, subject: b04Email.subject, text: b04Email.text, draft_id: 4 }],
+      messages: [approvedEmail(b04Draft, b04Email.approved_at)],
       drafts: [],
       prospects: [],
       handoffs: [],
@@ -362,21 +360,9 @@ function scrollAreaOf(element: HTMLElement): HTMLElement {
 }
 
 test('A reply the Business sent shows when it was received, not as an approved email', async () => {
-  const b04Reply: Schemas['Message'] = {
-    kind: 'reply',
-    at: '2026-12-22T08:10:00+10:00',
-    subject: null,
-    text: "We'd rather not hear from you again, thanks.",
-    draft_id: null,
-  }
+  const b04Reply = receivedReply('B-04 2026-12-22T08:10+10:00', '2026-12-22T08:10:00+10:00', "We'd rather not hear from you again, thanks.")
   const b04Business: Schemas['Business'] = { ...threads[1]!.business, state: 'suppressed' }
-  const b04EmailMessage: Schemas['Message'] = {
-    kind: 'email',
-    at: b04Email.approved_at,
-    subject: b04Email.subject,
-    text: b04Email.text,
-    draft_id: 4,
-  }
+  const b04EmailMessage = approvedEmail(b04Draft, b04Email.approved_at)
   stubApi({
     'GET /api/clients': clientList('perfect-score'),
     [`GET ${CLIENT}`]: json(200, { name: 'Perfect Score', tagline: 'ACL 562270' }),
@@ -389,9 +375,7 @@ test('A reply the Business sent shows when it was received, not as an approved e
     [`GET ${CLIENT}/threads/B-04`]: json(200, {
       business: b04Business,
       messages: [b04EmailMessage, b04Reply],
-      drafts: [
-        { draft: { ...b01Draft, id: 4, thread: 'B-04', status: 'approved' }, run_date: '2026-12-21', reason: 'Eligible', body: b01Body },
-      ],
+      drafts: [{ draft: b04Draft, run_date: '2026-12-21', reason: 'Eligible', body: b04Draft.text }],
       prospects: [],
       handoffs: [],
       unsubscribe_line: unsubscribeLine,
