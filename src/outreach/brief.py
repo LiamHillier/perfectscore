@@ -12,22 +12,20 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
-from enum import StrEnum
 
+from outreach.client import (
+    DATA_FILES,
+    DO_NOT_CONTACT_COLUMNS,
+    FACT_CHANGES_COLUMNS,
+    FACT_SHEET_COLUMNS,
+    REPLY_COLUMNS,
+    InboxFile,
+    UndatedFile,
+)
 
-class BlockKind(StrEnum):
-    """What a CSV block of a Brief holds, found from its header row. The three a day has are
-    named as Setup names an inbox date's files."""
-
-    BUSINESS_LIST = "business list"
-    FACT_SHEET = "fact sheet"
-    DO_NOT_CONTACT_LIST = "do-not-contact list"
-    FACT_CHANGES = "fact changes"
-    REPLIES = "replies"
-
-
-#: The kinds that belong to a day of the Brief, and so to an inbox date.
-DAY_KINDS = (BlockKind.BUSINESS_LIST, BlockKind.FACT_CHANGES, BlockKind.REPLIES)
+#: What a CSV block of a Brief holds, found from its header row: one of a day's files, which
+#: belong to an inbox date, or the Fact sheet or the do-not-contact list, which belong to none.
+type BlockKind = InboxFile | UndatedFile
 
 
 @dataclass(frozen=True)
@@ -96,7 +94,7 @@ def split_brief(text: str, *, undated_from: date | None = None) -> SplitBrief:
     run_dates = _run_dates(_outside(lines, found))
     blocks: list[BriefBlock] = []
     unplaced: list[UnplacedText] = list(_tabular_outside(lines, found))
-    placed: set[BlockKind] = set()
+    placed: set[UndatedFile] = set()
     last_list_day = 0
     last_day: int | None = None
     for block in found:
@@ -104,11 +102,11 @@ def split_brief(text: str, *, undated_from: date | None = None) -> SplitBrief:
         if block.kind is None:
             unplaced.append(UnplacedText(body, block.start + 1, _UNKNOWN_HEADER))
             continue
-        if block.kind in DAY_KINDS:
+        if isinstance(block.kind, InboxFile):
             day = block.named_day
             if day is None:
-                day = last_list_day + 1 if block.kind is BlockKind.BUSINESS_LIST else last_day or 1
-            if block.kind is BlockKind.BUSINESS_LIST:
+                day = last_list_day + 1 if block.kind is InboxFile.BUSINESS_LIST else last_day or 1
+            if block.kind is InboxFile.BUSINESS_LIST:
                 last_list_day = max(last_list_day, day)
             last_day = day
         else:
@@ -141,11 +139,11 @@ def split_brief(text: str, *, undated_from: date | None = None) -> SplitBrief:
 
 _UNKNOWN_HEADER = (
     "Its header is none a Client's files take: a business list has three or more columns; the "
-    "others are fact,detail, fact,new detail, email_domain and thread,received_at,message"
+    f"others are {', '.join(written.header for written in DATA_FILES if written.header)}"
 )
 _ONE_ONLY = {
-    BlockKind.FACT_SHEET: "A second Fact sheet: only the first is used",
-    BlockKind.DO_NOT_CONTACT_LIST: "A second do-not-contact list: only the first is used",
+    UndatedFile.FACT_SHEET: "A second Fact sheet: only the first is used",
+    UndatedFile.DO_NOT_CONTACT_LIST: "A second do-not-contact list: only the first is used",
 }
 
 _NO_HEADER = (
@@ -159,7 +157,7 @@ _COLUMN_NAME = re.compile(r"(?:[^\W\d]|_|#(?![#\s]))[\w /&().#'+%$-]{0,39}")
 #: The most words a column name has, so a clause of a sentence is not taken for one.
 _COLUMN_WORDS = 4
 #: The one column a do-not-contact list may have alone.
-_DOMAIN_COLUMN = "email_domain"
+_DOMAIN_COLUMN = DO_NOT_CONTACT_COLUMNS[0]
 #: A row of a one-column do-not-contact list: one email domain.
 _DOMAIN_ROW = re.compile(r"[^\s,\"`]+\.[^\s,\"`]+")
 #: A line of Markdown prose that is never data: a bullet, a numbered item, a table row or a quote.
@@ -237,7 +235,7 @@ def _block_end(lines: list[str], start: int) -> int | None:
         if line.count('"') % 2:
             quoted = not quoted
         end += 1
-    if _kind(header) in {BlockKind.BUSINESS_LIST, None} and (
+    if _kind(header) in {InboxFile.BUSINESS_LIST, None} and (
         end == start + 1 or _field_count(lines[start + 1]) != _field_count(header)
     ):
         return None
@@ -259,17 +257,17 @@ def _field_count(row: str) -> int:
 
 
 def _kind(header: str) -> BlockKind | None:
-    columns = [column.strip().lower() for column in header.split(",")]
-    if columns == ["fact", "detail"]:
-        return BlockKind.FACT_SHEET
-    if columns == ["fact", "new detail"]:
-        return BlockKind.FACT_CHANGES
-    if columns[0] == "email_domain":
-        return BlockKind.DO_NOT_CONTACT_LIST
-    if columns == ["thread", "received_at", "message"]:
-        return BlockKind.REPLIES
+    columns = tuple(column.strip().lower() for column in header.split(","))
+    if columns == FACT_SHEET_COLUMNS:
+        return UndatedFile.FACT_SHEET
+    if columns == FACT_CHANGES_COLUMNS:
+        return InboxFile.FACT_CHANGES
+    if columns[0] == _DOMAIN_COLUMN:
+        return UndatedFile.DO_NOT_CONTACT_LIST
+    if columns == REPLY_COLUMNS:
+        return InboxFile.REPLIES
     if len(columns) >= 3:
-        return BlockKind.BUSINESS_LIST
+        return InboxFile.BUSINESS_LIST
     return None
 
 

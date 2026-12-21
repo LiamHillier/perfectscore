@@ -13,10 +13,30 @@ from outreach.approval import (
     reject,
 )
 from outreach.brief import BlockKind, BriefBlock, SplitBrief, UnplacedText, split_brief
-from outreach.client import ClientFolderError, Identity, Skill
+from outreach.client import (
+    ClientFolderError,
+    DataFile,
+    DataFileFormat,
+    Identity,
+    InboxFile,
+    Skill,
+    UndatedFile,
+)
+from outreach.client_files import (
+    NewInboxFile,
+    add_inbox_days,
+    save_file_text,
+    save_identity,
+    save_inbox_date,
+    save_rules,
+    save_skill,
+)
 from outreach.client_setup import (
+    FORMATS,
+    Formats,
     NeverContact,
     NeverContactSource,
+    OperatorFormat,
     Setup,
     SetupColumn,
     SetupFactSheet,
@@ -26,20 +46,23 @@ from outreach.client_setup import (
     SetupProblem,
     SetupRules,
     read_setup,
-    save_identity,
-    save_rules,
-    save_skill,
 )
-from outreach.clients_folder import ClientNameError, ListedClient, find_client, list_clients
+from outreach.clients_folder import (
+    ClientNameError,
+    ListedClient,
+    find_client,
+    list_clients,
+    opens_on,
+    require_clients_folder,
+)
 from outreach.data_files import (
-    DataFile,
     DataFiles,
     InboxDay,
-    InboxFile,
+    NotSaved,
+    PlacedDays,
+    PlacedFileProblem,
+    place_days,
     read_data_files,
-    save_do_not_contact_list,
-    save_fact_sheet,
-    save_inbox_date,
 )
 from outreach.domain import (
     Alert,
@@ -96,11 +119,11 @@ from outreach.new_client import (
     NewClientPart,
     NewClientProblem,
     NewClientRefusedError,
-    NewInboxFile,
-    ProposedSetup,
+    NewClientReview,
     check_new_client,
     create_client,
     propose_setup,
+    review_brief,
 )
 from outreach.paths import shown_path
 from outreach.reads import (
@@ -127,6 +150,7 @@ from outreach.report import (
     render_runs,
     write_run_report,
 )
+from outreach.rules import Operator, ValueKind
 from outreach.run import RunResult, run_day
 from outreach.settings import (
     CLIENTS_DIR,
@@ -148,6 +172,7 @@ from outreach.simulation import (
 __all__ = [
     "CLIENTS_DIR",
     "ENV_FILE",
+    "FORMATS",
     "PROJECT_ROOT",
     "Alert",
     "AnthropicModel",
@@ -160,6 +185,7 @@ __all__ = [
     "ClientFolderError",
     "ClientNameError",
     "DataFile",
+    "DataFileFormat",
     "DataFiles",
     "Decision",
     "Draft",
@@ -167,6 +193,7 @@ __all__ = [
     "Fact",
     "FactChange",
     "FactSheet",
+    "Formats",
     "Guidance",
     "GuidanceDraft",
     "HandOff",
@@ -192,11 +219,16 @@ __all__ = [
     "NewClientPart",
     "NewClientProblem",
     "NewClientRefusedError",
+    "NewClientReview",
     "NewInboxFile",
     "NotFoundError",
+    "NotSaved",
+    "Operator",
+    "OperatorFormat",
     "OutboxEntry",
     "Outcome",
-    "ProposedSetup",
+    "PlacedDays",
+    "PlacedFileProblem",
     "Prospect",
     "Question",
     "RefusedError",
@@ -228,7 +260,10 @@ __all__ = [
     "ThreadDraft",
     "ThreadProspect",
     "ThreadSummary",
+    "UndatedFile",
     "UnplacedText",
+    "ValueKind",
+    "add_inbox_days",
     "approve",
     "approve_all",
     "check_new_client",
@@ -250,6 +285,8 @@ __all__ = [
     "log_contact",
     "now",
     "open_handoff",
+    "opens_on",
+    "place_days",
     "propose_setup",
     "read_data_files",
     "read_draft",
@@ -265,12 +302,13 @@ __all__ = [
     "render_queue",
     "render_run_report",
     "render_runs",
+    "require_clients_folder",
     "resolve_handoff",
+    "review_brief",
     "run_again_without_fact_sheet",
     "run_day",
     "run_next_date",
-    "save_do_not_contact_list",
-    "save_fact_sheet",
+    "save_file_text",
     "save_identity",
     "save_inbox_date",
     "save_rules",

@@ -38,7 +38,7 @@ def test_a_fact_sheet_saved_on_the_api_is_what_setup_and_the_next_run_read(
         .replace("within 2 business days", "within 3 business days")
     )
 
-    response = api.post(f"{SETUP}/fact-sheet", json={"text": saved})
+    response = api.post(f"{SETUP}/text", json={"part": "fact sheet", "text": saved})
 
     assert response.status_code == 204
     assert api.get(f"{SETUP}/files").json()["fact_sheet"] == {"text": saved, "rows": 8}
@@ -59,9 +59,14 @@ def test_a_file_a_run_would_stop_on_is_refused_with_the_runs_path_and_cause(
     )
 
     assert response.status_code == 422
+    cause = (
+        "reply 1: received_at 'soon' is not a date and time with its UTC offset, such as "
+        "2027-01-04T09:30+10:00"
+    )
     assert response.json() == {
-        "detail": f"{replies}: reply 1: received_at 'soon' is not a date and time with its UTC "
-        "offset, such as 2027-01-04T09:30+10:00"
+        "detail": f"{replies}: {cause}",
+        "path": str(replies),
+        "cause": cause,
     }
     assert replies.read_bytes() == as_supplied
 
@@ -85,8 +90,8 @@ def test_every_save_is_refused_while_a_run_is_going(perfect_score: Path, model: 
         held.wait_until_asked()
         try:
             for path, body in (
-                ("fact-sheet", {"text": "fact,detail\nWho we are,Us.\n"}),
-                ("do-not-contact-list", {"text": "email_domain\nus.example\n"}),
+                ("text", {"part": "fact sheet", "text": "fact,detail\nWho we are,Us.\n"}),
+                ("text", {"part": "do-not-contact list", "text": "email_domain\nus.example\n"}),
                 ("inbox/2026-12-23", {"files": {"replies": "thread,received_at,message\n"}}),
             ):
                 refused = api.post(f"{SETUP}/{path}", json=body)

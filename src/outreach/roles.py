@@ -14,7 +14,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from outreach.client import Identity
+from outreach.client import Identity, Skill
+from outreach.client_setup import SetupIdentity, SetupRules
 from outreach.domain import (
     CheckResult,
     Decision,
@@ -29,7 +30,7 @@ from outreach.domain import (
     Reply,
 )
 from outreach.model import DataBlock, Model, ModelError, ModelReply, ModelRequest, Role
-from outreach.rules import SystemRule
+from outreach.rules import Operator, SystemRule, ValueKind, operators_taking
 
 # --- The Decider ----------------------------------------------------------------------------
 
@@ -531,81 +532,18 @@ def review_draft(
 # --- The Brief reader -----------------------------------------------------------------------
 
 
-class ProposedColumn(BaseModel):
-    """One line of the column mapping."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    field: str = Field(description="The field's name, as the rules use it: lower case, with _.")
-    column: str = Field(description="The column's heading, exactly as the business lists give it.")
-
-
-class ProposedFieldRule(BaseModel):
-    """One Field rule, as the rules file writes it."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    name: str = Field(description="What the rule is called, in a few words.")
-    field: str = Field(description="The mapped field it checks.")
-    operator: str = Field(
-        description='One of "is one of", "is not one of", "in ranges", "equals", "is not empty".'
-    )
-    value: str | list[str] | None = Field(
-        description=(
-            'A list for "is one of", "is not one of" and "in ranges"; one value for "equals"; '
-            'null for "is not empty".'
-        )
-    )
-    reason: str = Field(
-        description="Why a row is skipped, in one short line; {value} is its value."
-    )
-    withdraws_queued_draft: bool = Field(
-        description="False for a rule about the contact rather than the business; else true."
-    )
-
-
-class ProposedIdentity(BaseModel):
-    """How the Client appears in every email."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    name: str = Field(description="The Client's name, as every email must give it.")
-    sender_name: str = Field(description="Who the emails are from.")
-    sign_off: str = Field(description="How every email is signed off.")
-    unsubscribe_line: str = Field(description="The sentence code adds to the end of every email.")
-    first_email_subject: str = Field(description="The subject of every first email.")
-    tagline: str | None = Field(description="A short line shown under the name, or null.")
-
-
-class ProposedSkill(BaseModel):
-    """The Skill the Writer reads before writing every email."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    name: str = Field(description="Lower-case letters, digits and hyphens.")
-    description: str = Field(description="What it is for and when to use it, in one line.")
-    body: str = Field(description="Markdown: the business rules and the tone of the emails.")
-
-
 class BriefReading(BaseModel):
-    """The Brief reader's proposal: a new Client's rules, identity and Skill."""
+    """The Brief reader's proposal: a new Client's rules, identity and Skill, in the shapes a
+    person edits them in."""
 
     model_config = ConfigDict(extra="forbid")
 
-    columns: list[ProposedColumn]
-    field_rules: list[ProposedFieldRule] = Field(description="In the order they run.")
-    judgement_rules: list[str] = Field(description="Each one plain sentence.")
-    first_email_leaves_out: list[str] = Field(
-        description="Names of Facts no first email uses, exactly as the fact sheet names them."
-    )
-    handoff_topics: list[str]
-    stop_keywords: list[str]
-    promise_wording: list[str]
-    identity: ProposedIdentity
-    skill: ProposedSkill
+    rules: SetupRules
+    identity: SetupIdentity
+    skill: Skill
 
 
-_BRIEF_READER = """\
+_BRIEF_READER = f"""\
 You are the Brief reader in a pipeline that introduces a business, the Client, by email to other
 local businesses that could refer people to it, and carries on the conversation with each. A
 person approves every email. The "brief" data block describes a new Client: its business rules
@@ -626,14 +564,14 @@ the Skill:
 1. A Field rule is a rule that can be checked exactly against one field of a row: its value is
    one of a list, is not one of a list, is a whole number in a range, equals one value, or is not
    empty. Give each a short name, the field, the operator and its value:
-   - "is one of" and "is not one of": a list of values;
-   - "in ranges": a list of ranges such as "1000-1999", both ends included;
-   - "equals": one value;
-   - "is not empty": null.
+   - {operators_taking(ValueKind.LIST)}: a list of values, for "{Operator.IN_RANGES}"
+     ranges such as "1000-1999", both ends included;
+   - {operators_taking(ValueKind.ONE)}: one value;
+   - {operators_taking(ValueKind.NONE)}: null.
    Values are compared ignoring case and the space around them. Use the values the business lists
    actually hold, spelt as they spell them: a rule to skip businesses that have closed checks
    that the status field holds the value the lists give a business that is open. The reason is
-   one short line saying why a row is skipped; {value} in it becomes the row's value of the
+   one short line saying why a row is skipped; {{value}} in it becomes the row's value of the
    field. withdraws_queued_draft is false for a rule about the contact rather than the business
    itself, such as where the email address came from or whether there is one, and true
    otherwise. The first Field rule a row fails is the reason it is skipped, so order them from

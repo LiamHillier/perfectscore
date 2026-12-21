@@ -18,6 +18,7 @@ from outreach import (
     Outcome,
     RefusedError,
     RunStatus,
+    SetupPart,
     approve_all,
     list_facts_in_force,
     read_data_files,
@@ -25,11 +26,9 @@ from outreach import (
     run_again_without_fact_sheet,
     run_day,
     run_next_date,
-    save_do_not_contact_list,
-    save_fact_sheet,
+    save_file_text,
     save_inbox_date,
 )
-from outreach.client import fact_sheet_moved_aside
 from outreach.model import Role
 from tests.answer_key import answer_day_2, asked, question
 from tests.fakes.held import HeldModel, Running
@@ -50,7 +49,7 @@ def test_a_saved_fact_sheet_is_what_the_next_run_reads(
         "within 2 business days", "within 3 business days"
     )
 
-    save_fact_sheet(perfect_score, saved)
+    save_file_text(perfect_score, SetupPart.FACT_SHEET, saved)
     run = run_day(perfect_score, DAY_1, model)
 
     assert fact_sheet.read_text(encoding="utf-8") == saved
@@ -73,7 +72,7 @@ def test_a_fact_sheet_that_fails_changes_no_file_and_gives_the_message_a_run_sto
     before = every_file(perfect_score)
 
     with pytest.raises(ClientFolderError) as refused:
-        save_fact_sheet(perfect_score, bad)
+        save_file_text(perfect_score, SetupPart.FACT_SHEET, bad)
 
     assert every_file(perfect_score) == before
     assert the_run_stops_with(perfect_score, "fact-sheet.csv", bad, DAY_1, model) == (
@@ -94,7 +93,7 @@ def test_a_fact_sheet_without_a_fact_an_inbox_date_changes_is_refused_as_a_run_w
     before = every_file(perfect_score)
 
     with pytest.raises(ClientFolderError) as refused:
-        save_fact_sheet(perfect_score, without_booking_time)
+        save_file_text(perfect_score, SetupPart.FACT_SHEET, without_booking_time)
 
     assert every_file(perfect_score) == before
     assert refused.value.path == perfect_score / "inbox" / "2026-12-22" / "fact-changes.csv"
@@ -111,7 +110,7 @@ def test_a_saved_do_not_contact_list_is_what_the_next_run_reads(
 ) -> None:
     saved = "email_domain,added\nredcliffecars.example,2026-10-14\ngcprestige.example,\n"
 
-    save_do_not_contact_list(perfect_score, saved)
+    save_file_text(perfect_score, SetupPart.DO_NOT_CONTACT_LIST, saved)
     run = run_day(perfect_score, DAY_1, model)
 
     assert (perfect_score / "do-not-contact.csv").read_text(encoding="utf-8") == saved
@@ -127,7 +126,7 @@ def test_a_do_not_contact_list_with_no_domain_column_changes_no_file_and_gives_t
     before = every_file(perfect_score)
 
     with pytest.raises(ClientFolderError) as refused:
-        save_do_not_contact_list(perfect_score, bad)
+        save_file_text(perfect_score, SetupPart.DO_NOT_CONTACT_LIST, bad)
 
     assert every_file(perfect_score) == before
     assert the_run_stops_with(perfect_score, "do-not-contact.csv", bad, DAY_1, model) == (
@@ -266,8 +265,11 @@ def test_a_date_already_run_is_refused_but_a_date_whose_run_stopped_can_be_chang
     perfect_score: Path, model: FakeModel
 ) -> None:
     run_day(perfect_score, DAY_1, model)
-    with fact_sheet_moved_aside(perfect_score):
-        stopped = run_day(perfect_score, DAY_2, model)
+    # A replies file without its received_at column stops the run of its date.
+    (perfect_score / "inbox" / "2026-12-22" / "replies.csv").write_text(
+        "thread,message\nT-1,Hello\n", encoding="utf-8"
+    )
+    stopped = run_day(perfect_score, DAY_2, model)
     assert stopped.status is RunStatus.STOPPED
     before = every_file(perfect_score)
 
@@ -340,8 +342,10 @@ def test_every_save_is_refused_while_a_run_of_the_client_is_going(
     before = every_file(perfect_score)
     fact_sheet = (perfect_score / "fact-sheet.csv").read_text(encoding="utf-8")
     saves: list[Callable[[], None]] = [
-        lambda: save_fact_sheet(perfect_score, fact_sheet),
-        lambda: save_do_not_contact_list(perfect_score, "email_domain\nus.example\n"),
+        lambda: save_file_text(perfect_score, SetupPart.FACT_SHEET, fact_sheet),
+        lambda: save_file_text(
+            perfect_score, SetupPart.DO_NOT_CONTACT_LIST, "email_domain\nus.example\n"
+        ),
         lambda: save_inbox_date(perfect_score, DAY_3, {InboxFile.REPLIES: DAY_3_REPLIES}),
     ]
     try:
@@ -372,8 +376,12 @@ def test_no_save_touches_memory_the_outbox_file_alerts_or_reports(
     fact_sheet = (perfect_score / "fact-sheet.csv").read_text(encoding="utf-8")
 
     saves: list[Callable[[], None]] = [
-        lambda: save_fact_sheet(perfect_score, fact_sheet.replace("2 business", "3 business")),
-        lambda: save_do_not_contact_list(perfect_score, "email_domain\nus.example\n"),
+        lambda: save_file_text(
+            perfect_score, SetupPart.FACT_SHEET, fact_sheet.replace("2 business", "3 business")
+        ),
+        lambda: save_file_text(
+            perfect_score, SetupPart.DO_NOT_CONTACT_LIST, "email_domain\nus.example\n"
+        ),
         lambda: save_inbox_date(perfect_score, DAY_3, {InboxFile.REPLIES: DAY_3_REPLIES}),
         lambda: save_inbox_date(perfect_score, DAY_3, {InboxFile.REPLIES: None}),
     ]

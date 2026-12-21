@@ -1,7 +1,8 @@
 """Client loading: reads a Client folder into a validated object. All file reading is here.
 
-It also writes the files left in a Client folder: a stopped run's alert, each run's report,
-and the Outbox file, which only approval appends to.
+It also says how each of a Client's data files is written (its name and header row), and writes
+the files runs leave in a Client folder: a stopped run's alert, each run's report, and the Outbox
+file, which only approval appends to.
 """
 
 import csv
@@ -15,10 +16,11 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from outreach.checks import DraftStandard
 from outreach.domain import (
@@ -32,7 +34,7 @@ from outreach.domain import (
     Reply,
 )
 from outreach.paths import shown_path
-from outreach.rules import FieldRule, build_check
+from outreach.rules import FieldRule, Operator, build_check
 
 # The files of a Client folder.
 IDENTITY_FILE = "identity.toml"
@@ -43,12 +45,76 @@ SKILL_FILE = "SKILL.md"
 INBOX_DIR = "inbox"  # one folder per run date, named YYYY-MM-DD
 PROSPECTS_FILE = "prospects.csv"
 REPLIES_FILE = "replies.csv"
-#: The columns of a replies file. Unlike a Prospect list's, they are the same for every Client.
-REPLY_COLUMNS = ("thread", "received_at", "message")
 FACT_CHANGES_FILE = "fact-changes.csv"  # in an inbox folder: Facts changed from that date on
+#: What a person writes in a Client folder: everything a run reads, and nothing a run writes.
+OWN_FILES = (IDENTITY_FILE, RULES_FILE, SKILL_FILE, FACT_SHEET_FILE, DO_NOT_CONTACT_FILE, INBOX_DIR)
 ALERTS_DIR = "alerts"  # written by a stopped run, one file each
 REPORTS_DIR = "reports"  # one file per run: what it decided, and the queue it left
 OUTBOX_FILE = "outbox.jsonl"  # appended to by approval, and by nothing else
+#: What runs and approvals write into a Client folder; the Client's own files are the rest.
+WRITTEN_BY_RUNS = (OUTBOX_FILE, ALERTS_DIR, REPORTS_DIR)
+
+# The columns of each data file whose columns are the same for every Client. A Prospect list's
+# are the Client's own, mapped by its rules file.
+FACT_SHEET_COLUMNS = ("fact", "detail")
+FACT_CHANGES_COLUMNS = ("fact", "new detail")
+#: The second, the date each was added, is optional.
+DO_NOT_CONTACT_COLUMNS = ("email_domain", "added")
+REPLY_COLUMNS = ("thread", "received_at", "message")
+
+
+class InboxFile(StrEnum):
+    """One of an inbox date's files, named as Setup names it."""
+
+    #: The day's Prospects, in the columns the Client's rules map.
+    BUSINESS_LIST = "business list"
+    #: Facts changed from that date on.
+    FACT_CHANGES = "fact changes"
+    REPLIES = "replies"
+
+
+class UndatedFile(StrEnum):
+    """One of a Client's data files that belongs to no inbox date."""
+
+    FACT_SHEET = "fact sheet"
+    DO_NOT_CONTACT_LIST = "do-not-contact list"
+
+
+@dataclass(frozen=True)
+class DataFileFormat:
+    """How one kind of a Client's data file is written."""
+
+    kind: InboxFile | UndatedFile
+    #: The file's name: in the Client's folder, or in an inbox date's folder for an inbox file.
+    name: str
+    #: The header row every Client's file of the kind has; None for a business list, whose
+    #: columns are the Client's own.
+    header: str | None
+
+
+#: Every kind of data file a Client has, in the order Setup shows them.
+DATA_FILES = (
+    DataFileFormat(UndatedFile.FACT_SHEET, FACT_SHEET_FILE, ",".join(FACT_SHEET_COLUMNS)),
+    DataFileFormat(
+        UndatedFile.DO_NOT_CONTACT_LIST, DO_NOT_CONTACT_FILE, ",".join(DO_NOT_CONTACT_COLUMNS)
+    ),
+    DataFileFormat(InboxFile.BUSINESS_LIST, PROSPECTS_FILE, None),
+    DataFileFormat(InboxFile.FACT_CHANGES, FACT_CHANGES_FILE, ",".join(FACT_CHANGES_COLUMNS)),
+    DataFileFormat(InboxFile.REPLIES, REPLIES_FILE, ",".join(REPLY_COLUMNS)),
+)
+
+
+def data_file_format(kind: InboxFile | UndatedFile) -> DataFileFormat:
+    """How a data file of the kind is written."""
+    return next(written for written in DATA_FILES if written.kind == kind)
+
+
+def inbox_file_path(run_date: date, file: InboxFile) -> str:
+    """Where an inbox date's file is, within the Client's folder, such as
+    ``inbox/2026-12-21/prospects.csv``."""
+    return f"{INBOX_DIR}/{run_date.isoformat()}/{data_file_format(file).name}"
+
+
 #: Where the Fact sheet file waits, beside itself, while a run goes without it.
 MOVED_ASIDE = f"{FACT_SHEET_FILE}.moved-aside"
 
@@ -68,7 +134,9 @@ class ClientFolderError(Exception):
 
 
 class Identity(BaseModel):
-    """How the Client appears in every email, from its identity file."""
+    """How the Client appears in every email, from its identity file, every line checked as a
+    run reads it. The lines as a person edits them, before they are checked, are
+    ``SetupIdentity``."""
 
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
@@ -108,10 +176,14 @@ class Rules:
 class Skill:
     """The Client's Skill: a Claude Skill file holding its business rules and tone."""
 
-    name: str
-    description: str
+    name: Annotated[str, Field(description="Lower-case letters, digits and hyphens.")]
+    description: Annotated[
+        str, Field(description="What it is for and when to use it, in one line.")
+    ]
     #: Everything after the frontmatter: what the Writer writes under.
-    body: str
+    body: Annotated[
+        str, Field(description="Markdown: the business rules and the tone of the emails.")
+    ]
 
 
 @dataclass(frozen=True)
@@ -228,12 +300,46 @@ def read_do_not_contact_list(folder: Path) -> tuple[DoNotContactEntry, ...]:
     path = folder / DO_NOT_CONTACT_FILE
     if not path.exists():
         raise ClientFolderError(path, "file is missing")
-    rows = _read_csv(path, ["email_domain"], optional=["added"])
+    domain_column, added_column = DO_NOT_CONTACT_COLUMNS
+    rows = _read_csv(path, [domain_column], optional=[added_column])
     return tuple(
-        DoNotContactEntry(domain=domain, added=_date_or_none(row["added"]))
+        DoNotContactEntry(domain=domain, added=_date_or_none(row[added_column]))
         for row in rows
-        if (domain := row["email_domain"].lower())
+        if (domain := row[domain_column].lower())
     )
+
+
+@dataclass(frozen=True)
+class DataFile:
+    """One of the Client's data files as it stands."""
+
+    #: Word for word.
+    text: str
+    #: How many rows it has under its header; None when it does not read as CSV.
+    rows: int | None
+
+
+def read_data_file(path: Path) -> DataFile | None:
+    """A data file of the Client's, word for word, with how many rows it has under its header;
+    None when there is no such file. A file that is not UTF-8 is read with each bad byte
+    replaced, so it can still be seen and replaced."""
+    if not path.is_file():
+        return None
+    text = path.read_text(encoding="utf-8-sig", errors="replace")
+    try:
+        records = [record for record in csv.reader(io.StringIO(text), strict=True) if record]
+    except csv.Error:
+        return DataFile(text=text, rows=None)
+    return DataFile(text=text, rows=max(len(records) - 1, 0))
+
+
+def read_file_text(path: Path) -> str | None:
+    """A Client file's text as it stands, so a file a run would stop on can be seen and fixed;
+    None when it is missing or cannot be read. Each byte that is not UTF-8 is replaced."""
+    try:
+        return path.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return None
 
 
 def _date_or_none(text: str) -> date | None:
@@ -255,7 +361,7 @@ def read_fact_sheet(folder: Path) -> dict[str, str]:
     text = _read_text(path)
     if not text.strip():
         raise ClientFolderError(path, "file is empty")
-    facts = _parse_facts(text, path, "detail")
+    facts = _parse_facts(text, path, FACT_SHEET_COLUMNS)
     if not facts:
         raise ClientFolderError(path, "file has no Facts")
     return facts
@@ -275,7 +381,7 @@ def read_fact_sheet_in_force(folder: Path, run_date: date) -> FactSheet:
         text = _read_text(path)
         if not text.strip():
             continue
-        for name, detail in _parse_facts(text, path, "new detail").items():
+        for name, detail in _parse_facts(text, path, FACT_CHANGES_COLUMNS).items():
             if name not in facts:
                 raise ClientFolderError(
                     path, f"changes the Fact {name!r}, which the Fact sheet does not have"
@@ -331,15 +437,16 @@ def _read_text(path: Path) -> str:
         raise ClientFolderError(path, f"cannot be read: {error.strerror}") from None
 
 
-def _parse_facts(text: str, path: Path, detail_column: str) -> dict[str, str]:
-    """Every Fact named in a ``fact`` column with its detail, refusing anything that would
-    lose or blur one: a detail cut short by an unquoted comma, a blank name or detail, or a
-    Fact given twice."""
+def _parse_facts(text: str, path: Path, columns: tuple[str, str]) -> dict[str, str]:
+    """Every Fact named in the first of ``columns`` with its detail in the second, refusing
+    anything that would lose or blur one: a detail cut short by an unquoted comma, a blank name
+    or detail, or a Fact given twice."""
+    fact_column, detail_column = columns
     reader = csv.DictReader(io.StringIO(text), strict=True)
     facts: dict[str, str] = {}
     try:
         header = reader.fieldnames or []
-        missing = [column for column in ("fact", detail_column) if column not in header]
+        missing = [column for column in columns if column not in header]
         if missing:
             raise ClientFolderError(path, f"no column {', '.join(map(repr, missing))}")
         for row in reader:
@@ -350,7 +457,7 @@ def _parse_facts(text: str, path: Path, detail_column: str) -> dict[str, str]:
                     f"line {line} has more fields than the header; "
                     "a detail holding a comma must be in double quotes",
                 )
-            name, detail = (row["fact"] or "").strip(), (row[detail_column] or "").strip()
+            name, detail = (row[fact_column] or "").strip(), (row[detail_column] or "").strip()
             if not name:
                 raise ClientFolderError(path, f"line {line} has no fact")
             if not detail:
@@ -444,9 +551,12 @@ def put_back_fact_sheet(folder: Path) -> None:
 def erase_written_files(folder: Path) -> None:
     """Delete what runs and approvals wrote into the Client folder: its Outbox file, its alerts
     and its run reports. The Client's own files are never touched."""
-    (folder / OUTBOX_FILE).unlink(missing_ok=True)
-    shutil.rmtree(folder / ALERTS_DIR, ignore_errors=True)
-    shutil.rmtree(folder / REPORTS_DIR, ignore_errors=True)
+    for name in WRITTEN_BY_RUNS:
+        written = folder / name
+        if written.is_dir():
+            shutil.rmtree(written, ignore_errors=True)
+        else:
+            written.unlink(missing_ok=True)
 
 
 def append_to_outbox_file(folder: Path, entry: OutboxEntry) -> None:
@@ -584,7 +694,7 @@ def _field_rule(entry: _FieldRuleEntry, columns: Mapping[str, str], path: Path) 
         field=entry.field,
         check=check,
         reason=entry.reason,
-        operator=entry.operator,
+        operator=Operator(entry.operator),
         value=entry.value,
         withdraws_queued_draft=entry.withdraws_queued_draft,
     )

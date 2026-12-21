@@ -11,8 +11,9 @@ date is always the Client's next inbox date, never the clock. No endpoint reads 
 setting. A Client's rules, identity, Skill and data files (the Fact sheet, the do-not-contact
 list and the inbox dates' files) are changed only through the core, which checks each change as
 a run would read it; and a new Client is made only through the core, which checks every part the
-same way. Splitting a Brief is code and writes nothing; the Brief reader's proposal asks the
-real model, set up from the environment file's Brief reader settings, and writes nothing.
+same way. Reviewing a Brief, and placing later days, is code and writes nothing; the Brief
+reader's proposal asks the real model, set up from the environment file's Brief reader
+settings, and writes nothing.
 
 Everything outside ``/api`` is the dashboard's built files (``dashboard/dist``), with any other
 path answered by its ``index.html``, so a deep link opens the right screen.
@@ -32,6 +33,7 @@ from pydantic import BaseModel
 
 from outreach import (
     ENV_FILE,
+    FORMATS,
     PROJECT_ROOT,
     AnthropicModel,
     ApproveAllResult,
@@ -39,6 +41,7 @@ from outreach import (
     ClientNameError,
     DataFiles,
     Draft,
+    Formats,
     GuidanceDraft,
     HandOff,
     HandOffOpener,
@@ -49,9 +52,11 @@ from outreach import (
     NewClient,
     NewClientProblem,
     NewClientRefusedError,
+    NewClientReview,
+    NewInboxFile,
     NotFoundError,
     OutboxEntry,
-    ProposedSetup,
+    PlacedDays,
     RefusedError,
     Role,
     RoleUsage,
@@ -62,12 +67,13 @@ from outreach import (
     SettingsError,
     Setup,
     SetupIdentity,
+    SetupPart,
     SetupRules,
     Simulation,
     Skill,
-    SplitBrief,
     Thread,
     ThreadSummary,
+    add_inbox_days,
     approve,
     approve_all,
     check_new_client,
@@ -81,6 +87,8 @@ from outreach import (
     list_runs,
     list_threads,
     now,
+    opens_on,
+    place_days,
     propose_setup,
     read_data_files,
     read_identity,
@@ -90,15 +98,15 @@ from outreach import (
     read_thread,
     reject,
     resolve_handoff,
+    review_brief,
     run_again_without_fact_sheet,
     run_next_date,
-    save_do_not_contact_list,
-    save_fact_sheet,
+    save_file_text,
     save_identity,
     save_inbox_date,
     save_rules,
     save_skill,
-    split_brief,
+    shown_path,
     start_over,
     usage_outside_runs,
 )
@@ -159,6 +167,16 @@ class Problem(BaseModel):
     detail: str
 
 
+class FileProblem(BaseModel):
+    """A Client file a run would stop on, so it was not changed: the file and the cause, as a
+    run's alert gives them, and the two in one line."""
+
+    detail: str
+    #: The file, as a person finds it from the project folder.
+    path: str
+    cause: str
+
+
 class ClientList(BaseModel):
     """Every Client in the clients folder, by folder name, and the one the dashboard opens on."""
 
@@ -205,8 +223,9 @@ class HandOffNote(BaseModel):
 
 
 class FileText(BaseModel):
-    """A data file's new text, word for word: a header row, then its rows."""
+    """A file's new text for one part of the setup, word for word."""
 
+    part: SetupPart
     text: str
 
 
@@ -217,17 +236,14 @@ class InboxDateFiles(BaseModel):
     files: dict[InboxFile, str | None]
 
 
+class NewInboxFiles(BaseModel):
+    """New inbox dates' files, each with the date it arrives on."""
+
+    files: list[NewInboxFile]
+
+
 class BriefText(BaseModel):
-    """A Brief, or a fragment of one, as a person pasted it."""
-
-    text: str
-    #: The date a day the Brief gives no date for starts at, such as the day after a Client's
-    #: last inbox date when later days are added. None leaves such a day with no date.
-    undated_from: date | None = None
-
-
-class WholeBrief(BaseModel):
-    """A whole Brief, as a person pasted it into New Client."""
+    """A Brief, or later days of a Client's data in a Brief's shape, as a person pasted it."""
 
     text: str
 
@@ -292,7 +308,7 @@ _DRAFTING: dict[int | str, dict[str, Any]] = {
     503: {"model": Problem},
 }
 _RUNNING: dict[int | str, dict[str, Any]] = {**_REFUSED, 503: {"model": Problem}}
-_SAVING: dict[int | str, dict[str, Any]] = {**_REFUSED, 422: {"model": Problem}}
+_SAVING: dict[int | str, dict[str, Any]] = {**_REFUSED, 422: {"model": FileProblem}}
 
 _api = APIRouter(prefix="/api")
 
@@ -303,11 +319,7 @@ def get_clients(request: Request) -> ClientList:
     each with the name and short line its identity file gives, or its folder's name and why the
     file fails validation. And the Client the dashboard opens on."""
     clients = list_clients(request.app.state.clients_dir)
-    names = [listed.client for listed in clients]
-    named: str | None = request.app.state.opens_on
-    return ClientList(
-        clients=clients, opens_on=named if named in names else next(iter(names), None)
-    )
+    return ClientList(clients=clients, opens_on=opens_on(clients, request.app.state.opens_on))
 
 
 @_api.post("/clients", status_code=201, responses={422: {"model": CreateRefusal}})
@@ -326,21 +338,28 @@ def check_a_client(request: Request, new: NewClient) -> list[NewClientProblem]:
     return list(check_new_client(request.app.state.clients_dir, new))
 
 
-@_api.post("/briefs/split")
-def split_a_brief(brief: BriefText) -> SplitBrief:
-    """Split a Brief into its CSV blocks, word for word, each with its kind and its day's run
-    date, and whatever could not be placed. Code only: no model reads it, and nothing is
-    written."""
-    return split_brief(brief.text, undated_from=brief.undated_from)
+@_api.get("/formats")
+def get_formats() -> Formats:
+    """What every Client's files have in common: each data file's name and header row, the
+    operators a Field rule can use with what each takes, and the fields every column mapping
+    names."""
+    return FORMATS
+
+
+@_api.post("/briefs/review")
+def review_a_brief(brief: BriefText) -> NewClientReview:
+    """A new Client from a Brief without the Brief reader: its data split from the Brief by code,
+    word for word, with empty rules, identity and Skill; what could not be placed; and what to
+    notice. No model reads it, and nothing is written."""
+    return review_brief(brief.text)
 
 
 @_api.post("/briefs/propose", responses={502: {"model": Problem}, 503: {"model": Problem}})
-def propose_a_setup(brief: WholeBrief, model: BriefReaderDep) -> ProposedSetup:
-    """The Brief reader's proposal of a new Client's rules, identity and Skill from a whole
-    Brief, with what reading it cost, and every part that fails as Create checks a Client made
-    from it with the Brief's data. The data is never the model's: it comes from splitting the
-    Brief. Nothing is written. A model with no usable answer is 502, and no Brief reader
-    settings 503."""
+def propose_a_setup(brief: BriefText, model: BriefReaderDep) -> NewClientReview:
+    """A new Client from a Brief with the Brief reader's proposal of its rules, identity and
+    Skill, what reading it cost, and every part that fails as Create checks it. The data is
+    never the model's: it comes from splitting the Brief. Nothing is written. A model with no
+    usable answer is 502, and no Brief reader settings 503."""
     return propose_setup(model, brief.text)
 
 
@@ -398,21 +417,33 @@ def get_data_files(folder: ClientFolder) -> DataFiles:
     return read_data_files(folder)
 
 
-@_api.post("/clients/{client}/setup/fact-sheet", status_code=204, responses=_REFUSED)
-def save_the_fact_sheet(folder: ClientFolder, saved: FileText) -> None:
-    """Replace the Client's Fact sheet file. A file a run would stop on is 422, with the path and
-    cause the run would give, and a save while a run is going is 409; each changes nothing."""
-    save_fact_sheet(folder, saved.text)
+@_api.post("/clients/{client}/setup/text", status_code=204, responses=_SAVING)
+def save_a_files_text(folder: ClientFolder, saved: FileText) -> None:
+    """Replace the file of one part of the setup with the text given, word for word: the Fact
+    sheet and the do-not-contact list, and any file a run would stop on, as text. A file a run
+    would stop on is 422, with the path and cause the run would give, and a save while a run is
+    going is 409; each changes nothing."""
+    save_file_text(folder, saved.part, saved.text)
 
 
-@_api.post("/clients/{client}/setup/do-not-contact-list", status_code=204, responses=_REFUSED)
-def save_the_do_not_contact_list(folder: ClientFolder, saved: FileText) -> None:
-    """Replace the Client's do-not-contact list. A file a run would stop on is 422, with the path
-    and cause the run would give, and a save while a run is going is 409; each changes nothing."""
-    save_do_not_contact_list(folder, saved.text)
+@_api.post("/clients/{client}/setup/inbox/place", responses=_NOT_FOUND)
+def place_pasted_days(folder: ClientFolder, pasted: BriefText) -> PlacedDays:
+    """Later days of the Client's data, pasted in a Brief's shape, placed on dates: each file
+    with its date and kind, what is not saved from here, and why any file could not be saved
+    where it is placed. A day the text gives no date for starts the day after the last inbox
+    date. Nothing is written."""
+    return place_days(folder, pasted.text)
 
 
-@_api.post("/clients/{client}/setup/inbox/{run_date}", status_code=204, responses=_REFUSED)
+@_api.post("/clients/{client}/setup/inbox", status_code=204, responses=_SAVING)
+def add_new_inbox_dates(folder: ClientFolder, added: NewInboxFiles) -> None:
+    """Add new inbox dates, each with its files; all of them or none. A file a run would stop on
+    is 422, with the path and cause the run would give; a file with no date, a date the Client
+    already has, a date with two files of one kind, and a save while a run is going are 409."""
+    add_inbox_days(folder, added.files)
+
+
+@_api.post("/clients/{client}/setup/inbox/{run_date}", status_code=204, responses=_SAVING)
 def save_an_inbox_date(folder: ClientFolder, run_date: date, saved: InboxDateFiles) -> None:
     """Change an inbox date's files, adding the date if it is new; a date left with none is
     removed. A file a run would stop on is 422, with the path and cause the run would give; a
@@ -544,6 +575,11 @@ def _handle_core_errors(app: FastAPI) -> None:
 
         return respond
 
+    def refused_file(_: Request, error: Exception) -> Response:
+        assert isinstance(error, ClientFolderError)
+        refusal = FileProblem(detail=str(error), path=shown_path(error.path), cause=error.cause)
+        return JSONResponse(refusal.model_dump(mode="json"), status_code=422)
+
     def refused_client(_: Request, error: Exception) -> Response:
         assert isinstance(error, NewClientRefusedError)
         refusal = CreateRefusal(detail=str(error), problems=list(error.problems))
@@ -553,7 +589,7 @@ def _handle_core_errors(app: FastAPI) -> None:
     app.add_exception_handler(ClientNameError, handler(400))
     app.add_exception_handler(NotFoundError, handler(404))
     app.add_exception_handler(RefusedError, handler(409))
-    app.add_exception_handler(ClientFolderError, handler(422))
+    app.add_exception_handler(ClientFolderError, refused_file)
     app.add_exception_handler(ModelError, handler(502))
     app.add_exception_handler(SettingsError, handler(503))
 

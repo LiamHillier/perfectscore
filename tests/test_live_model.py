@@ -211,13 +211,16 @@ def test_the_brief_readers_proposal_validates_and_its_field_rules_skip_as_the_an
 
     proposal = propose_setup(AnthropicModel(settings), BRIEF)
 
-    logging.getLogger(__name__).info("Brief reader: %s, %s", proposal.usage, proposal.rules)
+    proposed = proposal.client.rules
+    logging.getLogger(__name__).info("Brief reader: %s, %s", proposal.usage, proposed)
     assert proposal.problems == ()
-    assert [topic for topic in proposal.rules.handoff_topics if CATCH_ALL.search(topic)] == []
+    assert [topic for topic in proposed.handoff_topics if CATCH_ALL.search(topic)] == []
     clients = tmp_path / "clients"
     clients.mkdir()
     create_client(clients, made_from("from-the-brief", proposal))
     folder = clients / "from-the-brief"
+    # The spec checks the proposed Field rules by running them in code against the brief's
+    # business lists, so this reads the made Client's rules with the run's own reader.
     rules = read_rules(folder)
     prospects = [
         prospect
