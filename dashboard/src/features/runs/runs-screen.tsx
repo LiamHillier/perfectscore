@@ -308,7 +308,7 @@ function DecisionsTable({ rows }: { rows: ReturnType<typeof decisionsIn> }) {
           const sub = subLine(row)
           return (
             <tr key={`${decision.item_kind}-${decision.item_id}-${index}`}>
-              <td className={cn(td, 'font-mono text-12 text-fg-muted')}>{itemId(decision)}</td>
+              <td className={cn(td, 'font-mono text-12 text-fg-muted')}>{itemId(row)}</td>
               <th scope="row" className={cn(td, 'text-left font-normal')}>
                 {row.thread ? (
                   <Link
