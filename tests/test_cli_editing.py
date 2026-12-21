@@ -86,6 +86,25 @@ def test_a_refused_edit_says_why_and_exits_with_the_error_code(
     assert queued(folder, "B-01") == b01
 
 
+def test_an_edit_too_long_to_be_a_drafts_body_says_so_and_exits_with_the_error_code(
+    clients_dir: Path, model: FakeModel, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = clients_dir / "perfect-score"
+    run_day(folder, DAY_1, model)
+    b01 = queued(folder, "B-01")
+    body_file = tmp_path / "body.txt"
+    body_file.write_text(f"{EDITED_BODY}\n\n{'x' * 5_000_000}", encoding="utf-8")
+
+    status = outreach(clients_dir, "edit", str(b01.id), "--file", str(body_file))
+
+    assert status == ExitCode.ERROR
+    assert capsys.readouterr().err == (
+        f"refused: The new body is {len(EDITED_BODY) + 5_000_002:,} characters long; "
+        "a Draft's body can be at most 10,000\n"
+    )
+    assert queued(folder, "B-01") == b01
+
+
 def test_queue_shows_a_draft_edited_by_a_person_with_the_writers_version(
     clients_dir: Path, model: FakeModel, capsys: pytest.CaptureFixture[str]
 ) -> None:

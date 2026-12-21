@@ -63,6 +63,27 @@ def test_a_draft_with_promise_wording_goes_to_a_person_and_not_the_queue(
     assert handoff.draft.text.startswith(body)
 
 
+def test_promise_wording_hidden_by_invisible_characters_goes_to_a_person_without_them(
+    perfect_score: Path, model: FakeModel
+) -> None:
+    body = (
+        "Hello,\n\nPerfect Score helps people who have been declined. "
+        "We guar\u00adan\u200btee a better result.\n\nThe Perfect Score team"
+    )
+    write_for_b02(model, body)
+
+    b02 = decision_on(perfect_score, model, "B-02")
+
+    assert (b02.outcome, b02.rule, b02.reason) == (
+        Outcome.HAND_OFF,
+        "Draft check",
+        'Uses promise wording: "we guarantee"',
+    )
+    (handoff,) = list_handoffs(perfect_score)
+    assert handoff.draft is not None
+    assert handoff.draft.text.startswith(body.replace("\u00ad", "").replace("\u200b", ""))
+
+
 def test_a_draft_that_does_not_name_the_client_goes_to_a_person(
     perfect_score: Path, model: FakeModel
 ) -> None:

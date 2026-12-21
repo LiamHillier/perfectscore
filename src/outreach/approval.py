@@ -89,25 +89,36 @@ def approve_all(client_folder: Path, approved_at: datetime) -> ApproveAllResult:
     return ApproveAllResult(approved=tuple(approved), refused=refused)
 
 
+#: The most characters a person's edit of a Draft's body may have: far more than an email here
+#: needs.
+MAX_BODY_LENGTH = 10_000
+
+
 def edit_draft(client_folder: Path, draft_id: int, body: str, edited_at: datetime) -> Draft:
     """A person's edit of a queued Draft's body, saved if it passes every code check.
 
     ``edited_at`` is the real time the person saved it; the caller reads the clock. Code keeps
-    the subject and appends the unsubscribe line to ``body``, so neither can be edited away.
-    The Reviewer is not asked again: the Draft keeps its verdict on the Writer's text. The
-    Writer's text is kept, and so are the Facts it used. Editing again replaces the edit.
-    Returns the Draft as edited.
+    the subject and appends the unsubscribe line to ``body``, so neither can be edited away; a
+    body that holds the line already keeps it once, at the end. The Reviewer is not asked again:
+    the Draft keeps its verdict on the Writer's text. The Writer's text is kept, and so are the
+    Facts it used. Editing again replaces the edit. Returns the Draft as edited.
 
     Raises NotFoundError when there is no such Draft, and RefusedError, changing nothing, when
     the Draft is not queued, the Guarantees, checked again now, forbid contacting its Business,
-    or the edit fails a code check (naming each check it failed and why).
+    the body is longer than ``MAX_BODY_LENGTH`` characters, or the edit fails a code check
+    (naming each check it failed and why).
     """
     client = load_client(client_folder)
     with open_memory(client_folder) as memory, memory.transaction():
         business = _require_queued(memory, draft_id, "edited")
         if (refusal := contact_refusal(business, client.do_not_contact)) is not None:
             raise RefusedError(refusal)
-        # A body pasted whole from the Draft ends with the line code appends: it is kept once.
+        if len(body) > MAX_BODY_LENGTH:
+            raise RefusedError(
+                f"The new body is {len(body):,} characters long; a Draft's body can be at most "
+                f"{MAX_BODY_LENGTH:,}"
+            )
+        # A body pasted whole from the Draft holds the line code appends: it is kept once.
         text, checks = client.draft_standard.finish(body)
         if failed := [check for check in checks if not check.passed]:
             raise RefusedError(
