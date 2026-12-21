@@ -647,8 +647,11 @@ the Skill:
    do-not-contact list, only a person's approval releasing an email, and no fact sheet meaning no
    emails. Never restate one, or any part of one, as a rule of either kind, in any words.
 
-Hand-off topics: what the brief says a reply may ask about that a person must answer rather than
-the fact sheet, each in a few words.
+Hand-off topics: the subjects the brief names that a reply may ask about and a person must
+answer rather than the fact sheet, each in a few words. A question on a topic goes to a person
+even when the fact sheet answers it, and a question the fact sheet does not answer goes to a
+person anyway, so never add a topic for whatever the fact sheet does not cover, such as
+"anything not in the fact sheet" or "anything else".
 
 Stop keywords: words and phrases that, in a reply, can only mean the business asks not to be
 contacted again, including any the brief quotes. They are matched as whole words, ignoring case,
